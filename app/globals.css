@@ -1,0 +1,367 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------- ARCANE black & white theme ------- */
+/* html background kills random WHITE FLASHES: the packaged shells + first
+   paint render the root before React hydrates — the root must already be
+   dark when the dark theme cache is set (it is applied inline in <head>). */
+html {
+  background: #000;
+}
+html:not(.dark) {
+  background: #fff;
+}
+:root {
+  --bg: #ffffff;
+  --surface: #f2f2f2;
+  --surface2: #e5e5e5;
+  --text: #000000;
+  --text2: #5c5c5c;
+  --line: #e5e5e5;
+  --brand: #000000;
+  --brand-text: #ffffff;
+  --chip: #f2f2f2;
+  --chip-active-bg: #000000;
+  --chip-active-text: #ffffff;
+  --tooltip: #3c3c3c;
+}
+
+.dark {
+  --bg: #000000;
+  --surface: #161616;
+  --surface2: #222222;
+  --text: #ffffff;
+  --text2: #a3a3a3;
+  --line: #232323;
+  --brand: #ffffff;
+  --brand-text: #000000;
+  --chip: #1c1c1c;
+  --chip-active-bg: #ffffff;
+  --chip-active-text: #000000;
+  --tooltip: #e8e8e8;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface2);
+  --color-txt: var(--text);
+  --color-txt2: var(--text2);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-text: var(--brand-text);
+  --color-chip: var(--chip);
+  --font-sans: var(--font-roboto), "Roboto", "Segoe UI", Arial, sans-serif;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), "Roboto", "Segoe UI", Arial, sans-serif;
+  overflow-y: scroll;
+  overscroll-behavior-y: contain;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text2) 40%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text2) 40%, transparent);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.line-clamp-2-fix {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3-fix {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- top bar slide (YouTube hide-on-scroll parity) ---------- */
+.topbar-slide {
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* watch-page sticky tabs follow the hidden top bar */
+.watch-tabs {
+  top: calc(56px + env(safe-area-inset-top));
+}
+body.topbar-hidden .watch-tabs {
+  top: 0;
+}
+
+/* ---------- CSS-native fullscreen (Android/iOS WebView fallback) ----------
+   requestFullscreen() is a no-op inside the shells — the fullscreen button
+   pins the player container over the whole screen instead. */
+.player-cssfs {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+}
+html.has-cssfs-player,
+html.has-cssfs-player body {
+  overflow: hidden;
+  background: #000;
+}
+
+/* ---------- player animations ---------- */
+@keyframes dt-ripple {
+  from {
+    transform: scale(0.4);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+.dt-ripple {
+  animation: dt-ripple 0.55s ease-out forwards;
+}
+
+@keyframes dt-bounce {
+  0% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-9px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+.dt-bounce {
+  animation: dt-bounce 0.5s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade-in {
+  animation: fade-in 0.18s ease-out;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.pop-in {
+  animation: pop-in 0.16s ease-out;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.sheet-up {
+  animation: sheet-up 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes toast-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.toast-up {
+  animation: toast-up 0.22s ease-out;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin-slow {
+  animation: spin-slow 1s linear infinite;
+}
+
+/* volume / seek range inputs */
+input[type="range"].yt-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"].yt-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: scale(0);
+  transition: transform 0.1s;
+}
+input[type="range"].yt-range:hover::-webkit-slider-thumb,
+input[type="range"].yt-range:active::-webkit-slider-thumb {
+  transform: scale(1);
+}
+input[type="range"].yt-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.yt-tooltip {
+  background: var(--tooltip);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.skeleton {
+  background: linear-gradient(100deg, var(--surface) 40%, var(--surface2) 50%, var(--surface) 60%);
+  background-size: 200% 100%;
+  animation: sk 1.4s ease infinite;
+}
+@keyframes sk {
+  to {
+    background-position-x: -200%;
+  }
+}
+
+/* ambient mode: frosted glow behind media surfaces */
+.ambient {
+  position: relative;
+}
+.ambient::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 28px;
+  background: var(--ambient-color, #555);
+  filter: blur(26px) saturate(0.1) brightness(var(--ambient-brightness, 0.55));
+  opacity: 0.75;
+  z-index: 0;
+  pointer-events: none;
+}
+.ambient > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Liquid Glass chrome (YTKACE parity) ---------- */
+
+/* floating glass capsule tab bar */
+.glass-nav {
+  background: color-mix(in srgb, #161616 72%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  backdrop-filter: blur(26px) saturate(1.7);
+  border-radius: 999px;
+  box-shadow:
+    0 10px 34px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+:root:not(.dark) .glass-nav {
+  background: color-mix(in srgb, #f5f5f5 70%, transparent);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+/* the tinted lens pill behind the selected tab */
+.lens {
+  background: radial-gradient(120% 140% at 50% 15%, rgba(255, 0, 40, 0.34), rgba(255, 0, 40, 0.12) 60%, transparent 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+:root:not(.dark) .lens {
+  background: radial-gradient(120% 140% at 50% 15%, rgba(255, 0, 40, 0.16), rgba(255, 0, 40, 0.07) 60%, transparent 100%);
+}
+
+/* brand accent for the active tab (YouTube red on the glass lens) */
+.glass-nav .text-brand { color: #ff3b30; }
+
+/* dark-glass sheet (download sheet, menus) */
+.glass-sheet {
+  background: color-mix(in srgb, #1c1c1c 82%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow:
+    0 -12px 44px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+:root:not(.dark) .glass-sheet {
+  background: color-mix(in srgb, #fafafa 86%, transparent);
+  box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* floating glass mini-bar (live download progress) */
+.glass-mini {
+  background: color-mix(in srgb, #1c1c1c 78%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  backdrop-filter: blur(28px) saturate(1.7);
+  border-radius: 22px;
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+:root:not(.dark) .glass-mini {
+  background: color-mix(in srgb, #f7f7f7 84%, transparent);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
