@@ -34,7 +34,15 @@ const LOCALE_LABELS: Record<string, string> = {
 interface UsqSeries {
   content_id: string;
   title: string;
-  seasons?: { content_id: string; season_number?: number; mal_id?: number }[];
+  seasons?: { content_id: string; season_number?: number; mal_id?: number; episode_count?: number }[];
+}
+
+interface UsqSeason {
+  content_id: string;
+  season_number?: number;
+  mal_id?: number | null;
+  episode_count?: number;
+  title?: string;
 }
 
 interface UsqEpisode {
@@ -49,7 +57,7 @@ async function api<T>(path: string, timeoutMs = 12000): Promise<T> {
   return res;
 }
 
-async function matchSeries(titles: string[], malId: number | null): Promise<{ seriesId: string; seasonId: string } | null> {
+async function matchSeries(titles: string[], malId: number | null): Promise<{ seriesId: string; seasonId: string; seasons: UsqSeason[] } | null> {
   for (const title of titles) {
     if (!title) continue;
     try {
@@ -60,9 +68,19 @@ async function matchSeries(titles: string[], malId: number | null): Promise<{ se
         if (!best || score > best.score) best = { s, score };
       }
       if (!best || best.score < 0.8) continue;
-      const seasons = best.s.seasons || [];
-      const season = (malId ? seasons.find((x) => x.mal_id === malId) : null) || [...seasons].sort((a, b) => (a.season_number || 0) - (b.season_number || 0))[0];
-      if (season?.content_id) return { seriesId: best.s.content_id, seasonId: season.content_id };
+      // the search payload lists series WITHOUT seasons — the season list
+      // lives on the series-detail endpoint (that omission silently emptied
+      // this lane: season?.content_id was always undefined)
+      let seasons: UsqSeason[] = best.s.seasons || [];
+      try {
+        const detail = await api<UsqSeries & { seasons?: UsqSeason[] }>(`series/${best.s.content_id}`);
+        if (Array.isArray(detail.seasons) && detail.seasons.length) seasons = detail.seasons;
+      } catch {
+        /* keep whatever the search carried */
+      }
+      const ordered = [...seasons].sort((a, b) => (a.season_number || 0) - (b.season_number || 0));
+      const season = (malId ? ordered.find((x) => x.mal_id === malId) : null) || ordered[0];
+      if (season?.content_id) return { seriesId: best.s.content_id, seasonId: season.content_id, seasons: ordered };
     } catch {
       /* next title */
     }
@@ -79,12 +97,36 @@ export async function uniquestreamServers(titles: string[], episode: number, dub
     const ids = await matchSeries(titles, malId);
     if (!ids) return servers;
     const episodes: UsqEpisode[] = [];
-    for (let page = 1; page <= 25; page++) {
-      const batch = await api<UsqEpisode[]>(`season/${ids.seasonId}/episodes?page=${page}&limit=20&order_by=asc`);
-      episodes.push(...batch.filter((e) => !e.is_clip));
-      if (batch.length < 20) break;
+    // episode numbering is GLOBAL across seasons (season titles read
+    // "East Blue (1-61)", "Alabasta (62-135)") — start at the season whose
+    // cumulative range contains the requested episode, then walk forward
+    const seasons = ids.seasons;
+    let startIdx = 0;
+    let acc = 0;
+    for (let i = 0; i < seasons.length; i++) {
+      const count = seasons[i].episode_count || 0;
+      if (episode <= acc + count) {
+        startIdx = i;
+        break;
+      }
+      acc += count;
+      startIdx = i;
     }
-    const ep = episodes.find((e) => Number(e.episode_number) === episode);
+    let found: UsqEpisode | null = null;
+    outer: for (let si = startIdx; si < seasons.length && si < startIdx + 3; si++) {
+      const seasonId = seasons[si]?.content_id || ids.seasonId;
+      for (let page = 1; page <= 30; page++) {
+        const batch = await api<UsqEpisode[]>(`season/${seasonId}/episodes?page=${page}&limit=20&order_by=asc`);
+        episodes.push(...batch.filter((e) => !e.is_clip));
+        const hit = batch.find((e) => Number(e.episode_number) === episode);
+        if (hit) {
+          found = hit;
+          break outer;
+        }
+        if (batch.length < 20) break;
+      }
+    }
+    const ep = found || episodes.find((e) => Number(e.episode_number) === episode) || null;
     if (!ep) return servers;
     const lang = dub ? "en-US" : "ja-JP";
     const media = await api<{ hls?: { locale?: string; playlist?: string; subtitles?: { url?: string; language?: string }[] }; media_id?: string }>(`episode/${ep.content_id}/media/dash/${lang}`);

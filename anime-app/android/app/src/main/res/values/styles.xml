@@ -13,6 +13,11 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- ARCANE is a black-first theme: never let Android force-dark invert
+             the WebView (the reported white screens with invisible text), and
+             keep the window background black so no white flash can paint -->
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">#000000</item>
     </style>
 
 

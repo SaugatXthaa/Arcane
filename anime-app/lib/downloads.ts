@@ -1,20 +1,23 @@
 import type { Media, DownloadRecord, StreamSource } from "./types";
 import { getDownload, putDownload, removeDownload } from "./db";
-import { downloadUrl } from "./streams";
 import { useSettings } from "./stores";
+import { streamsBase } from "./shell";
 /**
- * Client download manager.
+ * Client download manager (job-based).
  *
- * - "internal"  → fetched into OPFS (offline playback inside ARCANE, even with
- *   no network) with live progress
- * - "external"  → handed to the platform: on Android the native bridge calls
- *   the system DownloadManager (true background download with a system
- *   notification — no need to keep the app open); on iOS/web the file is
- *   saved via the browser's download pipeline ("Save to Files").
+ * The heavy work runs as a SERVER job (/api/download-job): playlist parse,
+ * parallel segment fetch + straggler catch-up, ffmpeg/mux.js remux to MP4.
+ * The platform gateway's ~120s request ceiling made the old single-request
+ * download die mid-episode on slow CDNs — the job flow survives any length:
  *
- * A small queue (2 concurrent internal fetches) keeps everything responsive;
- * the server-side engine does the heavy lifting (parallel segment fetch +
- * transmux) so there are no artificial speed limits.
+ *   queued → POST /api/download-job {u,t,quality,h,name,doh} → jobId
+ *   poll   → GET /api/download-job?id=… (progress: segmentsDone/Total, bytes)
+ *   done   → internal: fetch /api/download-file?id=… into OPFS (offline
+ *            playback inside ARCANE, even with no network)
+ *            external: the Android native bridge hands the ready-file URL to
+ *            the system DownloadManager (true background download with a
+ *            system notification — no need to keep the app open); on web the
+ *            browser's download pipeline saves it ("Save to Files").
  */
 
 export interface DownloadTask {
@@ -23,11 +26,12 @@ export interface DownloadTask {
   ep: number;
   title: string;
   progress: number; // 0..100
-  status: "queued" | "preparing" | "downloading" | "done" | "error" | "canceled";
+  status: "queued" | "preparing" | "downloading" | "remuxing" | "done" | "error" | "canceled";
   message?: string;
   bytesReceived?: number;
   bytesTotal?: number;
-  audio?: string; // preferred audio language for the source lane
+  jobId?: string;
+  audio?: string; // audio lane the download was made with
   subs?: string; // preferred subtitle language for offline playback
   cover?: string;
 }
@@ -45,44 +49,6 @@ export function subscribeDownloads(l: Listener): () => void {
   listeners.add(l);
   l(Array.from(tasks.values()));
   return () => listeners.delete(l);
-}
-
-/* ---------------- queue ---------------- */
-
-/** Concurrent internal downloads — settings-driven (2x speed = 4 lanes). */
-function maxParallel(): number {
-  try {
-    const n = useSettings.getState().settings.dlParallel;
-    return Number.isFinite(n) && n >= 1 ? Math.min(6, n) : 4;
-  } catch {
-    return 4;
-  }
-}
-
-const queue: Array<() => Promise<void>> = [];
-let running = 0;
-
-function pump() {
-  const cap = maxParallel();
-  while (running < cap && queue.length) {
-    const job = queue.shift();
-    if (!job) return;
-    running++;
-    job()
-      .catch(() => {})
-      .finally(() => {
-        running--;
-        pump();
-      });
-  }
-}
-
-function taskFor(mediaId: number, ep: number, title: string): DownloadTask {
-  const key = `${mediaId}:${ep}`;
-  const t = tasks.get(key) || { key, mediaId, ep, title, progress: 0, status: "queued" };
-  t.title = title;
-  tasks.set(key, t);
-  return t;
 }
 
 /* ---------------- native bridge (Android shell) ---------------- */
@@ -113,7 +79,7 @@ function safeName(s: string): string {
 
 export function isDownloadActive(mediaId: number, ep: number): boolean {
   const t = tasks.get(`${mediaId}:${ep}`);
-  return !!t && (t.status === "queued" || t.status === "preparing" || t.status === "downloading");
+  return !!t && (t.status === "queued" || t.status === "preparing" || t.status === "downloading" || t.status === "remuxing");
 }
 
 export interface StartDownloadOpts {
@@ -127,37 +93,103 @@ export interface StartDownloadOpts {
   subs?: string;
 }
 
+function b64u(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function antiBlockDoh(): boolean {
+  try {
+    return !!useSettings.getState().settings.antiBlockDns;
+  } catch {
+    return false;
+  }
+}
+
 export async function startDownload(opts: StartDownloadOpts): Promise<void> {
   const { media, ep, source, quality, storage, fileName, audio, subs } = opts;
   const t = taskFor(media.id, ep, fileName);
   t.status = "queued";
   t.message = undefined;
+  t.progress = 0;
   t.audio = audio;
   t.subs = subs;
   t.cover = media.cover;
   emit();
 
   const run = async () => {
-    const url = downloadUrl(source, { name: safeName(fileName.replace(/\.mp4$/, "")), quality });
     try {
+      t.status = "preparing";
+      t.message = "Preparing";
+      emit();
+
+      // start the server job
+      const body: Record<string, string> = {
+        u: b64u(source.url),
+        t: source.type,
+        quality: quality || "auto",
+        name: safeName(fileName.replace(/\.(mp4|ts)$/, "")),
+      };
+      if (source.headers && Object.keys(source.headers).length) body.h = b64u(JSON.stringify(source.headers));
+      if (antiBlockDoh()) body.doh = "1";
+      const res = await fetch(`${streamsBase()}/api/download-job`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const { id } = (await res.json()) as { id: string };
+      t.jobId = id;
+      t.status = "downloading";
+      t.message = undefined;
+      emit();
+
+      // poll until done
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1200));
+        if ((t.status as string) === "canceled") return;
+        const st = await fetch(`${streamsBase()}/api/download-job?id=${id}`);
+        if (!st.ok) throw new Error(`Download failed (${st.status})`);
+        const j = (await st.json()) as { status: string; message?: string; segmentsDone: number; segmentsTotal: number; bytes: number };
+        if (j.status === "error") throw new Error(j.message || "Download failed");
+        if (j.status === "done") {
+          t.bytesTotal = j.bytes || t.bytesTotal;
+          break;
+        }
+        if (j.status === "remuxing") {
+          t.status = "remuxing";
+          t.message = "Converting to MP4";
+          t.progress = 95;
+        } else {
+          t.status = "downloading";
+          if (j.segmentsTotal > 0) t.progress = Math.min(94, Math.round((j.segmentsDone / j.segmentsTotal) * 94));
+        }
+        emit();
+      }
+
+      const fileUrl = `${streamsBase()}/api/download-file?id=${id}`;
+      const finalName = safeName(fileName.replace(/\.(mp4|ts)$/, ""));
+
       if (storage === "external") {
-        // native background download (Android shell) or browser save
         const bridge = nativeBridge();
         if (bridge) {
-          const headersJson = JSON.stringify(source.headers || {});
-          bridge.download(url, headersJson, `${safeName(fileName.replace(/\.mp4$/, ""))}.mp4`);
-          t.status = "downloading";
-          t.message = "Handed to system download";
+          // hand the READY file to the system DownloadManager (background,
+          // notification, no app open needed — Movies/ARCANE)
+          bridge.download(fileUrl, "{}", `${finalName}.mp4`);
+          t.status = "done";
+          t.message = "Saved by system download";
           t.progress = 100;
           emit();
         } else {
           const a = document.createElement("a");
-          a.href = url;
-          a.download = `${safeName(fileName.replace(/\.mp4$/, ""))}.mp4`;
+          a.href = fileUrl;
+          a.download = `${finalName}.mp4`;
           document.body.appendChild(a);
           a.click();
           a.remove();
-          t.status = "downloading";
+          t.status = "done";
           t.message = "Saving via browser";
           t.progress = 100;
           emit();
@@ -171,11 +203,11 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
           ep,
           quality,
           storage: "external",
-          url,
-          size: null,
+          url: fileUrl,
+          size: t.bytesTotal || null,
           at: Date.now(),
-          fileName: `${safeName(fileName.replace(/\.mp4$/, ""))}.mp4`,
-          dlUrl: url,
+          fileName: `${finalName}.mp4`,
+          dlUrl: fileUrl,
           status: "done",
           kind: source.type,
           audio: audio || undefined,
@@ -184,23 +216,20 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
         return;
       }
 
-      // internal storage: fetch with progress into OPFS (full speed — the
-      // server-side engine pipes bytes unthrottled, no rate limit)
-      t.status = "preparing";
-      t.message = "Preparing";
-      t.bytesReceived = 0;
-      t.bytesTotal = 0;
-      emit();
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const total = Number(res.headers.get("content-length") || 0);
+      // internal storage: fetch the finished MP4 with byte progress into OPFS
       t.status = "downloading";
+      t.message = "Saving offline";
+      t.bytesReceived = 0;
+      emit();
+      const fres = await fetch(fileUrl);
+      if (!fres.ok) throw new Error(`Download failed (${fres.status})`);
+      const total = Number(fres.headers.get("content-length") || t.bytesTotal || 0);
       t.bytesTotal = total;
       emit();
       const root = await navigator.storage.getDirectory();
       const fh = await root.getFileHandle(`${media.id}-${ep}.mp4`, { create: true });
       const w = await fh.createWritable();
-      const reader = res.body?.getReader();
+      const reader = fres.body?.getReader();
       let received = 0;
       if (reader) {
         for (;;) {
@@ -210,7 +239,7 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
             await w.write(value);
             received += value.byteLength;
             t.bytesReceived = received;
-            t.bytesTotal = total || received; // unknown length → count up live
+            t.bytesTotal = total || received;
             if (total > 0) t.progress = Math.min(99, Math.round((received / total) * 100));
             emit();
           }
@@ -235,8 +264,8 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
         url: `opfs://${media.id}-${ep}.mp4`,
         size: received || null,
         at: Date.now(),
-        fileName: `${safeName(fileName.replace(/\.mp4$/, ""))}.mp4`,
-        dlUrl: url,
+        fileName: `${finalName}.mp4`,
+        dlUrl: fileUrl,
         status: "done",
         kind: source.type,
         audio: audio || undefined,
@@ -253,20 +282,65 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
   pump();
 }
 
-/** Audio-language matcher: explicit `audio` tag first, label second. */
+function taskFor(mediaId: number, ep: number, title: string): DownloadTask {
+  const key = `${mediaId}:${ep}`;
+  const t = tasks.get(key) || { key, mediaId, ep, title, progress: 0, status: "queued" };
+  t.title = title;
+  tasks.set(key, t);
+  return t;
+}
+
+/* ---------------- queue (client-side lanes only) ---------------- */
+
+/** Concurrent download pipelines — settings-driven. */
+function maxParallel(): number {
+  try {
+    const n = useSettings.getState().settings.dlParallel;
+    return Number.isFinite(n) && n >= 1 ? Math.min(6, n) : 4;
+  } catch {
+    return 4;
+  }
+}
+
+const queue: Array<() => Promise<void>> = [];
+let running = 0;
+
+function pump() {
+  const cap = maxParallel();
+  while (running < cap && queue.length) {
+    const job = queue.shift();
+    if (!job) return;
+    running++;
+    job()
+      .catch(() => {})
+      .finally(() => {
+        running--;
+        pump();
+      });
+  }
+}
+
+/** Audio-lane matcher: explicit `audio` tag first, label second. "sub" and
+ *  "hardsub" fall back across the sub-family; "dub" (legacy "english") is
+ *  exact. */
 export function srcMatchesAudio(c: StreamSource, lang: string): boolean {
-  const wantDub = String(lang).toLowerCase().startsWith("e"); // "english"
-  if (c.audio) return wantDub ? c.audio === "dub" : c.audio === "sub";
+  const want = String(lang || "sub").toLowerCase();
+  if (want.startsWith("d") || want.startsWith("e")) {
+    if (c.audio) return c.audio === "dub";
+    const hay = `${c.label || ""}`.toLowerCase();
+    return /\bdub(s|bed)?\b|\benglish\b|\beng\b/.test(hay);
+  }
+  if (c.audio) return c.audio === want || (want === "hardsub" && c.audio === "sub") || (want === "sub" && c.audio === "hardsub");
   const hay = `${c.label || ""}`.toLowerCase();
   const isDub = /\bdub(s|bed)?\b|\benglish\b|\beng\b/.test(hay);
-  return wantDub ? isDub : !isDub;
+  return !isDub;
 }
 
 /** Download every episode: pick the chosen quality per episode, falling back
  *  to the highest quality each episode actually has. Audio preference picks
- *  the sub/dub lane; the subtitle preference rides the record for offline
- *  playback. `from..to` batches 1, +5 or the whole season. "both" queues the
- *  dub AND sub lanes for every episode that carries both languages. */
+ *  the sub/hardsub/dub lane; the subtitle preference rides the record for
+ *  offline playback. `from..to` batches 1, +5 or the whole season. "both"
+ *  queues the dub AND sub lanes for every episode that carries both. */
 export async function downloadAllEpisodes(
   media: StartDownloadOpts["media"],
   total: number,
@@ -300,19 +374,19 @@ export async function downloadAllEpisodes(
         continue;
       }
       if (wantBoth) {
-        // multi-language: queue both languages when the episode carries them
-        const dub = pickFor("english", cands);
-        const sub = pickFor("japanese", cands);
+        // multi-lane: queue the dub AND the sub when the episode carries them
+        const dub = pickFor("dub", cands);
+        const sub = pickFor("sub", cands);
         const seen = new Set<string>();
-        const suffix = (lang: string) => (lang === "english" ? " - Dub" : " - Sub");
-        for (const [lang, src] of [["english", dub], ["japanese", sub]] as const) {
+        const suffix = (lang: string) => (lang === "dub" ? " - Dub" : " - Sub");
+        for (const [lang, src] of [["dub", dub], ["sub", sub]] as const) {
           if (!src || seen.has(src.url)) continue;
           seen.add(src.url);
           const fileName = `${(media.title.english || media.title.romaji).replace(/[\\/:*?"<>|]/g, "")} - EP${ep}${seen.size > 1 || (dub && sub) ? suffix(lang) : ""}.mp4`;
           await startDownload({ media, ep, source: src, quality: src.quality, storage, fileName, audio: lang, subs: opts?.subs });
         }
       } else {
-        const chosen = pickFor(opts?.audio || "japanese", cands);
+        const chosen = pickFor(opts?.audio || "sub", cands);
         if (!chosen) {
           done++;
           onProgress?.(done, count, ep);

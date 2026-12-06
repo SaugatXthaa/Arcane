@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import { PageHeader, SettingsRow, Toggle } from "@/components/ui";
 import { useSettings } from "@/lib/stores";
-import { storageEstimate } from "@/lib/db";
+import { getDeviceStorage, type DeviceStorage } from "@/lib/device";
+import { getDownloads } from "@/lib/db";
 
 function human(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 MB";
   if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
   return `${(bytes / 1024).toFixed(0)} KB`;
@@ -13,10 +15,28 @@ function human(bytes: number): string {
 
 export default function DownloadSettingsPage() {
   const { settings, update } = useSettings();
-  const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
+  // REAL device storage: the native StatFs plugin on Android (the WebView's
+  // storage estimate reports an invented quota — exactly the "random
+  // storage" bug); estimate() only as a fallback elsewhere.
+  const [usage, setUsage] = useState<DeviceStorage | null>(null);
 
   useEffect(() => {
-    storageEstimate().then(setUsage);
+    let alive = true;
+    (async () => {
+      let used = 0;
+      try {
+        const records = await getDownloads();
+        used = records.reduce((n, r) => n + (r.size || 0), 0);
+      } catch {
+        /* downloads list unavailable — estimate without app usage */
+      }
+      getDeviceStorage(used)
+        .then((s) => alive && setUsage(s))
+        .catch(() => {});
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   return (
@@ -48,17 +68,27 @@ export default function DownloadSettingsPage() {
       </div>
 
       <div className="mt-6 rounded-2xl bg-surface p-4">
-        <p className="text-sm font-medium">Available storage</p>
+        <p className="text-sm font-medium">Device storage</p>
         {usage ? (
           <>
-            <p className="mt-1 text-xs text-txt2">{human(usage.quota - usage.usage)} of {human(usage.quota)} free</p>
+            <p className="mt-1 text-xs text-txt2">
+              {usage.source === "android-statfs"
+                ? `${human(usage.free)} of ${human(usage.total)} free on this device`
+                : `${human(usage.free)} available`}
+            </p>
             <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface2">
-              <div className="h-full rounded-full bg-txt" style={{ width: `${Math.min(100, (usage.usage / Math.max(1, usage.quota)) * 100)}%` }} />
+              <div
+                className="h-full rounded-full bg-txt"
+                style={{ width: `${Math.min(100, (usage.used / Math.max(1, usage.used + usage.free)) * 100)}%` }}
+              />
             </div>
-            <p className="mt-2 text-xs text-txt2">{human(usage.usage)} used • {human(usage.quota - usage.usage)} free</p>
+            <p className="mt-2 text-xs text-txt2">
+              {human(usage.used)} used by ARCANE • {human(usage.free)} free
+              {usage.total > 0 ? ` of ${human(usage.total)}` : ""}
+            </p>
           </>
         ) : (
-          <p className="mt-1 text-xs text-txt2">Storage information is unavailable in this browser.</p>
+          <p className="mt-1 text-xs text-txt2">Reading storage…</p>
         )}
       </div>
 

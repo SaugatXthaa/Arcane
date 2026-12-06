@@ -119,6 +119,13 @@ body.topbar-hidden .watch-tabs {
   top: 0;
 }
 
+/* the home genre chip bar slides away WITH the top bar on scroll-down
+   (YouTube parity: no pinned category row while the header hides) */
+body.topbar-hidden .chipbar {
+  transform: translateY(-140%);
+  pointer-events: none;
+}
+
 /* ---------- CSS-native fullscreen (Android/iOS WebView fallback) ----------
    requestFullscreen() is a no-op inside the shells — the fullscreen button
    pins the player container over the whole screen instead. */

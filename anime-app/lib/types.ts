@@ -57,8 +57,9 @@ export interface StreamSource {
   url: string;
   type: "hls" | "mp4";
   label?: string;
-  /** "sub" = Japanese audio lane, "dub" = English dub lane (audio setting). */
-  audio?: "sub" | "dub";
+  /** Audio lane type: "sub" = Japanese + soft subs, "hardsub" = Japanese with
+   *  burned-in subs, "dub" = English dub lane (audio setting). */
+  audio?: "sub" | "hardsub" | "dub";
   headers?: Record<string, string>; // upstream request headers (used server-side)
 }
 
@@ -109,7 +110,7 @@ export interface Settings {
   defaultSpeed: number;
   autoplayNext: boolean;
   pauseHistory: boolean;
-  audioLang: string; // "japanese" | "english"
+  audioLang: string; // "sub" | "hardsub" | "dub"
   subLang: string; // "english" | "japanese" | "none"
   defaultServer: string; // "auto" | "1".."n"
   volBrightGestures: boolean;
@@ -125,6 +126,9 @@ export interface Settings {
   notifAnnouncements: boolean;
   notifNewEpisodes: boolean;
   notifAppUpdates: boolean;
+
+  // bottom navigation (YTKACE tab parity: hide + reorder destinations)
+  navTabs: string[]; // ordered hrefs; empty = default order
 
   // subtitles
   subFontFamily: string;
@@ -233,13 +237,15 @@ export const DEFAULT_SETTINGS: Settings = {
   dsVolumeInit: 100,
 
   hideSpoilers: false,
-  adultEcchi: true,
+  // adult content stays OFF by default — mixed in with normal results only
+  // when the user turns it on in Settings › Content
+  adultEcchi: false,
 
   defaultQuality: "auto",
   defaultSpeed: 1,
   autoplayNext: true,
   pauseHistory: false,
-  audioLang: "japanese",
+  audioLang: "sub",
   subLang: "english",
   defaultServer: "auto",
   volBrightGestures: true,
@@ -254,6 +260,9 @@ export const DEFAULT_SETTINGS: Settings = {
   notifAnnouncements: true,
   notifNewEpisodes: true,
   notifAppUpdates: true,
+
+  // bottom navigation (YTKACE tab parity: hide + reorder destinations)
+  navTabs: [],
 
   subFontFamily: "Default",
   subFontWeight: "normal",

@@ -21,6 +21,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveAll } from "@/lib/server/resolve";
 import { laneDiagnostics, latestDiagnostics } from "@/lib/server/diag";
 import { setDohHint } from "@/lib/server/cfhttp";
+import { startForensics, memLog } from "@/lib/server/forensics";
+import fs from "node:fs";
+import path from "node:path";
+
+function diskMemLog(): unknown {
+  try {
+    const p = path.join(process.env.DATA_DIR || "/tmp/anime-data", "cache", "mem-log.json");
+    return JSON.parse(fs.readFileSync(p, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+startForensics();
 
 
 
@@ -66,7 +80,7 @@ export async function GET(req: NextRequest) {
       ...result,
       servers: result.servers.map((s) => (s.url.startsWith("/") ? { ...s, url: `${PUBLIC_ORIGIN}${s.url}` } : s)),
     };
-    return NextResponse.json(debug ? { ...payload, diag: latestDiagnostics() } : payload, { headers: { "Cache-Control": "no-store", ...CORS } });
+    return NextResponse.json(debug ? { ...payload, diag: { ...latestDiagnostics(), memLog: diskMemLog() || memLog().slice(-40) } } : payload, { headers: { "Cache-Control": "no-store", ...CORS } });
   } catch (err) {
     return NextResponse.json(
       { anilistId, episode, servers: [], lanes: {}, cached: "none", error: (err as Error).message },

@@ -29,13 +29,26 @@ import { anikotoServers } from "./anikoto";
 import { kaaServers } from "./kaa";
 import { uniquestreamServers } from "./uniquestream";
 import { miruroServers } from "./miruro";
+import { megaplayServers } from "./megaplay";
+import { justanimeServers } from "./justanime";
+import { gotakuServers } from "./gotaku";
+import { vidlyServers } from "./vidly";
+import { animeggServers } from "./animegg";
+import { anizoneServers } from "./anizone";
+import { anime123Servers } from "./anime123";
+import { mmaniServers } from "./mmani";
+import { animepaheServers } from "./animepahe";
+import { mkissaServers } from "./mkissa";
+import { animeyaServers } from "./animeya";
 import { phoenixFetch, phoenixPaths, toResolved, REMOTE_PHOENIX, animeWhitelistQuery, animeSourceMeta, isAnimeProviderStream, addonInternalOrigin, type StremioStream } from "./phoenix";
+import { setLaneActivity } from "./forensics";
 
 const FRESH_TTL = 2.5 * 60e3;
 const STALE_TTL = 12 * 60 * 60e3;
-// the fastest lane (anipm/miruro/phoenix) answers within a few seconds; the
-// route returns at the FIRST playable server — anything slower keeps
-// resolving in the background for the cache
+// the direct-id lanes answer within 1-3s; the collect window lets the fast
+// group gather so the first response already carries the full sub+dub list
+const COLLECT_MS = 3800;
+const MIN_FIRST_SERVERS = 4;
 const MAX_WAIT_MS = 18000;
 
 export interface MediaLite {
@@ -44,6 +57,7 @@ export interface MediaLite {
   format: string | null;
   title: { romaji: string; english: string | null; native?: string | null; userPreferred?: string | null };
   seasonYear: number | null;
+  episodes?: number | null;
   genres?: string[];
   isAdult?: boolean;
 }
@@ -72,7 +86,7 @@ export function proxyWrap(
 const ANILIST_QUERY = `
   query ($id: Int) {
     Media(id: $id, type: ANIME) {
-      id idMal format seasonYear
+      id idMal format seasonYear episodes
       title { romaji english native userPreferred }
       genres
       isAdult
@@ -153,32 +167,102 @@ async function phoeniXLane(origin: string, media: MediaLite, ep: number): Promis
     return servers;
   };
 
-  // Own-deployment lanes race TOGETHER (the addon's internal listener and the
-  // public origin) — the old sequential loop waited up to 30s on a dead base
-  // before even trying the next one, which is exactly the "servers take too
-  // long to play" lag. The slow remote Render lane is only dialed when BOTH
-  // own-deployment bases came back empty.
-  const fastBases: Array<{ base: string; timeoutMs: number }> = [
-    { base: addonInternalOrigin(), timeoutMs: 14000 },
-    { base: origin, timeoutMs: 12000 },
-  ];
-  const fastJobs = fastBases.flatMap(({ base, timeoutMs }) =>
-    paths.map((p) => phoenixFetch(base, p, timeoutMs, whitelist).then((streams) => ({ streams, base })).catch(() => ({ streams: [] as StremioStream[], base })))
+  // ALL bases race TOGETHER — the addon's internal listener, the public
+  // origin and the healthy remote Render lane. The old flow dialed the
+  // remote lane only after both own-deployment bases had failed (~26s),
+  // which pushed the PhoeniX wave outside the route's response window and
+  // the user never saw more than the fast lanes' servers.
+  //
+  // Timeouts are deliberately GENEROUS (the addon needs ~26s to scrape a
+  // cold title and Render needs ~30s to wake from hibernation): the route
+  // answers at the first lane anyway (FAST-FULL RESPONSE), while this
+  // lane keeps resolving in the background and the incremental cache
+  // refresh ships its results to the follow-up pickups.
+  //
+  // WALL-CLOCK DEADLINE: the addon's scrape load scales with the series
+  // size — a 1000+-episode show (One Piece) can pin CPU for minutes and
+  // take the container with it. After the deadline the lane gives up for
+  // this round (the addon's own cache stays warm, so the NEXT request
+  // lands fast); the other 15 lanes already carry the episode.
+  // PHOENIX: REMOTE-ONLY. The addon's 54-provider scrape is CPU+memory heavy
+  // enough to destabilize the whole container when several titles resolve at
+  // once (the addon child shares the cgroup budget). The remote Render lane
+  // runs the SAME addon on its own container with its own warm cache, so the
+  // servers still flow — and the local addon stays healthy for the playback
+  // proxies (/range-proxy, /proxy, /subtitle-file) the resolved streams use.
+  const huge = (media.episodes || 0) > 120;
+  {
+    const base = REMOTE_PHOENIX;
+    try {
+      const jobsP = paths.map((p) => phoenixFetch(base, p, 25000, whitelist).catch(() => [] as StremioStream[]));
+      const streamsAll = (await Promise.all(jobsP)).flat();
+      const only = streamsAll.slice(0, 60);
+      const out: ResolvedServer[] = [];
+      const seen = new Set<string>();
+      for (const st of only) {
+        if (!isAnimeProviderStream(st.name || "", labels)) continue;
+        const r = toResolved(st, out.length, base);
+        if (!r) continue;
+        const k = `${r.label}|${r.url.slice(-40)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(r);
+        if (out.length >= 24) break;
+      }
+      if (out.length) return out;
+    } catch {
+      /* fall through to the legacy path below */
+    }
+    if (huge) return [];
+  }
+
+  // legacy retry path — REMOTE only (never the local addon: no scrape
+  // bursts on this container, period). Render may still have been waking.
+  const deadline = Date.now() + 30000;
+  const retryBase = REMOTE_PHOENIX;
+  const jobs = paths.map((p) =>
+    phoenixFetch(retryBase, p, 25000, whitelist).then((streams) => ({ streams, base: retryBase })).catch(() => ({ streams: [] as StremioStream[], base: retryBase }))
   );
-  const fastSettled = (await Promise.allSettled(fastJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
-  let res = merge(fastSettled);
-  if (!res.length) {
-    const remoteJobs = paths.map((p) =>
-      phoenixFetch(REMOTE_PHOENIX, p, 20000, whitelist).then((streams) => ({ streams, base: REMOTE_PHOENIX })).catch(() => ({ streams: [] as StremioStream[], base: REMOTE_PHOENIX }))
+  const settled = (await Promise.allSettled(jobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
+  let res = merge(settled);
+  if (!res.length && Date.now() < deadline) {
+    // WARM RETRY: the first round may have raced Render's cold scrape.
+    await new Promise((r) => setTimeout(r, 2500));
+    if (Date.now() >= deadline) return res;
+    const retryJobs = paths.map((p) =>
+      phoenixFetch(retryBase, p, 25000, whitelist).then((streams) => ({ streams, base: retryBase })).catch(() => ({ streams: [] as StremioStream[], base: retryBase }))
     );
-    const remoteSettled = (await Promise.allSettled(remoteJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
-    res = merge(remoteSettled);
+    const retrySettled = (await Promise.allSettled(retryJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
+    res = merge(retrySettled);
   }
   return res;
 }
 
+/* ---- user-wave tracking: the cache warmer backs off while users wait ---- */
+const userWaves = { n: 0 };
+function beginUserWave(): void {
+  userWaves.n++;
+}
+function endUserWave(): void {
+  userWaves.n = Math.max(0, userWaves.n - 1);
+}
+/** Heap-pressure gate the warmer reads before spending memory. */
+export function memoryTight(): boolean {
+  try {
+    const m = process.memoryUsage();
+    // RSS is what the container sees (V8 heap reserved + native overhead);
+    // the addon child shares the same cgroup, so leave it real headroom
+    return m.heapUsed > 220 * 1024 * 1024 || m.rss > 360 * 1024 * 1024;
+  } catch {
+    return false;
+  }
+}
+export function userWaveActive(): boolean {
+  return userWaves.n > 0;
+}
+
 /** Full resolution. Never throws; an empty list means every lane failed. */
-export async function resolveAll(anilistId: number, episode: number, origin: string, force = false): Promise<StreamsResult> {
+export async function resolveAll(anilistId: number, episode: number, origin: string, force = false, fromWarmer = false): Promise<StreamsResult> {
   const cacheKey = `streams:${anilistId}:${episode}`;
   if (!force) {
     const fresh = cacheGet2<{ servers: ResolvedServer[]; lanes: Record<string, number> }>(`fresh:${cacheKey}`);
@@ -195,6 +279,7 @@ export async function resolveAll(anilistId: number, episode: number, origin: str
   const inflightKey = `${anilistId}:${episode}:${force ? "f" : "c"}`;
   const existing = inflight.get(inflightKey);
   if (existing) return existing;
+  if (!fromWarmer) beginUserWave();
   const job = (async () => {
     const result = await resolveAllUncached(anilistId, episode, origin, force);
     // when the primary PhoeniX lane hasn't landed yet keep the cache window
@@ -202,7 +287,10 @@ export async function resolveAll(anilistId: number, episode: number, origin: str
     const ttl = result.lanes.phoenix === 0 && result.servers.length ? 45e3 : FRESH_TTL;
     if (result.servers.length) cacheSet2(`fresh:${cacheKey}`, { servers: result.servers, lanes: result.lanes }, ttl);
     return result;
-  })().finally(() => inflight.delete(inflightKey));
+  })().finally(() => {
+    inflight.delete(inflightKey);
+    if (!fromWarmer) endUserWave();
+  });
   inflight.set(inflightKey, job);
   return job;
 }
@@ -219,10 +307,29 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
     seasonYear: null,
   };
   const titles = Array.from(new Set([media.title.english, media.title.romaji, media.title.userPreferred as string | undefined].filter(Boolean) as string[]));
+  if (typeof process !== "undefined" && process.env.ARCANE_DEBUG_LANES) {
+    console.error(`[lane-debug] mediaLite(${anilistId}) ->`, media.title.english || media.title.romaji || "(NO TITLE)", "| titles:", JSON.stringify(titles));
+  }
+
+  // MEMORY GATE: the container shares the addon child's budget — when RSS is
+  // already high, skip the scrape-heavy lanes (addon fan-out, Livewire/trpc
+  // scrapes) and keep the cheap direct-id lanes that carry sub+dub anyway.
+  const memTight = memoryTight();
 
   const jobs: Record<string, Promise<unknown>> = {
-    phoenix: phoeniXLane(origin, media, episode),
-    anipm: anipmServers(titles, episode, media.seasonYear),
+    phoenix: memTight ? Promise.resolve([] as ResolvedServer[]) : phoeniXLane(origin, media, episode),
+    anipm: anipmServers(anilistId, titles, episode),
+    gotaku: memTight ? Promise.resolve([] as ResolvedServer[]) : gotakuServers(titles, episode),
+    megaplay: megaplayServers(anilistId, episode, media.idMal),
+    justanime: justanimeServers(anilistId, episode),
+    vidly: vidlyServers(anilistId, episode),
+    animegg: animeggServers(titles, episode),
+    anizone: memTight ? Promise.resolve([] as ResolvedServer[]) : anizoneServers(titles, episode),
+    anime123: anime123Servers(titles, episode),
+    mmani: mmaniServers(titles, episode, media.seasonYear),
+    animepahe: animepaheServers(titles, episode),
+    mkissa: mkissaServers(anilistId, titles, episode),
+    animeya: memTight ? Promise.resolve([] as ResolvedServer[]) : animeyaServers(titles, episode, anilistId),
     anikotoS: anikotoServers(titles, episode, false, media.seasonYear),
     anikotoD: anikotoServers(titles, episode, true, media.seasonYear),
     kaaS: kaaServers(titles, episode, false, media.seasonYear),
@@ -243,21 +350,37 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
     }, 0);
   const tracked = Object.entries(jobs).map(async ([k, p]) => {
     try {
-      settled[k] = await p;
-    } catch {
+      // per-lane wall-clock guard: a stuck lane (captcha loops, huge
+      // payloads) must never pin the wave or the background refresh
+      setLaneActivity(`${k}@${anilistId}:${episode}`);
+      settled[k] = await Promise.race([
+        p,
+        new Promise((res) => setTimeout(() => res(undefined), 15000)),
+      ]);
+    } catch (err) {
+      if (typeof process !== "undefined" && process.env.ARCANE_DEBUG_LANES) {
+        console.error(`[lane-debug] ${k} REJECTED:`, (err as Error)?.message || err);
+      }
       settled[k] = undefined;
     }
   });
   const allDone = Promise.allSettled(tracked).then(() => "all" as const);
 
-  // INSTANT-FIRST-RESPONSE: answer the moment the first lane yields at least
-  // one playable server (polled every 150ms) — playback starts right then;
-  // the remaining lanes finish in the background and refresh the cache.
+  // FAST-FULL RESPONSE: the direct-id lanes (MegaPlay, AniPm, JustAnime,
+  // Vidly, MKissa …) land in 1-3s and together carry the full sub+dub
+  // server list — answering at the FIRST server (the old rule) is what left
+  // users staring at 1-2 servers. The route now waits a short collect
+  // window until at least MIN_FIRST_SERVERS have landed, or COLLECT_MS
+  // passes, whichever comes first; slow lanes (PhoeniX cold scrapes, CF-
+  // challenged sites) keep resolving in the background and refresh the
+  // cache, and the player's follow-up pickups merge them in.
   const firstBatch = (async () => {
     const t0 = Date.now();
     while (Date.now() - t0 < MAX_WAIT_MS) {
-      if (anyCount() > 0) return "first" as const;
-      await new Promise((r) => setTimeout(r, 150));
+      const elapsed = Date.now() - t0;
+      if (anyCount() >= 4) return "first" as const;
+      if (elapsed >= COLLECT_MS && anyCount() > 0) return "first" as const;
+      await new Promise((r) => setTimeout(r, 120));
     }
     return "timeout" as const;
   })();
@@ -278,7 +401,18 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
 
   const build = () => {
     const phxServers = val<ResolvedServer[]>("phoenix", []);
-    const anipmRes = val<{ servers: ResolvedServer[]; hasSub: boolean; hasDub: boolean }>("anipm", { servers: [], hasSub: false, hasDub: false });
+    const anipmList = val<ResolvedServer[]>("anipm", []);
+    const gotakuList = val<ResolvedServer[]>("gotaku", []);
+    const megaplayList = val<ResolvedServer[]>("megaplay", []);
+    const justanimeList = val<ResolvedServer[]>("justanime", []);
+    const vidlyList = val<ResolvedServer[]>("vidly", []);
+    const animeggList = val<ResolvedServer[]>("animegg", []);
+    const anizoneList = val<ResolvedServer[]>("anizone", []);
+    const anime123List = val<ResolvedServer[]>("anime123", []);
+    const mmaniList = val<ResolvedServer[]>("mmani", []);
+    const animepaheList = val<ResolvedServer[]>("animepahe", []);
+    const mkissaList = val<ResolvedServer[]>("mkissa", []);
+    const animeyaList = val<ResolvedServer[]>("animeya", []);
     const anikotoSubs = val<ResolvedServer[]>("anikotoS", []);
     const anikotoDubs = val<ResolvedServer[]>("anikotoD", []);
     const kaaServersSub = val<ResolvedServer[]>("kaaS", []);
@@ -287,22 +421,43 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
     const usqDubs = val<ResolvedServer[]>("usqD", []);
     const mirSubs = val<ResolvedServer[]>("mirS", []);
     const mirDubs = val<ResolvedServer[]>("mirD", []);
-    // tag every lane with its audio language ("sub" = Japanese, "dub" = English
-    // dub) so the player can honor the Audio setting with exact matching —
-    // PhoeniX providers self-describe via title/name ("(Dub)" suffix etc.)
-    const tag = (list: ResolvedServer[], audio: "sub" | "dub"): ResolvedServer[] =>
-      list.map((s) => ({ ...s, audio: audioDetect(s) ?? audio }));
+    // tag every lane with its audio lane type ("sub" = Japanese + soft subs,
+    // "hardsub" = Japanese with burned-in subs, "dub" = English dub) so the
+    // player can honor the Audio setting with exact matching — PhoeniX
+    // providers self-describe via title/name ("(Dub)" suffix etc.) and the
+    // soft-sub-capable lanes are tagged sub, the burn-in-only lanes hardsub.
+    const SOFTSUB_LANES = new Set(["anipm", "miruro", "anikoto", "kaa", "uniquestream", "phoenix"]);
+    const tag = (list: ResolvedServer[], audio: "sub" | "hardsub" | "dub", lane?: string): ResolvedServer[] =>
+      list.map((s) => {
+        const detected = audioDetect(s);
+        if (detected) return { ...s, audio: detected };
+        // lanes that carry soft-sub tracks stay "sub"; burn-in-only lanes
+        // (their subs are rendered into the pixels) are "hardsub"
+        if (lane && SOFTSUB_LANES.has(lane)) return { ...s, audio: audio === "hardsub" ? "sub" : audio };
+        return { ...s, audio: audio === "sub" && lane ? "hardsub" : audio };
+      });
     const ordered = dedupe([
-      ...tag(phxServers, "sub").map(wrap),
-      ...tag(anipmRes.servers, "sub").map(wrap),
-      ...tag(mirSubs, "sub").map(wrap),
-      ...tag(mirDubs, "dub").map(wrap),
-      ...tag(anikotoSubs, "sub").map(wrap),
-      ...tag(anikotoDubs, "dub").map(wrap),
-      ...tag(kaaServersSub, "sub").map(wrap),
-      ...tag(kaaServersDub, "dub").map(wrap),
-      ...tag(usqSubs, "sub").map(wrap),
-      ...tag(usqDubs, "dub").map(wrap),
+      ...tag(phxServers, "sub", "phoenix").map(wrap),
+      ...tag(anipmList, "sub", "anipm"),
+      ...tag(gotakuList, "sub", "gotaku"),
+      ...tag(megaplayList, "sub", "megaplay"),
+      ...tag(justanimeList, "sub", "justanime"),
+      ...tag(vidlyList, "sub", "vidly"),
+      ...tag(mkissaList, "sub", "mkissa"),
+      ...tag(animeyaList, "sub", "animeya"),
+      ...tag(animeggList, "sub", "animegg"),
+      ...tag(animepaheList, "sub", "animepahe"),
+      ...tag(mmaniList, "sub", "mmani"),
+      ...tag(anizoneList, "sub", "anizone"),
+      ...tag(anime123List, "sub", "anime123"),
+      ...tag(mirSubs, "sub", "miruro"),
+      ...tag(mirDubs, "dub", "miruro"),
+      ...tag(anikotoSubs, "sub", "anikoto"),
+      ...tag(anikotoDubs, "dub", "anikoto"),
+      ...tag(kaaServersSub, "sub", "kaa"),
+      ...tag(kaaServersDub, "dub", "kaa"),
+      ...tag(usqSubs, "sub", "uniquestream"),
+      ...tag(usqDubs, "dub", "uniquestream"),
     ]);
     // play-first order: HLS (universally decodable h264) before direct-file
     // lanes (often HEVC — many devices/browser builds can't decode them and
@@ -311,7 +466,18 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
     ordered.sort((a, b) => (a.type === "hls" ? 0 : 1) - (b.type === "hls" ? 0 : 1));
     const lanes: Record<string, number> = {
       phoenix: phxServers.length,
-      anipm: anipmRes.servers.length,
+      anipm: anipmList.length,
+      gotaku: gotakuList.length,
+      megaplay: megaplayList.length,
+      justanime: justanimeList.length,
+      vidly: vidlyList.length,
+      animegg: animeggList.length,
+      anizone: anizoneList.length,
+      anime123: anime123List.length,
+      mmani: mmaniList.length,
+      animepahe: animepaheList.length,
+      mkissa: mkissaList.length,
+      animeya: animeyaList.length,
       miruro: mirSubs.length + mirDubs.length,
       anikoto: anikotoSubs.length + anikotoDubs.length,
       kaa: kaaServersSub.length + kaaServersDub.length,
@@ -330,14 +496,42 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
       partial.servers = await validateServers(origin, partial.servers);
       cacheSet2(`fresh:${cacheKey}`, partial, 45e3);
     }
-    void allDone.then(async () => {
+    // INCREMENTAL refresh: as every late lane (PhoeniX remote wave, AniPm,
+    // KAA, UniqueStream, Miruro) lands, rebuild + re-validate + refresh the
+    // cache IMMEDIATELY — the watch page's follow-up pickups then see the
+    // growing server list within seconds instead of waiting for the whole
+    // wave to finish (that wait is what left users with 1-2 servers).
+    let lastCount = partial.servers.length;
+    void (async () => {
+      let done = false;
+      void allDone.then(() => {
+        done = true;
+      });
+      while (!done) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const now = build();
+        if (now.servers.length > lastCount) {
+          lastCount = now.servers.length;
+          try {
+            now.servers = await validateServers(origin, now.servers);
+          } catch {
+            /* keep unvalidated order */
+          }
+          cacheSet2(`fresh:${cacheKey}`, now, FRESH_TTL);
+          cacheSet2(`stale:${cacheKey}`, now, STALE_TTL);
+        }
+      }
       const full = build();
-      if (full.servers.length) {
-        full.servers = await validateServers(origin, full.servers);
+      if (full.servers.length > lastCount) {
+        try {
+          full.servers = await validateServers(origin, full.servers);
+        } catch {
+          /* keep unvalidated order */
+        }
         cacheSet2(`fresh:${cacheKey}`, full, FRESH_TTL);
         cacheSet2(`stale:${cacheKey}`, full, STALE_TTL);
       }
-    });
+    })().catch(() => {});
     return { anilistId, episode, servers: partial.servers, lanes: partial.lanes, cached: "none" };
   }
 
@@ -350,9 +544,10 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
 }
 
 /** Detect sub/dub from a PhoeniX provider stream's own title/name. */
-function audioDetect(s: ResolvedServer): "sub" | "dub" | null {
+function audioDetect(s: ResolvedServer): "sub" | "hardsub" | "dub" | null {
   const hay = `${s.label} ${s.meta?.usq || ""}`.toLowerCase();
   if (/\bdub(s|bed)?\b|\benglish\b|\beng\b/.test(hay)) return "dub";
+  if (/\bhard\s*sub|hardsub|\bhard\b/.test(hay)) return "hardsub";
   if (/\bsub(s|bed)?\b|\bjapanese\b|\bjp\b/.test(hay)) return "sub";
   return null;
 }

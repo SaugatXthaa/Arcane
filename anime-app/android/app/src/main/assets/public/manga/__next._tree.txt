@@ -1,5 +1,5 @@
-:HL["/_next/static/chunks/3_upsom854cae.css","style"]
+:HL["/_next/static/chunks/3qzpac2o2tkf_.css","style"]
 :HL["/_next/static/media/c5f006ccf96c15fe-s.p.0a0h245ktd4x0.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"manga","h":96,"c":"$Q2"}]]
-0:{"b":"daoSqXDACHX5YODbUUVKc","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"ki-WGdpIzjlzw-5VuKDrW","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

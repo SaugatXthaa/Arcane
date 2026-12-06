@@ -20,6 +20,25 @@ const dir = __dirname;
 process.chdir(dir);
 process.env.NODE_ENV = "production";
 
+/* ---- crash forensics: persist memory/CPU/lane samples to disk ---- */
+try {
+  const f = require("./lib/server/forensics.js");
+  if (f && f.startForensics) f.startForensics();
+} catch (e) {
+  console.error("[forensics] not available:", e && e.message);
+}
+
+/* ---- crash guard: background lane work must NEVER take the site down ---- */
+process.on("unhandledRejection", (reason) => {
+  console.error("[guard] unhandledRejection:", (reason && (reason.stack || reason.message)) || reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[guard] uncaughtException:", (err && (err.stack || err.message)) || err);
+});
+process.on("uncaughtExceptionMonitor", (err) => {
+  console.error("[guard] uncaughtExceptionMonitor:", (err && (err.message)) || err);
+});
+
 /* ---- Next standalone build config (carried from the generated server) ---- */
 let nextConfig = null;
 try {
@@ -62,7 +81,7 @@ const ADDON_PREFIXES = [
   "/upload",
 ];
 /** Next-owned relays that must NOT reach the addon. */
-const NEXT_OWNED = ["/api/mal", "/api/mal/", "/api/strm", "/api/streams", "/api/proxy", "/api/download", "/api/mangadex", "/api/mangadex/", "/api/dns-test"];
+const NEXT_OWNED = ["/api/mal", "/api/mal/", "/api/strm", "/api/streams", "/api/proxy", "/api/download", "/api/mangadex", "/api/mangadex/", "/api/dns-test", "/api/gotaku", "/api/gotaku/"];
 
 function isAddonPath(p) {
   if (NEXT_OWNED.some((o) => p === o || p.startsWith(o))) return false;
@@ -77,7 +96,7 @@ function addonEnv() {
     PORT: String(ADDON_PORT),
     HOST: "127.0.0.1",
     NODE_ENV: "production",
-    NODE_OPTIONS: "--max-old-space-size=384",
+    NODE_OPTIONS: "--max-old-space-size=288",
     // API key from the user's own repo (embedded in its provider sources),
     // integrated permanently into our deployment.
     TMDB_API_KEY: process.env.PHOENIX_TMDB_API_KEY || "439c478a771f35c05022f9feabcca01c",

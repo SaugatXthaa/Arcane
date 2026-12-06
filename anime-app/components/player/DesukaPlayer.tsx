@@ -9,11 +9,13 @@ import {
   ChevronRight,
   Gauge,
   Info,
+  ListVideo,
   Maximize,
   Minimize,
   Pause,
   PictureInPicture2,
   Play,
+  Repeat,
   RotateCcw,
   RotateCw,
   Settings,
@@ -32,6 +34,7 @@ import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
 import { DesukaRenderer, ANIME4K_MODES } from "@/lib/desuka/engine";
 import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { tapProps } from "./tap";
 
 interface DesukaPlayerProps {
   media: Media;
@@ -48,7 +51,12 @@ interface DesukaPlayerProps {
   serverId?: string;
   onPickServer?: (id: string) => void;
   onPlaybackError?: (why: string) => void;
-  onAudioPick?: (lang: "japanese" | "english") => void;
+  onAudioPick?: (lang: "sub" | "hardsub" | "dub") => void;
+  /** OP/ED skip windows (SponsorBlock-equivalent) carried by the lane. */
+  intro?: { start: number; end: number } | null;
+  outro?: { start: number; end: number } | null;
+  /** Jump straight to an episode (playback queue). */
+  onGoEp?: (n: number) => void;
   resumeAt?: number;
   serversLoading?: boolean;
 }
@@ -118,6 +126,9 @@ export default function DesukaPlayer({
   onPickServer,
   onPlaybackError,
   onAudioPick,
+  intro,
+  outro,
+  onGoEp,
   resumeAt = 0,
   serversLoading,
 }: DesukaPlayerProps) {
@@ -145,11 +156,12 @@ export default function DesukaPlayer({
   const [volume, setVolume] = useState(settings.dsVolumeInit / 100 || 1);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(settings.defaultSpeed || 1);
+  const [loop, setLoop] = useState(false);
   const [quality, setQuality] = useState<string>("auto");
   const [levels, setLevels] = useState<HlsLevel[]>([]);
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [menu, setMenu] = useState<"none" | "root" | "quality" | "speed" | "subs" | "audio" | "audiolang" | "servers" | "video" | "ajn">("none");
+  const [menu, setMenu] = useState<"none" | "root" | "quality" | "speed" | "subs" | "audio" | "audiolang" | "servers" | "video" | "ajn" | "queue">("none");
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubPreview, setScrubPreview] = useState(0);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -223,7 +235,18 @@ export default function DesukaPlayer({
     setTime(v.currentTime);
     setDuration(v.duration || 0);
 
-    const onTime = () => setTime(v.currentTime);
+    const onTime = () => {
+      setTime(v.currentTime);
+      // SponsorBlock-equivalent auto-skip on the lane's OP/ED windows
+      if (settings.autoSkipIntro && intro && v.currentTime >= intro.start - 0.35 && v.currentTime < intro.end - 0.35) {
+        v.currentTime = intro.end;
+        showToast("Skipped opening");
+      }
+      if (settings.autoSkipIntro && outro && v.currentTime >= outro.start - 0.35 && v.currentTime < outro.end - 0.35 && ep < totalEps) {
+        v.currentTime = outro.end;
+        showToast("Skipped ending");
+      }
+    };
     const onDur = () => setDuration(v.duration || 0);
     const onProg = () => {
       try {
@@ -250,6 +273,11 @@ export default function DesukaPlayer({
     };
     const onRate = () => setSpeed(v.playbackRate);
     const onEnd = () => {
+      if (loop) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+        return;
+      }
       saveProgress(true);
       handleEnded();
     };
@@ -1252,6 +1280,30 @@ export default function DesukaPlayer({
         </p>
       </div>
 
+      {/* SponsorBlock-style skip pill */}
+      {controlsVisible && intro && time >= intro.start - 1 && time < intro.end - 1 && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            playbackBridge.getVideo().currentTime = intro.end;
+          }}
+          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+        >
+          Skip Intro »
+        </button>
+      )}
+      {controlsVisible && outro && time >= outro.start - 1 && time < outro.end - 1 && ep < totalEps && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            playbackBridge.getVideo().currentTime = outro.end;
+          }}
+          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+        >
+          Skip Outro »
+        </button>
+      )}
+
       {/* seek bar + modernx control bar */}
       <div
         className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 pb-1 pt-8 transition-opacity duration-200 ${controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"}`}
@@ -1286,6 +1338,13 @@ export default function DesukaPlayer({
           <div className={`relative w-full rounded-full transition-all ${scrubbing || hoverTime !== null ? "h-[5px]" : "h-[3px]"}`}>
             <div className="absolute inset-0 rounded-full bg-white/30" />
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/50" style={{ width: `${(buffered / (duration || 1)) * 100}%` }} />
+            {/* SponsorBlock-style OP/ED markers */}
+            {intro && duration > 0 && (
+              <div className="absolute inset-y-0 rounded-full bg-yellow-400/70" style={{ left: `${(intro.start / duration) * 100}%`, width: `${Math.max(0.6, ((intro.end - intro.start) / duration) * 100)}%` }} />
+            )}
+            {outro && duration > 0 && (
+              <div className="absolute inset-y-0 rounded-full bg-blue-400/70" style={{ left: `${(outro.start / duration) * 100}%`, width: `${Math.max(0.6, ((outro.end - outro.start) / duration) * 100)}%` }} />
+            )}
             <div className="absolute inset-y-0 left-0 rounded-full bg-brand" style={{ width: `${(shownTime / (duration || 1)) * 100}%` }} />
             <div
               className={`absolute top-1/2 h-[13px] w-[13px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand transition-transform ${scrubbing || hoverTime !== null ? "scale-100" : "scale-0"}`}
@@ -1295,21 +1354,21 @@ export default function DesukaPlayer({
         </div>
 
         <div className={`flex items-center gap-0.5 px-1 pb-1 text-white ${compact ? "text-[15px]" : ""}`}>
-          <button onClick={togglePlay} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
+          <button {...tapProps(togglePlay)} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
             {playing ? <Pause size={compact ? 19 : 22} fill="currentColor" /> : <Play size={compact ? 19 : 22} fill="currentColor" />}
           </button>
-          <button onClick={onPrevEp} className="rounded-full p-2 hover:bg-white/10" aria-label="Previous episode">
+          <button {...tapProps(onPrevEp)} className="rounded-full p-2 hover:bg-white/10" aria-label="Previous episode">
             <RotateCcw size={18} />
           </button>
-          <button onClick={onNextEp} className="rounded-full p-2 hover:bg-white/10" aria-label="Next episode">
+          <button {...tapProps(onNextEp)} className="rounded-full p-2 hover:bg-white/10" aria-label="Next episode">
             <SkipForward size={18} />
           </button>
           <div className="group/vol relative flex items-center">
             <button
-              onClick={() => {
+              {...tapProps(() => {
                 const v = playbackBridge.getVideo();
                 v.muted = !v.muted;
-              }}
+              })}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label="Mute (m)"
             >
@@ -1354,7 +1413,7 @@ export default function DesukaPlayer({
           <div className="flex-1" />
           {settings.dsShowShaderButton && (
             <button
-              onClick={() => cycleShader(1)}
+              {...tapProps(() => cycleShader(1))}
               className={`rounded-full p-2 hover:bg-white/10 ${shaderMode > 0 || settings.dsDeband ? "text-brand" : ""}`}
               aria-label="Cycle Anime4K shaders (1-6)"
               title={`Shaders: ${ANIME4K_MODES[shaderMode]?.label}`}
@@ -1364,7 +1423,7 @@ export default function DesukaPlayer({
           )}
           {settings.dsShowSubEditButton && (
             <button
-              onClick={() => setMenu((m) => (m === "subs" ? "none" : "subs"))}
+              {...tapProps(() => setMenu((m) => (m === "subs" ? "none" : "subs")))}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label="Subtitle editor (quick_subtitle_edit)"
             >
@@ -1372,21 +1431,21 @@ export default function DesukaPlayer({
             </button>
           )}
           {settings.dsShowScreenshotButton && (
-            <button onClick={() => screenshot(false)} className="rounded-full p-2 hover:bg-white/10" aria-label="Screenshot (s)">
+            <button {...tapProps(() => screenshot(false))} className="rounded-full p-2 hover:bg-white/10" aria-label="Screenshot (s)">
               <Camera size={19} />
             </button>
           )}
           {settings.dsShowInfoButton && (
-            <button onClick={() => setInfoOpen((o) => !o)} className={`rounded-full p-2 hover:bg-white/10 ${infoOpen ? "text-brand" : ""}`} aria-label="Video info (i)">
+            <button {...tapProps(() => setInfoOpen((o) => !o))} className={`rounded-full p-2 hover:bg-white/10 ${infoOpen ? "text-brand" : ""}`} aria-label="Video info (i)">
               <Info size={19} />
             </button>
           )}
-          <button onClick={enterMini} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer">
+          <button {...tapProps(enterMini)} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer">
             <PictureInPicture2 size={19} />
           </button>
           <div className="relative">
             <button
-              onClick={() => setMenu((m) => (m === "none" ? "root" : "none"))}
+              {...tapProps(() => setMenu((m) => (m === "none" ? "root" : "none")))}
               className={`rounded-full p-2 hover:bg-white/10 ${menu !== "none" && menu !== "root" ? "bg-white/10" : ""}`}
               aria-label="Settings (C)"
             >
@@ -1395,7 +1454,7 @@ export default function DesukaPlayer({
             {menu !== "none" && (
               <div
                 className="pop-in absolute bottom-12 right-0 max-h-[60vh] w-60 overflow-y-auto rounded-lg py-2 text-sm text-white"
-                style={{ background: "rgba(20,20,20,0.96)" }}
+                style={{ background: "rgba(20,20,20,0.96)", touchAction: "pan-y" }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
               >
@@ -1408,12 +1467,22 @@ export default function DesukaPlayer({
                       <MenuRow
                         icon={<Volume2 size={18} />}
                         label="Audio track"
-                        value={settings.audioLang === "english" ? "English" : "Japanese"}
+                        value={settings.audioLang === "dub" ? "Dub" : settings.audioLang === "hardsub" ? "Hardsub" : "Sub"}
                         onClick={() => setMenu("audiolang")}
                       />
                     )}
                     <MenuRow icon={<Gauge size={18} />} label={t.speed} value={speed === 1 ? "Normal" : `${speed}x`} onClick={() => setMenu("speed")} />
                     <MenuRow icon={<Settings size={18} />} label={t.quality} value={quality === "auto" ? "Auto" : quality} onClick={() => setMenu("quality")} />
+                    <MenuRow icon={<ListVideo size={18} />} label="Queue" value={`EP ${ep}${ep < totalEps ? `–${Math.min(totalEps, ep + 9)}` : ""}`} onClick={() => setMenu("queue")} />
+                    <MenuRow
+                      icon={<Repeat size={18} />}
+                      label="Loop episode"
+                      value={loop ? "On" : "Off"}
+                      onClick={() => {
+                        setLoop((l) => !l);
+                        showToast(loop ? "Loop off" : "Looping this episode");
+                      }}
+                    />
                     <MenuRow icon={<Sparkles size={18} />} label={t.shaders} value={ANIME4K_MODES[shaderMode]?.label.replace("Anime4K: ", "")} onClick={() => setMenu("ajn")} />
                     <MenuRow icon={<RotateCw size={18} />} label={t.aspect} value={aspect} onClick={() => { cycleAspect(); setMenu("none"); }} />
                     <MenuRow icon={<RotateCw size={18} />} label={t.rotate} value={`${rotation}°`} onClick={() => { setRotation((r) => (r + 90) % 360); setMenu("none"); }} />
@@ -1425,22 +1494,30 @@ export default function DesukaPlayer({
                   <>
                     <MenuHeader icon={<ChevronLeft size={18} />} label="Audio track" onBack={() => setMenu("root")} />
                     <MenuItem
-                      selected={settings.audioLang !== "english"}
-                      label="Japanese"
+                      selected={settings.audioLang !== "dub" && settings.audioLang !== "hardsub"}
+                      label="Sub (Japanese)"
                       onClick={() => {
-                        onAudioPick?.("japanese");
+                        onAudioPick?.("sub");
                         setMenu("none");
                       }}
                     />
                     <MenuItem
-                      selected={settings.audioLang === "english"}
-                      label="English"
+                      selected={settings.audioLang === "hardsub"}
+                      label="Hardsub (Japanese)"
                       onClick={() => {
-                        onAudioPick?.("english");
+                        onAudioPick?.("hardsub");
                         setMenu("none");
                       }}
                     />
-                    <p className="px-4 pt-1 text-[11px] leading-snug text-white/50">Switching re-resolves servers in the chosen language.</p>
+                    <MenuItem
+                      selected={settings.audioLang === "dub"}
+                      label="Dub (English)"
+                      onClick={() => {
+                        onAudioPick?.("dub");
+                        setMenu("none");
+                      }}
+                    />
+                    <p className="px-4 pt-1 text-[11px] leading-snug text-white/50">Switching re-resolves servers in the chosen lane.</p>
                   </>
                 )}
                 {menu === "ajn" && (
@@ -1459,6 +1536,23 @@ export default function DesukaPlayer({
                     {servers.map((s) => (
                       <MenuItem key={s.id} selected={serverId === s.id} label={`${s.group} · ${s.label}`} onClick={() => { onPickServer?.(s.id); setMenu("none"); }} />
                     ))}
+                  </>
+                )}
+                {menu === "queue" && (
+                  <>
+                    <MenuHeader icon={<ChevronLeft size={18} />} label="Queue — up next" onBack={() => setMenu("root")} />
+                    {Array.from({ length: Math.max(0, Math.min(10, totalEps - ep)) }, (_, i) => ep + i + 1).map((n) => (
+                      <MenuItem
+                        key={n}
+                        selected={n === ep}
+                        label={`Episode ${n}`}
+                        onClick={() => {
+                          onGoEp?.(n);
+                          setMenu("none");
+                        }}
+                      />
+                    ))}
+                    {ep >= totalEps && <p className="px-4 py-2 text-xs text-white/60">Last episode of the season.</p>}
                   </>
                 )}
                 {menu === "speed" && (
@@ -1502,7 +1596,7 @@ export default function DesukaPlayer({
               </div>
             )}
           </div>
-          <button onClick={toggleFullscreen} className="rounded-full p-2 hover:bg-white/10" aria-label="Fullscreen (f)">
+          <button {...tapProps(toggleFullscreen)} className="rounded-full p-2 hover:bg-white/10" aria-label="Fullscreen (f)">
             {fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
           </button>
         </div>
@@ -1513,7 +1607,7 @@ export default function DesukaPlayer({
 
 function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label: string; value?: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
       {value && <span className="text-xs text-white/60">{value}</span>}
@@ -1524,7 +1618,7 @@ function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label
 
 function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: string; onBack: () => void }) {
   return (
-    <button onClick={onBack} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
+    <button {...tapProps(onBack)} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
     </button>
@@ -1533,7 +1627,7 @@ function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: str
 
 function MenuItem({ label, selected, onClick }: { label: string; selected?: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       <span className="w-4">{selected ? "✓" : ""}</span>
       <span className="flex-1">{label}</span>
     </button>

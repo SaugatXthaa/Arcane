@@ -28,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('anime-theme-cache');var d=t?t==='dark':true;if(d)document.documentElement.classList.add('dark')}catch(e){document.documentElement.classList.add('dark')}})()`,
+            __html: `(function(){try{var o=location.origin;var shell=o.indexOf('capacitor:')===0||o.indexOf('ionic:')===0||o.indexOf('anime:')===0;var t=localStorage.getItem('anime-theme-cache');var d=shell?true:(t?t==='dark':true);if(d){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark'}}catch(e){document.documentElement.classList.add('dark')}})()`,
           }}
         />
       </head>

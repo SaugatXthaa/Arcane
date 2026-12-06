@@ -296,8 +296,9 @@ export default function PlayerSettingsPage() {
               className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
               aria-label="Default audio language"
             >
-              <option value="japanese">Japanese</option>
-              <option value="english">English</option>
+              <option value="sub">Sub (Japanese)</option>
+              <option value="hardsub">Hardsub (Japanese)</option>
+              <option value="dub">Dub (English)</option>
             </select>
           }
         />

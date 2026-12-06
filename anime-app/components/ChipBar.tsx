@@ -32,7 +32,7 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
   }, [chips]);
 
   return (
-    <div className={`relative -mx-1 ${sticky ? "sticky top-14 z-30 bg-bg" : ""}`}>
+    <div className={`chipbar relative -mx-1 transition-transform duration-300 ${sticky ? "sticky top-14 z-30 bg-bg" : ""}`}>
       {!atStart && (
         <button
           onClick={() => scroller.current?.scrollBy({ left: -300, behavior: "smooth" })}

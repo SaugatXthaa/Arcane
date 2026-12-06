@@ -16,7 +16,7 @@ export default function DownloadMini() {
 
   useEffect(() => subscribeDownloads(setTasks), []);
 
-  const active = tasks.find((t) => (t.status === "downloading" || t.status === "preparing" || t.status === "queued") && !dismissed.has(t.key));
+  const active = tasks.find((t) => (t.status === "downloading" || t.status === "remuxing" || t.status === "preparing" || t.status === "queued") && !dismissed.has(t.key));
   if (!active || typeof window === "undefined") return null;
 
   const mb = (n?: number) => (typeof n === "number" && n > 0 ? `${(n / 1048576).toFixed(1)} MB` : "");

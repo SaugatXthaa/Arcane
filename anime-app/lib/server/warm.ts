@@ -13,7 +13,7 @@
  *  - skipped entirely when ANIME_DISABLE_WARM=1 (e.g. build sandboxes)
  */
 
-import { resolveAll } from "./resolve";
+import { resolveAll, memoryTight, userWaveActive } from "./resolve";
 import { addonInternalOrigin } from "./phoenix";
 
 // Warm through the addon's internal listener (no edge hop, no WAF, no
@@ -74,6 +74,9 @@ async function refreshHotList(): Promise<void> {
   for (const m of order) {
     if (seen.has(m.id)) continue;
     seen.add(m.id);
+    // huge series (One Piece: 1000+ episodes) pin the addon's scrapers and
+    // the container CPU for minutes — they resolve on demand only
+    if ((m.episodes || 0) > 120) continue;
     // airing shows warm their first three episodes; everything else EP1
     const released = m.nextAiringEpisode ? Math.max(1, m.nextAiringEpisode.episode - 1) : m.episodes || 1;
     const eps = m.nextAiringEpisode ? Math.min(3, released) : 1;
@@ -111,26 +114,29 @@ export function startWarmSweeper(): void {
   setTimeout(loop, 8000).unref?.();
 }
 
+/** Heap-pressure gate: user waves must always win over warmer waves. */
+
 async function loop(): Promise<void> {
-  // keep the loop alive but relaxed: one title per tick
+  // keep the loop alive but relaxed: one title per tick — and back off when
+  // memory is tight or a user-triggered wave is still resolving
   const tick = async () => {
     try {
       if (!hot.length || Date.now() - hotAt > 60 * 60e3) await refreshHotList();
     } catch {
       /* keep the previous list */
     }
-    if (hot.length) {
+    if (hot.length && !memoryTight() && !userWaveActive()) {
       const item = hot[cursor % hot.length];
       cursor = (cursor + 1) % Math.max(1, hot.length);
       try {
         // resolveAll is cache-aware: fresh → no-op, stale → background refresh,
         // cold → full resolve that lands in the disk cache
-        await resolveAll(item.id, item.ep, SITE_ORIGIN);
+        await resolveAll(item.id, item.ep, SITE_ORIGIN, false, true);
       } catch {
         /* never let the warmer crash */
       }
     }
-    setTimeout(tick, 30000).unref?.();
+    setTimeout(tick, 45000).unref?.();
   };
   tick();
 }

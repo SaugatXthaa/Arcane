@@ -21,20 +21,27 @@ function xorDecode(buf: Buffer, key: Buffer): Buffer {
   return out;
 }
 
+const MAX_DECOMPRESSED = 24 * 1024 * 1024; // 24MB — the catalog JSON for a
+// 1100-episode show would otherwise decompress to hundreds of MB and OOM the
+// container (the exact crash the forensics caught on lane `mirD`)
+
 function decodeBody(buf: Buffer, encoding: string): string {
   if (!buf || buf.length === 0) return "";
+  if (buf.length > 6 * 1024 * 1024) return ""; // refuse huge bodies outright
   const enc = (encoding || "").toLowerCase();
   let data = buf;
   try {
-    if (enc === "gzip" || (data[0] === 31 && data[1] === 139)) data = zlib.gunzipSync(data);
-    else if (enc === "br") data = zlib.brotliDecompressSync(data);
-    else if (enc === "deflate" || (data[0] === 120 && [156, 1, 218].includes(data[1]))) data = zlib.inflateSync(data);
+    if (enc === "gzip" || (data[0] === 31 && data[1] === 139)) data = zlib.gunzipSync(data, { maxOutputLength: MAX_DECOMPRESSED });
+    else if (enc === "br") data = zlib.brotliDecompressSync(data, { maxOutputLength: MAX_DECOMPRESSED });
+    else if (enc === "deflate" || (data[0] === 120 && [156, 1, 218].includes(data[1]))) data = zlib.inflateSync(data, { maxOutputLength: MAX_DECOMPRESSED });
   } catch {
     data = buf;
   }
   if (data[0] === 123 || data[0] === 91) return data.toString("utf8"); // plain JSON
   try {
-    return zlib.gunzipSync(xorDecode(data, XOR_KEY)).toString("utf8");
+    return zlib
+      .gunzipSync(xorDecode(data, XOR_KEY), { maxOutputLength: MAX_DECOMPRESSED })
+      .toString("utf8");
   } catch {
     return data.toString("latin1");
   }

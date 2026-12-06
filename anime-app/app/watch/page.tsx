@@ -23,6 +23,7 @@ import { tFor } from "@/lib/i18n";
 import { getMediaDetail, getWatchOrder, titleOf, stripHtml, type MediaDetail } from "@/lib/anilist";
 import type { Media, StreamSource } from "@/lib/types";
 import { resolveServers, pickPreferredServer, nextFallbackServer, downloadableSources, serverMatchesAudio, prefetchServers, type WatchServer, type ResolvedServers } from "@/lib/streams";
+import { resolveClientPahe, clientPaheUsable } from "@/lib/clientPahe";
 import { startDownload, downloadAllEpisodes, srcMatchesAudio } from "@/lib/downloads";
 import { compactNumber, formatLabel, timeAgo, haptic, statusLabel, formatDuration, countdown } from "@/lib/format";
 import { getDownload, removeDownload, kvGet, kvPut, getListEntry, putListEntry, removeListEntry, getHistoryEntry } from "@/lib/db";
@@ -149,7 +150,7 @@ function WatchPageInner() {
   const [dlStorage, setDlStorage] = useState<"internal" | "external">("external");
   const [dlQuality, setDlQuality] = useState<string>(settings.dlDefaultQuality || "1080p");
   const [dlQueue, setDlQueue] = useState<"1" | "5" | "season">("1");
-  const [dlAudio, setDlAudio] = useState<string>(settings.audioLang || "japanese");
+  const [dlAudio, setDlAudio] = useState<string>(settings.audioLang || "sub");
   const [dlSubs, setDlSubs] = useState<string>("original");
   const [descOpen, setDescOpen] = useState(false);
   const [listEntry, setListEntry] = useState<ListEntry | null>(null);
@@ -169,15 +170,31 @@ function WatchPageInner() {
   const userPickedRef = useRef(false);
   const embedStartedRef = useRef(false);
   const prevSelectedRef = useRef<WatchServer | null>(null);
-  const selected = useMemo(
-    () => servers.find((s) => s.id === serverId) || pickPreferredServer(servers, settings),
-    [servers, serverId, settings]
-  );
+  // locks the auto-picked server once playback has started, so late-landing
+  // server waves (PhoeniX/AniPm/… ) never yank the running stream
+  const autoLockRef = useRef<WatchServer | null>(null);
+  const audioToastShownRef = useRef(false);
+  const selected = useMemo(() => {
+    const pinned = serverId ? servers.find((s) => s.id === serverId) || null : null;
+    if (pinned) {
+      autoLockRef.current = pinned;
+      return pinned;
+    }
+    // auto: honor the audio language, but once playback has started on a
+    // server keep it locked — later waves only APPEND choices
+    const started = typeof window !== "undefined" && playbackBridge.getVideo().currentTime > 2;
+    const locked = autoLockRef.current;
+    if (locked && started && servers.some((s) => s.id === locked.id)) return locked;
+    const pick = pickPreferredServer(servers, settings);
+    autoLockRef.current = pick;
+    return pick;
+  }, [servers, serverId, settings]);
   // REAL audio metadata of the server that is actually playing — the Audio
   // chip must never claim English when the running stream is Japanese
-  const actualAudio = selected?.audio === "dub" ? "English" : selected?.audio === "sub" ? "Japanese" : settings.audioLang === "english" ? "English" : "Japanese";
+  const actualAudio = selected?.audio === "dub" ? "English (Dub)" : selected?.audio === "hardsub" ? "Japanese (Hardsub)" : selected?.audio === "sub" ? "Japanese (Sub)" : settings.audioLang === "dub" ? "English (Dub)" : settings.audioLang === "hardsub" ? "Japanese (Hardsub)" : "Japanese (Sub)";
   const dubAvailable = servers.some((s) => s.audio === "dub");
   const subAvailable = servers.some((s) => s.audio === "sub");
+  const hardAvailable = servers.some((s) => s.audio === "hardsub");
   useEffect(() => {
     prevSelectedRef.current = selected || null;
     serversRef.current = servers;
@@ -193,6 +210,8 @@ function WatchPageInner() {
     setError(null);
     setDescOpen(false);
     setServers([]);
+    autoLockRef.current = null;
+    audioToastShownRef.current = false;
     getListEntry(mediaId).then((e) => setListEntry(e || null));
     getMediaDetail(mediaId)
       .then(setDetail)
@@ -257,15 +276,27 @@ function WatchPageInner() {
         ...resolved,
       ];
       if (cancelled || !list.length) return;
+      let added = 0;
       setServers((prev) => {
-        if (prev.length && !allowYank && prev[0]?.id !== "offline") return prev;
-        return list;
+        if (!prev.length || (allowYank && (prev[0]?.id === "offline" || userPickedRef.current === false))) {
+          added = list.length;
+          return list;
+        }
+        // LATE WAVE: append servers we don't have yet (the resolver refreshes
+        // its cache as PhoeniX/AniPm/KAA/UniqueStream/Miruro land) — the
+        // playing server is never yanked, the list simply grows
+        const have = new Set(prev.map((s) => s.id));
+        const additions = list.filter((s) => s.id !== "offline" && !have.has(s.id));
+        added = additions.length;
+        return additions.length ? [...prev, ...additions] : prev;
       });
-      // tell the user (once per wave) when the chosen audio language has no
-      // lane — the player falls back to the other language automatically
-      const wantEnglish = settings.audioLang === "english";
+      // tell the user (once per episode, only on a wave that added servers)
+      // when the chosen audio language has no lane — the player falls back to
+      // the other language automatically
+      const wantEnglish = settings.audioLang === "dub";
       const hasWant = resolved.some((s) => serverMatchesAudio(s, settings.audioLang));
-      if (resolved.length && !hasWant) {
+      if (resolved.length && !hasWant && added > 0 && !audioToastShownRef.current) {
+        audioToastShownRef.current = true;
         showToast(wantEnglish ? "English audio not available — playing Japanese (sub)" : "Japanese audio not available — playing English (dub)");
       }
     };
@@ -284,19 +315,27 @@ function WatchPageInner() {
           if (prev && started && r.servers.some((s) => s.id === prev.id)) return prev.id;
           return ""; // auto: best available
         });
-        // silent follow-ups pick up the primary PhoeniX lane when its
-        // resolve wave hadn't landed yet (cached server-side, no UI impact)
-        const phoenixFollowUp = (delay: number) => {
+        // MERGE pickups: the resolver refreshes its cache incrementally as
+        // late lanes land (PhoeniX remote wave, AniPm, KAA, UniqueStream,
+        // Miruro), so plain re-fetches keep growing the server list for the
+        // user — this is what turns "only 1-2 servers" into the full list
+        for (const delay of [9000, 22000, 38000]) {
+          setTimeout(async () => {
+            if (cancelled) return;
+            const r2 = await resolveServers(mediaLiteRef, ep, settings);
+            if (cancelled) return;
+            apply(r2, false);
+          }, delay);
+        }
+        // one hard refetch when the primary PhoeniX lane still hasn't landed
+        // (fresh upstream tokens; merged, never yanks the playing server)
+        if (r.lanes.phoenix === 0) {
           setTimeout(async () => {
             if (cancelled) return;
             const r2 = await resolveServers(mediaLiteRef, ep, settings, true);
-            if (cancelled || !r2.lanes.phoenix) return;
+            if (cancelled || !r2.servers.length) return;
             apply(r2, false);
-          }, delay);
-        };
-        if (r.lanes.phoenix === 0) {
-          phoenixFollowUp(14000);
-          phoenixFollowUp(34000);
+          }, 42000);
         }
         // pre-resolve the NEXT episode in the background — pressing next is
         // instant, exactly like the tap-prefetch on the home feed
@@ -312,6 +351,38 @@ function WatchPageInner() {
               apply(r2, true);
             }, delay);
           }
+        }
+        // CLIENT LANES: providers behind a Cloudflare managed challenge
+        // (AnimePahe) can never pass from the deploy host — the device's
+        // own WebView can (aniview-style harvest). Runs once per episode in
+        // the packaged shell when the server lane came back empty; merged
+        // as a late wave without yanking the playing server.
+        if (detail && r.lanes.animepahe === 0 && clientPaheUsable()) {
+          const titles = [titleOf(detail), ...((detail as unknown as { synonyms?: string[] }).synonyms || [])].filter(Boolean) as string[];
+          setTimeout(async () => {
+            if (cancelled) return;
+            try {
+              const c = await resolveClientPahe(titles, ep);
+              if (cancelled || !c?.servers.length) return;
+              apply(
+                {
+                  servers: c.servers.map((s) => ({
+                    id: s.id,
+                    label: s.label,
+                    group: s.group,
+                    kind: "direct" as const,
+                    audio: s.audio,
+                    source: { quality: s.quality || "auto", url: s.url, type: s.type, label: s.label, audio: s.audio },
+                  })),
+                  lanes: { ...r.lanes, animepahe: c.animepahe },
+                  cached: "none",
+                },
+                false
+              );
+            } catch {
+              /* client lane is best-effort */
+            }
+          }, 3500);
         }
       })
       .catch(() => finish());
@@ -375,13 +446,15 @@ function WatchPageInner() {
   useEffect(() => {
     setServerId("");
     failedIdsRef.current = new Set();
+    autoLockRef.current = null;
+    audioToastShownRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.audioLang]);
 
   // switch the audio language from the player's settings menu — keeps the
   // playback position and re-resolves servers in the chosen language
   const switchAudio = useCallback(
-    (lang: "japanese" | "english") => {
+    (lang: "sub" | "hardsub" | "dub") => {
       if (settings.audioLang === lang) return;
       try {
         const v = playbackBridge.getVideo();
@@ -448,8 +521,8 @@ function WatchPageInner() {
       if (!chosen) chosen = [...pool].sort((a, b) => qualityNum(b.quality) - qualityNum(a.quality))[0]; // highest available
       return chosen;
     };
-    const begin = async (src: StreamSource, lang: string, withSuffix?: "english" | "japanese") => {
-      const suffix = withSuffix ? ` - ${withSuffix === "english" ? "Dub" : "Sub"}` : "";
+    const begin = async (src: StreamSource, lang: string, withSuffix?: "dub" | "sub" | "hardsub") => {
+      const suffix = withSuffix ? ` - ${withSuffix === "dub" ? "Dub" : withSuffix === "hardsub" ? "Hardsub" : "Sub"}` : "";
       const fileName = `${title.replace(/[\\/:*?"<>|]/g, "")} - EP${ep}${suffix}.mp4`;
       await startDownload({
         media: { id: detail.id, idMal: detail.idMal, title: detail.title, cover: detail.cover, episodes: detail.episodes },
@@ -463,12 +536,12 @@ function WatchPageInner() {
       });
     };
     if (dlAudio === "both") {
-      // multi-language: queue the dub AND the sub when the servers carry both
-      const dub = pickFor("english", cands);
-      const sub = pickFor("japanese", cands);
+      // multi-lane: queue the dub AND the sub when the servers carry both
+      const dub = pickFor("dub", cands);
+      const sub = pickFor("sub", cands);
       if (dub && sub && dub.url !== sub.url) {
-        await begin(dub, "english", "english");
-        await begin(sub, "japanese", "japanese");
+        await begin(dub, "dub", "dub");
+        await begin(sub, "sub", "sub");
         showToast("Downloading English (dub) + Japanese (sub)");
       } else {
         const one = dub || sub;
@@ -486,9 +559,9 @@ function WatchPageInner() {
         return;
       }
       await begin(chosen, dlAudio);
-      // honest note when the picked file is not in the requested language
+      // honest note when the picked file is not in the requested lane
       if (!srcMatchesAudio(chosen, dlAudio)) {
-        showToast(dlAudio === "english" ? "English audio unavailable — downloading Japanese (sub)" : "Japanese audio unavailable — downloading English (dub)");
+        showToast(dlAudio === "dub" ? "English dub unavailable — downloading Japanese (sub)" : "Sub unavailable — downloading the available audio");
       }
     }
     setDlSheet(false);
@@ -626,6 +699,9 @@ function WatchPageInner() {
               onPickServer={pickServer}
               onPlaybackError={handlePlaybackError}
               onAudioPick={switchAudio}
+              onGoEp={goEp}
+              intro={selected.intro}
+              outro={selected.outro}
               resumeAt={resumeAtRef.current}
               serversLoading={resolving}
             />
@@ -646,6 +722,9 @@ function WatchPageInner() {
               onPickServer={pickServer}
               onPlaybackError={handlePlaybackError}
               onAudioPick={switchAudio}
+              onGoEp={goEp}
+              intro={selected.intro}
+              outro={selected.outro}
               resumeAt={resumeAtRef.current}
               serversLoading={resolving}
             />
@@ -921,8 +1000,9 @@ function WatchPageInner() {
         <p className="pb-2 text-sm text-txt2">
           Playing {actualAudio} on {selected?.label || "Auto"} • availability per server.
         </p>
-        {(["japanese", "english"] as const).map((l) => {
-          const available = l === "japanese" ? subAvailable : dubAvailable;
+        {(["sub", "hardsub", "dub"] as const).map((l) => {
+          const available = l === "dub" ? dubAvailable : l === "hardsub" ? hardAvailable : subAvailable;
+          const label = l === "sub" ? "Sub (Japanese)" : l === "hardsub" ? "Hardsub (Japanese)" : "Dub (English)";
           return (
             <button
               key={l}
@@ -930,10 +1010,10 @@ function WatchPageInner() {
                 updateAudio(l);
                 setAudioSheet(false);
               }}
-              className="flex w-full items-center justify-between px-1 py-3 text-left text-[15px] capitalize hover:bg-surface2"
+              className="flex w-full items-center justify-between px-1 py-3 text-left text-[15px] hover:bg-surface2"
             >
               <span>
-                {l}
+                {label}
                 {!available && <span className="ml-2 text-xs text-txt2">— not found for this episode, staying on what plays</span>}
               </span>
               {settings.audioLang === l && <span className="font-bold">✓</span>}
@@ -1026,17 +1106,22 @@ function WatchPageInner() {
         {/* audio language */}
         <p className="mb-2 mt-4 text-[13px] font-medium">{tLang("dl_audio_pref")}</p>
         <div className="flex flex-wrap gap-2">
-          {(["japanese", "english", "both"] as const).map((l) => (
+          {([
+            { id: "sub", label: "Sub" },
+            { id: "hardsub", label: "Hardsub" },
+            { id: "dub", label: "Dub" },
+            { id: "both", label: tLang("dl_both") },
+          ] as const).map((l) => (
             <button
-              key={l}
-              onClick={() => setDlAudio(l)}
-              className={`rounded-full px-4 py-2 text-sm font-medium capitalize ${dlAudio === l ? "bg-txt text-bg" : "bg-surface hover:bg-surface2"}`}
+              key={l.id}
+              onClick={() => setDlAudio(l.id)}
+              className={`rounded-full px-4 py-2 text-sm font-medium ${dlAudio === l.id ? "bg-txt text-bg" : "bg-surface hover:bg-surface2"}`}
             >
-              {l === "both" ? "Both (multi)" : l}
+              {l.label}
             </button>
           ))}
         </div>
-        {dlAudio === "both" && <p className="mt-1.5 text-xs text-txt2">When servers carry both languages, the dub and the sub are queued together — with the selected subtitles.</p>}
+        {dlAudio === "both" && <p className="mt-1.5 text-xs text-txt2">When servers carry both lanes, the dub and the sub are queued together — with the selected subtitles.</p>}
 
         {/* subtitles */}
         <p className="mb-2 mt-4 text-[13px] font-medium">{tLang("dl_subs_pref")}</p>
@@ -1185,9 +1270,10 @@ function WatchPageInner() {
   );
 
   // helpers referenced above (kept after return via closures)
-  function updateAudio(lang: "japanese" | "english") {
+  function updateAudio(lang: "sub" | "hardsub" | "dub") {
     useSettings.getState().update({ audioLang: lang });
-    showToast(`Audio: ${lang[0].toUpperCase()}${lang.slice(1)}`);
+    const label = lang === "sub" ? "Sub (Japanese)" : lang === "hardsub" ? "Hardsub (Japanese)" : "Dub (English)";
+    showToast(`Audio: ${label}`);
   }
 }
 

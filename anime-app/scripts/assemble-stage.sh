@@ -27,6 +27,13 @@ cp -r addon/src addon/public addon/node_modules addon/package.json addon/package
 
 echo "== 5. custom server (Next + addon proxy) + start.sh =="
 cp scripts/server-with-addon.cjs .zcode-site/stage/server.js
+# the custom server requires ./lib/server/forensics.js at runtime (crash
+# forensics) — the standalone trace doesn't carry loose lib files, so compile
+# it in and ship it alongside the server
+mkdir -p .zcode-site/stage/lib/server
+npx tsc lib/server/forensics.ts --outDir .zcode-site/stage/lib/server --target es2020 --module commonjs --esModuleInterop --skipLibCheck >/dev/null 2>&1 || \
+  cp lib/server/forensics.js .zcode-site/stage/lib/server/forensics.js 2>/dev/null || true
+ls .zcode-site/stage/lib/server/ | head -3
 cat > .zcode-site/stage/start.sh <<'EOF'
 #!/usr/bin/env bash
 # ZCode Sites start.sh for AniMe: Next.js + integrated PhoeniX addon.
@@ -35,8 +42,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export NODE_ENV=production
 export PORT="${PORT:-3000}"
 export HOST=0.0.0.0 HOSTNAME=0.0.0.0
-export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=512}"
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=420}"
 export ADDON_PORT="${ADDON_PORT:-3010}"
+# set PHOENIX_DISABLED=1 to boot without the addon child (bisecting OOM)
+export PHOENIX_DISABLED="${PHOENIX_DISABLED:-0}"
 # API key sourced from the user's own PhoeniX repo (permanently integrated)
 export PHOENIX_TMDB_API_KEY="${PHOENIX_TMDB_API_KEY:-439c478a771f35c05022f9feabcca01c}"
 # every server-side stream call (all users + the cache warmer) shares one

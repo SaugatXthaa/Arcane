@@ -132,8 +132,9 @@ export interface ResolvedServer {
   quality: string;
   url: string;
   type: "hls" | "mp4";
-  /** Audio language of this lane: "sub" = Japanese audio, "dub" = English dub. */
-  audio?: "sub" | "dub";
+  /** Audio lane of this server: "sub" = Japanese + soft subs, "hardsub" =
+   *  Japanese with burned-in subs, "dub" = English dub. */
+  audio?: "sub" | "hardsub" | "dub";
   /** true once the server passed a fast playability probe (top candidates). */
   validated?: boolean;
   headers?: Record<string, string>;

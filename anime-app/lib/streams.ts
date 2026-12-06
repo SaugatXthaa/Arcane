@@ -1,39 +1,40 @@
 import type { Media, Settings, StreamSource } from "./types";
+import { streamsBase as shellStreamsBase, packagedShell as isPackagedShell, hardFetch } from "./shell";
 
 /**
  * Anime streaming-source layer (client side).
  *
- * All provider lanes now resolve SERVER-SIDE in /api/streams:
- *   1. PhoeniX  — PRIMARY (the user's own ignatiusphoenix addon ships inside
- *      the deployment; imdb + tmdb id paths are raced in parallel so no more
- *      empty "no servers" rounds)
- *   2. AniPm    — ani.pm / anipm.pk (AniList/MAL-native, HLS + subtitles)
- *   3. Miruro   — miruro.cx (AniList-native port of the user's miruro-api)
- *   4. Anikoto  — anikototv.to (megaplay AES lanes)
- *   5. KickAssAnime — kaa.lt (astro-island manifest lanes)
- *   6. AnimeStream  — anime.uniquestream.net (key-unwrap HLS lanes)
+ * All provider lanes resolve SERVER-SIDE in /api/streams — 16 anime
+ * providers, permanently integrated (no runtime dependence on other repos):
+ *   1. PhoeniX     — the user's ignatiusphoenix addon (anime-classified
+ *      whitelist, imdb + tmdb paths raced)
+ *   2. AniPm       — anipm.pk settlar API (sub / hardsub / dub channels)
+ *   3. MegaPlay    — megaplay.buzz (anilist-direct routes, AES sources,
+ *      signed CDN URLs)
+ *   4. JustAnime   — core.justanime.to (megaplay/zokoanime/animegg tracks)
+ *   5. Vidly       — vidly.pro (sealed-payload streams)
+ *   6. MKissa      — api.mkissa.net (signed + GCM-enveloped GraphQL)
+ *   7. Animeya     — animeya.cc trpc (HLS + Mp4 lanes)
+ *   8. AnimeGG     — animegg.org (hard-sub mirrors)
+ *   9. AnimePahe   — animepahe.pw (kwik deobfuscation, hard subs)
+ *  10. MMani       — mmani.com / play.anien.top
+ *  11. AniZone     — anizone.to (Livewire site)
+ *  12. 123Anime    — 123animehub.cc (echovideo hardsub)
+ *  13. Anikoto     — anikototv.to (megaplay AES lanes)
+ *  14. KickAssAnime — kaa.lt (fsearch + cat-player manifests)
+ *  15. AnimeStream — anime.uniquestream.net (key-unwrap HLS)
+ *  16. Miruro      — miruro.cx (XOR-obfuscated API, CF cascade)
  *
  * Every foreign URL is wrapped through /api/proxy, so ALL servers play in
  * ARCANE's own player — no embeds, no external players, no ads. The watch
  * page auto-falls-back to the next server on playback errors.
  */
 
-/** Origin of the deployed site that carries the resolver (packaged shells). */
 const SITE_ORIGIN = "https://anime-app-l6v5.zai-ai.site";
 
-function packagedShell(): boolean {
-  if (typeof window === "undefined") return false;
-  const origin = window.location.origin;
-  return (
-    origin.startsWith("capacitor://") ||
-    origin.startsWith("ionic:") ||
-    origin.startsWith("anime://") ||
-    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-  );
-}
-
+/** Kept for compatibility — the shell helper is the single source now. */
 function streamsBase(): string {
-  return packagedShell() ? SITE_ORIGIN : "";
+  return shellStreamsBase();
 }
 
 /**
@@ -45,7 +46,7 @@ function streamsBase(): string {
 function absolutizeUrl(url: string): string {
   if (!url.startsWith("/")) return url;
   if (typeof window === "undefined") return `${SITE_ORIGIN}${url}`;
-  return packagedShell() ? `${SITE_ORIGIN}${url}` : `${window.location.origin}${url}`;
+  return isPackagedShell() ? `${SITE_ORIGIN}${url}` : `${window.location.origin}${url}`;
 }
 
 export interface WatchServer {
@@ -53,14 +54,28 @@ export interface WatchServer {
   label: string;
   group: string;
   kind: "direct";
-  /** "sub" = Japanese audio lane, "dub" = English dub lane. */
-  audio?: "sub" | "dub";
+  /** Audio lane: "sub" = Japanese + soft subs, "hardsub" = Japanese with
+   *  burned-in subs, "dub" = English dub lane. */
+  audio?: "sub" | "hardsub" | "dub";
+  /** OP/ED skip windows carried by the lane (gotaku + PhoeniX providers). */
+  intro?: { start: number; end: number } | null;
+  outro?: { start: number; end: number } | null;
   source: StreamSource;
 }
 
 export interface StreamsLanes {
   phoenix: number;
   anipm: number;
+  megaplay: number;
+  justanime: number;
+  vidly: number;
+  animegg: number;
+  anizone: number;
+  anime123: number;
+  mmani: number;
+  animepahe: number;
+  mkissa: number;
+  animeya: number;
   miruro: number;
   anikoto: number;
   kaa: number;
@@ -80,7 +95,9 @@ function toWatchServer(raw: {
   quality: string;
   url: string;
   type: "hls" | "mp4";
-  audio?: "sub" | "dub";
+  audio?: "sub" | "hardsub" | "dub";
+  intro?: { start: number; end: number } | null;
+  outro?: { start: number; end: number } | null;
 }): WatchServer {
   return {
     id: raw.id,
@@ -88,6 +105,8 @@ function toWatchServer(raw: {
     group: raw.group,
     kind: "direct",
     audio: raw.audio,
+    intro: raw.intro || null,
+    outro: raw.outro || null,
     source: { quality: raw.quality || "auto", url: absolutizeUrl(raw.url), type: raw.type, label: raw.label, audio: raw.audio },
   };
 }
@@ -105,7 +124,7 @@ const prefetchMap = new Map<string, Promise<ResolvedServers>>();
 export function prefetchServers(mediaId: number, ep: number): void {
   const key = `${mediaId}:${ep}`;
   if (prefetchMap.has(key)) return;
-  const job = fetch(`${streamsBase()}/api/streams?anilist_id=${mediaId}&episode=${ep}`)
+  const job = hardFetch(`${streamsBase()}/api/streams?anilist_id=${mediaId}&episode=${ep}`, undefined, 30000)
     .then((res) => (res.ok ? res.json() : { servers: [] }))
     .then((data) => ({
       servers: ((data as { servers?: Parameters<typeof toWatchServer>[0][] }).servers || []).map(toWatchServer).filter((s) => !!s.source.url),
@@ -136,7 +155,7 @@ export async function resolveServers(media: Pick<Media, "id">, ep: number, setti
   const doh = settings?.antiBlockDns ? "&doh=1" : "";
   const empty: ResolvedServers = {
     servers: [],
-    lanes: { phoenix: 0, anipm: 0, miruro: 0, anikoto: 0, kaa: 0, uniquestream: 0 },
+    lanes: { phoenix: 0, anipm: 0, megaplay: 0, justanime: 0, vidly: 0, animegg: 0, anizone: 0, anime123: 0, mmani: 0, animepahe: 0, mkissa: 0, animeya: 0, miruro: 0, anikoto: 0, kaa: 0, uniquestream: 0 },
     cached: "none",
   };
   if (!refetch) {
@@ -145,12 +164,12 @@ export async function resolveServers(media: Pick<Media, "id">, ep: number, setti
     if (pre) return pre;
   }
   try {
-    const res = await fetch(`${streamsBase()}/api/streams?anilist_id=${media.id}&episode=${ep}${refetch ? "&refetch=1" : ""}${doh}`, {
+    const res = await hardFetch(`${streamsBase()}/api/streams?anilist_id=${media.id}&episode=${ep}${refetch ? "&refetch=1" : ""}${doh}`, {
       signal: AbortSignal.timeout(50000),
     });
     if (!res.ok) return empty;
     const data = (await res.json()) as {
-      servers?: Array<{ id: string; label: string; group: string; quality: string; url: string; type: "hls" | "mp4"; audio?: "sub" | "dub" }>;
+      servers?: Array<{ id: string; label: string; group: string; quality: string; url: string; type: "hls" | "mp4"; audio?: "sub" | "hardsub" | "dub"; intro?: { start: number; end: number } | null; outro?: { start: number; end: number } | null }>;
       lanes?: Partial<StreamsLanes>;
       cached?: "fresh" | "stale" | "none";
     };
@@ -160,6 +179,16 @@ export async function resolveServers(media: Pick<Media, "id">, ep: number, setti
       lanes: {
         phoenix: data.lanes?.phoenix || 0,
         anipm: data.lanes?.anipm || 0,
+        megaplay: data.lanes?.megaplay || 0,
+        justanime: data.lanes?.justanime || 0,
+        vidly: data.lanes?.vidly || 0,
+        animegg: data.lanes?.animegg || 0,
+        anizone: data.lanes?.anizone || 0,
+        anime123: data.lanes?.anime123 || 0,
+        mmani: data.lanes?.mmani || 0,
+        animepahe: data.lanes?.animepahe || 0,
+        mkissa: data.lanes?.mkissa || 0,
+        animeya: data.lanes?.animeya || 0,
         miruro: data.lanes?.miruro || 0,
         anikoto: data.lanes?.anikoto || 0,
         kaa: data.lanes?.kaa || 0,
@@ -173,23 +202,35 @@ export async function resolveServers(media: Pick<Media, "id">, ep: number, setti
 }
 
 /**
- * Does this server carry the wanted audio language? Checks the explicit
- * `audio` tag first, then the label ("Dub"/"Sub" suffixes from the lanes).
+ * Does this server carry the wanted audio lane? Lane preferences cascade:
+ *   sub     → sub, else hardsub, else any Japanese lane
+ *   hardsub → hardsub, else sub, else any Japanese lane
+ *   dub     → dub, else anything
+ * Checks the explicit `audio` tag first, then the label ("Dub"/"Hard"
+ * suffixes from the lanes).
  */
 export function serverMatchesAudio(s: WatchServer, lang: string): boolean {
-  const wantDub = String(lang).toLowerCase().startsWith("e"); // "english"
-  if (s.audio) return wantDub ? s.audio === "dub" : s.audio === "sub";
+  const want = String(lang || "sub").toLowerCase();
+  if (want.startsWith("d") || want.startsWith("e")) {
+    // dub requested
+    if (s.audio) return s.audio === "dub";
+    const hay = `${s.label} ${s.source?.label || ""}`.toLowerCase();
+    return /\bdub(s|bed)?\b|\benglish\b|\beng\b/.test(hay);
+  }
+  // sub-family requested
+  if (s.audio) return s.audio === want || (want === "hardsub" && s.audio === "sub") || (want === "sub" && s.audio === "hardsub");
   const hay = `${s.label} ${s.source?.label || ""}`.toLowerCase();
   const isDub = /\bdub(s|bed)?\b|\benglish\b|\beng\b/.test(hay);
-  return wantDub ? isDub : !isDub;
+  return !isDub;
 }
 
-/** The server to start with: preferred audio language first, then preferred slot, else the first one. */
+/** The server to start with: preferred audio lane first, then preferred slot,
+ *  else the first one. Sub-family preference falls back across the pool. */
 export function pickPreferredServer(servers: WatchServer[], settings: Settings): WatchServer | null {
   if (!servers.length) return null;
-  // honor the Audio setting: start on a server that carries the chosen language
-  const want = settings.audioLang === "english" ? "dub" : "sub";
-  const matching = servers.filter((s) => serverMatchesAudio(s, settings.audioLang));
+  // honor the Audio setting: start on a server that carries the chosen lane
+  const want = settings.audioLang === "dub" ? "dub" : settings.audioLang || "sub";
+  const matching = servers.filter((s) => serverMatchesAudio(s, want));
   const pool = matching.length ? matching : servers;
   if (settings.defaultServer !== "auto") {
     const idx = Number(settings.defaultServer) - 1;
@@ -200,8 +241,8 @@ export function pickPreferredServer(servers: WatchServer[], settings: Settings):
 
 /**
  * Next auto-fallback server after a failed one (skips already-failed ids and
- * stays on the user's chosen audio language whenever any matching server is
- * left — only falls out of the language pool when nothing else is available).
+ * stays on the user's chosen audio lane whenever any matching server is
+ * left — only falls out of the lane pool when nothing else is available).
  */
 export function nextFallbackServer(servers: WatchServer[], failedIds: Set<string>, currentId: string | null, audioLang?: string): WatchServer | null {
   if (!servers.length) return null;

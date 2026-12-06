@@ -1,191 +1,235 @@
 /**
- * AniPm lane (ani.pm / anipm.pk official developer API).
+ * AniPm lane (anipm.pk — the ani.pm successor) — NEW API (the old
+ * playback-bootstrap/{routeId} + preview-session chain started answering
+ * {"error":"Not found"} in December 2026; the site moved to a segmented
+ * bootstrap and a renamed session endpoint).
  *
- * Flow: /api/anime/search → best title match (≥0.72) →
- * /api/anime/playback-bootstrap/{route}?ep&lang&core=0 → settlarSelection →
- * /api/anime/settlar/preview-session?selection&provider&ep&channel →
- * embedUrl (?t=) → /api/embed/session?t= → source (HLS master).
+ * Current chain (verified against the live API):
+ *   1. /api/anime/playback-bootstrap/anilist/{anilistId}?ep={n}&lang={sub|dub}&backup=1
+ *      → settlarSelection, per-episode channel flags (anipmPackages), skip
+ *      timings, availability, backupEmbed
+ *   2. /api/anime/settlar/session?selection=…&provider=anipm&ep={n}&channel={channel}
+ *      → embedUrl (embed.settlar.io/embed/v1?t=…)
+ *   3. https://embed.settlar.io/api/embed/session?t=… → { source (HLS),
+ *      subtitles[], audioLang }
  *
- * The whole chain runs in a python3 subprocess (urllib + cookiejar passes the
- * upstream's TLS fingerprint, matching the cfhttp anti-challenge strategy).
+ * Channels — every variant the packages flag enables, so the user gets
+ * Japanese audio with soft subs AND hardsubs plus the English dub lanes:
+ *   sub / subhard / subcr  (Japanese audio)
+ *   dub / dubhard / dubcr  (English dub audio)
+ *
+ * The lane runs in pure Node (no python subprocess) through the Cloudflare
+ * cascade (cfhttp) — anipm.pk sits behind Cloudflare for datacenter IPs.
  */
-import { spawn } from "node:child_process";
+
 import { cacheGet2, cacheSet2, UA, type ResolvedServer } from "./util";
+import { cfFetch, cfJson } from "./cfhttp";
 
-const PY = `
-import sys, json, base64, urllib.request, urllib.parse, http.cookiejar, gzip, time
+const BASES = ["https://anipm.pk", "https://ani.pm"];
+const EMBED_ORIGIN = "https://embed.settlar.io";
 
-UA = sys.argv[1]
-titles = json.loads(base64.b64decode(sys.argv[2]).decode())
-year = json.loads(base64.b64decode(sys.argv[3]).decode())
-ep = int(json.loads(base64.b64decode(sys.argv[4]).decode()))
-
-cj = http.cookiejar.CookieJar()
-opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-opener.addheaders = [("User-Agent", UA), ("Accept", "application/json")]
-
-def get(url, timeout=22):
-    with opener.open(url, timeout=timeout) as r:
-        raw = r.read()
-        if (r.headers.get('Content-Encoding') or '').lower() == 'gzip':
-            raw = gzip.decompress(raw)
-        return json.loads(raw.decode())
-
-def norm(s):
-    return ''.join(ch for ch in (s or '').lower() if ch.isalnum())
-
-def score(item):
-    best = 0.0
-    for t in titles:
-        nt = norm(t)
-        for cand in (item.get('title'), item.get('native')):
-            nc = norm(cand)
-            if not nt or not nc:
-                continue
-            if nt == nc:
-                best = max(best, 1.0)
-            elif len(nt) >= 4 and len(nc) >= 4 and (nt.startswith(nc) or nc.startswith(nt)):
-                best = max(best, 0.9)
-            elif nt in nc or nc in nt:
-                best = max(best, 0.75)
-    if year and item.get('year') == year:
-        best += 0.05
-    return best
-
-out = {"servers": [], "hasSub": False, "hasDub": False}
-bases = ["https://ani.pm", "https://anipm.pk"]
-for base in bases:
-    try:
-        items = None
-        for t in titles:
-            if not t:
-                continue
-            try:
-                d = get(base + "/api/anime/search?q=" + urllib.parse.quote(t))
-                its = d.get('items') or []
-                if its:
-                    items = its
-                    break
-            except Exception:
-                continue
-        if not items:
-            continue
-        best = None
-        for it in items:
-            s = score(it)
-            if not best or s > best[0]:
-                best = (s, it)
-        if not best or best[0] < 0.72 or not best[1].get('routeId'):
-            continue
-        route = best[1]['routeId']
-        boot = get(base + "/api/anime/playback-bootstrap/" + route + "?ep=" + str(ep) + "&lang=sub&core=0")
-        if not boot or not boot.get('settlarSelection'):
-            continue
-        out['hasSub'] = (boot.get('availability') or {}).get('sub', True)
-        out['hasDub'] = (boot.get('availability') or {}).get('dub', True)
-        sel = boot['settlarSelection']
-        channel = boot.get('effectiveLanguage') or 'sub'
-        prev = get(base + "/api/anime/settlar/preview-session?selection=" + urllib.parse.quote(sel) + "&provider=anipm&ep=" + str(ep) + "&channel=" + channel + "&telemetry=0")
-        emb = urllib.parse.urlparse(prev['embedUrl'])
-        t = urllib.parse.parse_qs(emb.query).get('t', [''])[0]
-        sess = get(emb.scheme + "://" + emb.netloc + "/api/embed/session?t=" + urllib.parse.quote(t))
-        if not sess or not sess.get('source'):
-            continue
-        skip = boot.get('skip') or {}
-        for lang in [channel] + ([other for other in ('sub', 'dub') if other != channel and (boot.get('availability') or {}).get(other)] if True else []):
-            try:
-                if lang != channel:
-                    b2 = get(base + "/api/anime/playback-bootstrap/" + route + "?ep=" + str(ep) + "&lang=" + lang + "&core=0")
-                    if not b2 or not b2.get('settlarSelection'):
-                        continue
-                    p2 = get(base + "/api/anime/settlar/preview-session?selection=" + urllib.parse.quote(b2['settlarSelection']) + "&provider=anipm&ep=" + str(ep) + "&channel=" + lang + "&telemetry=0")
-                    e2 = urllib.parse.urlparse(p2['embedUrl'])
-                    t2 = urllib.parse.parse_qs(e2.query).get('t', [''])[0]
-                    s2 = get(e2.scheme + "://" + e2.netloc + "/api/embed/session?t=" + urllib.parse.quote(t2))
-                    if not s2 or not s2.get('source'):
-                        continue
-                    sk2 = b2.get('skip') or {}
-                    src, sk = s2['source'], sk2
-                else:
-                    src, sk = sess['source'], skip
-                op = sk.get('op') or {}
-                ed = sk.get('ed') or {}
-                out['servers'].append({
-                    "id": "anipm:" + lang,
-                    "label": "AniPm " + ("Dub" if lang == "dub" else "Sub"),
-                    "group": "AniPm",
-                    "quality": "auto",
-                    "url": src,
-                    "type": "hls",
-                    "intro": op if op.get('end', 0) and op.get('end', 0) > 0 else None,
-                    "outro": ed if ed.get('end', 0) and ed.get('end', 0) > 0 else None,
-                })
-            except Exception:
-                continue
-        if out['servers']:
-            out['_base'] = base
-            break
-    except Exception as e:
-        out.setdefault('errors', []).append(str(e))
-        continue
-
-sys.stdout.write(base64.b64encode(json.dumps(out).encode()).decode())
-`;
-
-export interface AniPmResult {
-  servers: ResolvedServer[];
-  hasSub: boolean;
-  hasDub: boolean;
+interface AniPmBootstrap {
+  settlarSelection?: string;
+  effectiveLanguage?: string;
+  availability?: { sub?: boolean; dub?: boolean };
+  skip?: { op?: { start?: number; end?: number }; ed?: { start?: number; end?: number } };
+  anipmPackages?: { episodes?: Record<string, { sub?: boolean; dub?: boolean; subhard?: boolean; subhardFirst?: boolean; dubhard?: boolean; subcr?: boolean; dubcr?: boolean; subOwn?: boolean; dubOwn?: boolean }> };
+  backupEmbed?: { available?: boolean; episode?: string | number; url?: string };
 }
 
-function runPy(titles: string[], year: number | null, ep: number, timeoutMs: number): Promise<string | null> {
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v: string | null) => {
-      if (!done) {
-        done = true;
-        resolve(v);
-      }
-    };
-    try {
-      const child = spawn(
-        "python3",
-        [
-          "-c",
-          PY,
-          UA,
-          Buffer.from(JSON.stringify(titles), "utf8").toString("base64"),
-          Buffer.from(JSON.stringify(year), "utf8").toString("base64"),
-          Buffer.from(JSON.stringify(ep), "utf8").toString("base64"),
-        ],
-        { timeout: timeoutMs }
-      );
-      let out = "";
-      child.stdout.on("data", (d) => (out += d.toString()));
-      child.on("error", () => finish(null));
-      child.on("close", () => {
-        out = out.trim();
-        if (!out || out.startsWith("ERR:")) finish(null);
-        else finish(out);
-      });
-    } catch {
-      finish(null);
-    }
-  });
+interface EmbedSession {
+  source?: string;
+  kind?: string;
+  audioLang?: string;
+  subtitles?: { label?: string; url?: string; srclang?: string }[];
 }
 
-export async function anipmServers(titles: string[], episode: number, seasonYear: number | null): Promise<AniPmResult> {
-  const cacheKey = `anipm:${titles.join("|").slice(0, 80)}:${episode}`;
-  const cached = cacheGet2<AniPmResult>(cacheKey);
+interface ChannelServer {
+  channel: string;
+  label: string;
+  source: string;
+  subtitles: { label: string; url: string }[];
+}
+
+interface SearchItem {
+  id?: number;
+  slug?: string;
+  title?: string;
+  native?: string;
+  year?: number;
+}
+
+/** settlar ids are the site's own — the anilist/{id} bootstrap only covers
+ *  the titles their mapping table carries; search picks up the rest. */
+async function settlarIdFor(anilistId: number, titles: string[], year?: number | null): Promise<string | null> {
+  const key = `anipm2:settlar:${anilistId}`;
+  const cached = cacheGet2<string>(key);
   if (cached) return cached;
-  const empty: AniPmResult = { servers: [], hasSub: false, hasDub: false };
-  try {
-    const out64 = await runPy(titles, seasonYear, episode, 45000);
-    if (!out64) return empty;
-    const out = JSON.parse(Buffer.from(out64, "base64").toString("utf8")) as AniPmResult;
-    if (out.servers?.length) cacheSet2(cacheKey, out, 300e3);
-    return out;
-  } catch {
-    return empty;
+  for (const t of titles.slice(0, 3)) {
+    try {
+      const res = await cfJson<{ items?: SearchItem[] }>(
+        `${BASES[0]}/api/anime/search?q=${encodeURIComponent(t)}`,
+        { headers: { "User-Agent": UA, Referer: `${BASES[0]}/` }, timeoutMs: 20000, accept: "application/json" }
+      );
+      const items = res?.items || [];
+      const exact = items.find((it) => year && Number(it.year) === year);
+      const pick = items[0];
+      if (exact?.id || pick?.id) {
+        cacheSet2(key, String(exact?.id ?? pick?.id), 24 * 60 * 60e3);
+        return String(exact?.id ?? pick?.id);
+      }
+    } catch {
+      /* next title */
+    }
   }
+  return null;
+}
+
+async function bootstrap(anilistId: number, ep: number, lang: "sub" | "dub", titles?: string[], year?: number | null): Promise<AniPmBootstrap | null> {
+  const key = `anipm2:boot:${anilistId}:${ep}:${lang}`;
+  const cached = cacheGet2<AniPmBootstrap>(key);
+  if (cached) return cached;
+  const sources: string[] = [`anilist/${anilistId}`];
+  // their anilist mapping table misses many titles — the search-resolved
+  // settlar id is the fallback (verified: JJK resolves only through it)
+  if (titles?.length) {
+    const settlarId = await settlarIdFor(anilistId, titles, year);
+    if (settlarId) sources.push(`settlar/${settlarId}`);
+  }
+  for (const source of sources) {
+    for (const base of BASES) {
+      try {
+        const res = await cfJson<AniPmBootstrap>(
+          `${base}/api/anime/playback-bootstrap/${source}?ep=${ep}&lang=${lang}&backup=1`,
+          { headers: { "User-Agent": UA, Referer: `${base}/` }, timeoutMs: 20000, accept: "application/json" }
+        );
+        if (res?.settlarSelection) {
+          cacheSet2(key, res, 4 * 60e3);
+          return res;
+        }
+      } catch {
+        /* next base */
+      }
+    }
+  }
+  return null;
+}
+
+async function resolveChannel(selection: string, ep: number, channel: string): Promise<EmbedSession | null> {
+  for (const base of BASES) {
+    try {
+      const session = await cfJson<{ embedUrl?: string }>(
+        `${base}/api/anime/settlar/session?selection=${encodeURIComponent(selection)}&provider=anipm&ep=${ep}&channel=${channel}&telemetry=0`,
+        { headers: { "User-Agent": UA, Referer: `${base}/` }, timeoutMs: 20000, accept: "application/json" }
+      );
+      if (!session?.embedUrl) continue;
+      const t = new URL(session.embedUrl).searchParams.get("t");
+      if (!t) continue;
+      const data = await cfJson<EmbedSession>(`${EMBED_ORIGIN}/api/embed/session?t=${encodeURIComponent(t)}`, {
+        headers: { "User-Agent": UA, Accept: "application/json", Referer: session.embedUrl },
+        timeoutMs: 20000,
+        accept: "application/json",
+      });
+      if (data?.kind === "hls" && data.source) return data;
+      return null;
+    } catch {
+      /* next base */
+    }
+  }
+  return null;
+}
+
+/** The full ordered channel list for the requested audio language. */
+function channelsFor(lang: "sub" | "dub", flags?: Record<string, boolean>): Array<[string, string]> {
+  const all: Array<[string, string]> =
+    lang === "dub"
+      ? [
+          ["dub", "Dub"],
+          ["dubhard", "Dub Hardsub"],
+          ["dubcr", "CR Dub"],
+        ]
+      : [
+          ["sub", "Sub"],
+          ["subhard", "Hardsub"],
+          ["subcr", "CR Sub"],
+        ];
+  return all.filter(([ch]) => (flags ? flags[ch] === true : !ch.endsWith("cr")));
+}
+
+export async function anipmServers(anilistId: number, titles: string[], episode: number): Promise<ResolvedServer[]> {
+  const cacheKey = `anipm2:${anilistId}:${episode}`;
+  const cached = cacheGet2<ResolvedServer[]>(cacheKey);
+  if (cached) return cached;
+
+  // both audio languages resolve IN PARALLEL — sub (Japanese) and dub
+  // (English) lanes are collected together so the Audio switcher always
+  // has real counterparts to move between
+  const rounds = await Promise.all([
+    (async (): Promise<ChannelServer[]> => {
+      const boot = await bootstrap(anilistId, episode, "sub", titles);
+      if (!boot?.settlarSelection) return [];
+      const flags = boot.anipmPackages?.episodes?.[String(episode)];
+      const wanted = channelsFor("sub", flags);
+      const settled = await Promise.all(
+        wanted.map(async ([channel, label]): Promise<ChannelServer | null> => {
+          const sess = await resolveChannel(boot.settlarSelection as string, episode, channel);
+          if (!sess?.source) return null;
+          return {
+            channel,
+            label,
+            source: sess.source,
+            subtitles: (sess.subtitles || [])
+              .filter((s) => s.url)
+              .map((s) => ({ label: s.label || s.srclang || "Subtitle", url: s.url as string })),
+          };
+        })
+      );
+      return settled.filter(Boolean) as ChannelServer[];
+    })(),
+    (async (): Promise<ChannelServer[]> => {
+      const boot = await bootstrap(anilistId, episode, "dub", titles);
+      if (!boot?.settlarSelection) return [];
+      const flags = boot.anipmPackages?.episodes?.[String(episode)];
+      const wanted = channelsFor("dub", flags);
+      const settled = await Promise.all(
+        wanted.map(async ([channel, label]): Promise<ChannelServer | null> => {
+          const sess = await resolveChannel(boot.settlarSelection as string, episode, channel);
+          if (!sess?.source) return null;
+          return {
+            channel,
+            label,
+            source: sess.source,
+            subtitles: (sess.subtitles || [])
+              .filter((s) => s.url)
+              .map((s) => ({ label: s.label || s.srclang || "Subtitle", url: s.url as string })),
+          };
+        })
+      );
+      return settled.filter(Boolean) as ChannelServer[];
+    })(),
+  ]);
+
+  const servers: ResolvedServer[] = [];
+  const seen = new Set<string>();
+  for (const group of rounds) {
+    for (const c of group) {
+      const k = `${c.channel}|${c.source.slice(-40)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const isDub = c.channel.startsWith("dub");
+      servers.push({
+        id: `anipm:${c.channel}`,
+        label: `AniPm ${c.label}`,
+        group: "AniPm",
+        quality: "auto",
+        url: c.source,
+        type: "hls",
+        audio: isDub ? "dub" : "sub",
+        headers: { "User-Agent": UA, Referer: `${EMBED_ORIGIN}/` },
+        subtitles: c.subtitles.length ? c.subtitles : undefined,
+      });
+    }
+  }
+  if (servers.length) cacheSet2(cacheKey, servers, 3 * 60e3);
+  return servers;
 }

@@ -1,4 +1,5 @@
 import { cacheGet, cacheGetStale, cacheSet, TTL } from "./db";
+import { apiBase, packagedShell, hardFetch } from "./shell";
 import type { Media } from "./types";
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
@@ -11,15 +12,37 @@ const MEM_TTL = 3 * 60e3;
 const memStamp = new Map<string, number>();
 
 export async function anilistRequest<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const payload = JSON.stringify({ query, variables });
+  const headers = { "Content-Type": "application/json", Accept: "application/json" };
+  // 1. RELAY FIRST inside the packaged shells: the deployed origin resolves
+  //    AniList with the server's DNS (device networks that block/fail DNS
+  //    for graphql.anilist.co are what produced the blank catalog + "DNS
+  //    error" states).
+  if (packagedShell()) {
+    try {
+      const res = await hardFetch(`${apiBase()}/api/anilist`, {
+        method: "POST",
+        headers,
+        body: payload,
+      }, 30000);
+      const json = (await res.json()) as { data?: T; errors?: { message?: string }[] };
+      if (json.data) return json.data as T;
+      if (!json.errors?.length) return (json as unknown) as T;
+      throw new Error(json.errors[0]?.message || "AniList relay error");
+    } catch {
+      /* relay unreachable — try the direct endpoint before giving up */
+    }
+  }
+  // 2. direct — the web app and the shell fallback
   let lastStatus = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(ANILIST_ENDPOINT, {
+    const res = await hardFetch(ANILIST_ENDPOINT, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query, variables }),
-    });
+      headers,
+      body: payload,
+    }, 20000);
     if (res.ok) {
-      const json = await res.json();
+      const json = (await res.json()) as { data?: T; errors?: { message?: string }[] };
       if (json.errors) throw new Error(json.errors[0]?.message || "AniList error");
       return json.data as T;
     }

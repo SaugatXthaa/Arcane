@@ -26,6 +26,7 @@ const TABS = [
 export default function BottomNav() {
   const pathname = usePathname();
   const lang = useSettings((s) => s.settings.language);
+  const navTabs = useSettings((s) => s.settings.navTabs);
   const t = tFor(lang);
   const [hidden, setHidden] = useState(false);
   const lastY = useRef(0);
@@ -48,6 +49,10 @@ export default function BottomNav() {
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname?.startsWith(href));
 
+  // YTKACE tab parity: the user can hide + reorder destinations in Settings →
+  // Navigation (settings.navTabs = ordered hrefs; empty = default order)
+  const visible = navTabs.length ? navTabs.map((href) => TABS.find((tb) => tb.href === href)).filter(Boolean) as typeof TABS : TABS;
+
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 md:hidden" aria-label="Primary">
       <div
@@ -55,7 +60,7 @@ export default function BottomNav() {
           hidden ? "translate-y-[140%]" : "translate-y-0"
         }`}
       >
-        {TABS.map((tb) => {
+        {visible.map((tb) => {
           const active = isActive(tb.href);
           const Icon = tb.icon;
           return (

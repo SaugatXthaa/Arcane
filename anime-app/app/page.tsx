@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Flame, Captions, Loader2 } from "lucide-react";
 import ChipBar, { type Chip } from "@/components/ChipBar";
+import PullToRefresh from "@/components/PullToRefresh";
 import UpdateBanner from "@/components/UpdateBanner";
 import { getHome, getEpisodeFeed, getFeedPage, searchMedia, titleOf, currentSeason, type HomeData, type AiringScheduleItem } from "@/lib/anilist";
 import type { Media, HistoryEntry } from "@/lib/types";
@@ -12,6 +13,7 @@ import { useSettings } from "@/lib/stores";
 import { tFor } from "@/lib/i18n";
 import { compactNumber, timeAgo, formatSeconds, formatLabel, haptic } from "@/lib/format";
 import { prefetchServers } from "@/lib/streams";
+import { loadHomeSnapshot, saveHomeSnapshot, clearHomeSnapshot } from "@/lib/homeCache";
 
 const BASE_GENRES = ["All", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Romance", "Sci-Fi", "Sports", "Slice of Life", "Supernatural", "Mystery", "Thriller", "Music"];
 
@@ -200,28 +202,66 @@ function HomePage() {
   const adult = settings.adultEcchi;
   const t = tFor(settings.language);
 
-  // every reload picks different pages + shuffles section contents
-  // (YouTube-style home refresh)
+  // YOUTUBE HOME RULE: the feed is assembled ONCE per app session and the
+  // exact same snapshot is shown on every tab switch — it re-randomizes only
+  // when the app is fully refreshed (sessionStorage is wiped) or when the
+  // user pulls down to refresh (refreshHome()).
   useEffect(() => {
+    const snap = loadHomeSnapshot();
+    if (snap && snap.adult === adult) {
+      setHome(snap.home);
+      setFeed(snap.feed);
+      setContinueEntries(snap.continueEntries);
+      return;
+    }
+    refreshHome();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adult]);
+
+  const refreshHome = useCallback(() => {
     getHome(adult).then((h) => {
-      setHome({
+      const shuffled = {
         trending: shuffle(h.trending),
         airing: shuffle(h.airing),
         season: shuffle(h.season),
         upcoming: shuffle(h.upcoming),
         popular: shuffle(h.popular),
         top: h.top, // Top 10 keeps its ranking
-      });
+      };
+      setHome(shuffled);
+      saveHomeSnapshot({ home: shuffled, feed: feedRef.current, continueEntries: continueRef.current, adult });
     }).catch(() => setHome(null));
     getEpisodeFeed(72, adult)
       .then((items) => {
         // dedupe by media id (keep the latest episode per anime)
         const seen = new Set<number>();
-        setFeed(shuffle(items.filter((i) => (seen.has(i.media.id) ? false : (seen.add(i.media.id), true)))).slice(0, 24));
+        const next = shuffle(items.filter((i) => (seen.has(i.media.id) ? false : (seen.add(i.media.id), true)))).slice(0, 24);
+        setFeed(next);
+        feedRef.current = next;
+        saveHomeSnapshot({ home: homeRef.current, feed: next, continueEntries: continueRef.current, adult });
       })
       .catch(() => setFeed([]));
-    getHistory().then((h) => setContinueEntries(h.slice(0, 12)));
+    getHistory().then((h) => {
+      const next = h.slice(0, 12);
+      setContinueEntries(next);
+      continueRef.current = next;
+      saveHomeSnapshot({ home: homeRef.current, feed: feedRef.current, continueEntries: next, adult });
+    });
   }, [adult]);
+
+  // refs keep the snapshot writer consistent across async completions
+  const homeRef = useRef<HomeData>({ trending: [], airing: [], season: [], upcoming: [], popular: [], top: [] });
+  const feedRef = useRef<AiringScheduleItem[]>([]);
+  const continueRef = useRef<HistoryEntry[]>([]);
+  useEffect(() => {
+    if (home) homeRef.current = home;
+  }, [home]);
+  useEffect(() => {
+    feedRef.current = feed;
+  }, [feed]);
+  useEffect(() => {
+    continueRef.current = continueEntries;
+  }, [continueEntries]);
 
   const loadMore = useCallback(async () => {
     if (feedLoading) return;
@@ -292,8 +332,15 @@ function HomePage() {
   const seasonInfo = currentSeason();
   const seasonLabel = `${seasonInfo.season[0]}${seasonInfo.season.slice(1).toLowerCase()} ${seasonInfo.year}`;
 
+  const onPullRefresh = useCallback(() => {
+    // explicit refresh ONLY: wipe the session snapshot, re-fetch + re-shuffle
+    clearHomeSnapshot();
+    refreshHome();
+  }, [refreshHome]);
+
   return (
     <div className="mx-auto max-w-[1300px] px-2 pt-1 sm:px-4 md:px-6">
+      <PullToRefresh onRefresh={onPullRefresh} />
       <ChipBar chips={chips} active={chip} onSelect={selectChip} />
       <UpdateBanner />
       <div className="mt-1">

@@ -37,8 +37,19 @@ export function applyHaptics(on: boolean) {
 
 export function applyTheme(theme: Settings["theme"]) {
   if (typeof document === "undefined") return;
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia?.("(prefers-color-scheme: dark)").matches);
+  // "system" inside the packaged shells resolves DARK: the Capacitor WebView
+  // misreports prefers-color-scheme on many devices (and the Android force-
+  // dark inversion then paints white screens with invisible text — the
+  // reported "white screens in all tabs"). ARCANE's theme is black-first.
+  const shell =
+    typeof window !== "undefined" &&
+    (window.location.origin.startsWith("capacitor://") ||
+      window.location.origin.startsWith("ionic:") ||
+      window.location.origin.startsWith("anime://"));
+  const dark = theme === "dark" || (theme === "system" && (shell || window.matchMedia?.("(prefers-color-scheme: dark)").matches));
   document.documentElement.classList.toggle("dark", dark);
+  // native form controls + scrollbars follow the theme too
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
   try {
     localStorage.setItem("anime-theme-cache", dark ? "dark" : "light");
   } catch {

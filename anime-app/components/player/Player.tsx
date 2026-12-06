@@ -7,11 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Gauge,
+  ListVideo,
   Maximize,
   Minimize,
   Pause,
   PictureInPicture2,
   Play,
+  Repeat,
   RotateCcw,
   Settings,
   SkipForward,
@@ -28,6 +30,7 @@ import { getHistoryEntry, upsertHistory, getListEntry, putListEntry, getLikeStat
 import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
 import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { tapProps } from "./tap";
 
 interface PlayerProps {
   media: Media;
@@ -44,7 +47,12 @@ interface PlayerProps {
   serverId?: string;
   onPickServer?: (id: string) => void;
   onPlaybackError?: (why: string) => void;
-  onAudioPick?: (lang: "japanese" | "english") => void;
+  onAudioPick?: (lang: "sub" | "hardsub" | "dub") => void;
+  /** OP/ED skip windows (SponsorBlock-equivalent) carried by the lane. */
+  intro?: { start: number; end: number } | null;
+  outro?: { start: number; end: number } | null;
+  /** Jump straight to an episode (playback queue). */
+  onGoEp?: (n: number) => void;
   resumeAt?: number;
   serversLoading?: boolean;
 }
@@ -72,6 +80,9 @@ export default function Player({
   onPickServer,
   onPlaybackError,
   onAudioPick,
+  intro,
+  outro,
+  onGoEp,
   resumeAt = 0,
   serversLoading,
 }: PlayerProps) {
@@ -92,6 +103,8 @@ export default function Player({
   const [buffering, setBuffering] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [loop, setLoop] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -102,7 +115,7 @@ export default function Player({
   const [subsOn, setSubsOn] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [menu, setMenu] = useState<"none" | "root" | "quality" | "speed" | "subs" | "audiolang" | "servers">("none");
+  const [menu, setMenu] = useState<"none" | "root" | "quality" | "speed" | "subs" | "audiolang" | "servers" | "queue">("none");
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubPreview, setScrubPreview] = useState(0);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -148,7 +161,20 @@ export default function Player({
     // restore like state
     getLikeState(media.id, ep).then(setLiked);
 
-    const onTime = () => setTime(v.currentTime);
+    const onTime = () => {
+      setTime(v.currentTime);
+      // SponsorBlock-equivalent auto-skip: OP on the lane's window when the
+      // setting is on (skip button always available), ED when the next
+      // episode actually exists so the credits never bounce the viewer back
+      if (settings.autoSkipIntro && intro && v.currentTime >= intro.start - 0.35 && v.currentTime < intro.end - 0.35) {
+        v.currentTime = intro.end;
+        showToast("Skipped opening");
+      }
+      if (settings.autoSkipIntro && outro && v.currentTime >= outro.start - 0.35 && v.currentTime < outro.end - 0.35 && ep < totalEps) {
+        v.currentTime = outro.end;
+        showToast("Skipped ending");
+      }
+    };
     const onDur = () => setDuration(v.duration || 0);
     const onProg = () => {
       try {
@@ -177,6 +203,11 @@ export default function Player({
     };
     const onRate = () => setSpeed(v.playbackRate);
     const onEnd = () => {
+      if (loop) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
+        return;
+      }
       saveProgress(true);
       handleEnded();
     };
@@ -760,9 +791,10 @@ export default function Player({
 
   const activeServer = servers.find((s) => s.id === serverId) || null;
   // REAL metadata: what the currently playing server actually carries
-  const activeAudio = activeServer?.audio === "dub" ? "English" : activeServer?.audio === "sub" ? "Japanese" : settings.audioLang === "english" ? "English" : "Japanese";
+  const activeAudio = activeServer?.audio === "dub" ? "Dub" : activeServer?.audio === "hardsub" ? "Hardsub" : activeServer?.audio === "sub" ? "Sub" : settings.audioLang === "dub" ? "Dub" : settings.audioLang === "hardsub" ? "Hardsub" : "Sub";
   const anyDub = servers.some((s) => s.audio === "dub");
   const anySub = servers.some((s) => s.audio === "sub");
+  const anyHard = servers.some((s) => s.audio === "hardsub");
 
   return (
     <div
@@ -914,6 +946,32 @@ export default function Player({
         </div>
       )}
 
+      {/* SponsorBlock-style skip pill (tap to jump the OP/ED window) */}
+      {controlsVisible && intro && time >= intro.start - 1 && time < intro.end - 1 && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            const v = playbackBridge.getVideo();
+            v.currentTime = intro.end;
+          }}
+          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+        >
+          Skip Intro »
+        </button>
+      )}
+      {controlsVisible && outro && time >= outro.start - 1 && time < outro.end - 1 && ep < totalEps && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            const v = playbackBridge.getVideo();
+            v.currentTime = outro.end;
+          }}
+          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+        >
+          Skip Outro »
+        </button>
+      )}
+
       {/* bottom controls */}
       <div
         className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 pb-1 pt-8 transition-opacity duration-200 ${
@@ -934,6 +992,13 @@ export default function Player({
           <div className={`relative w-full rounded-full transition-all ${scrubbing || hoverTime !== null ? "h-[5px]" : "h-[3px]"}`}>
             <div className="absolute inset-0 rounded-full bg-white/30" />
             <div className="absolute inset-y-0 left-0 rounded-full bg-white/50" style={{ width: `${(buffered / (duration || 1)) * 100}%` }} />
+            {/* SponsorBlock-style OP/ED markers on the bar */}
+            {intro && duration > 0 && (
+              <div className="absolute inset-y-0 rounded-full bg-yellow-400/70" style={{ left: `${(intro.start / duration) * 100}%`, width: `${Math.max(0.6, ((intro.end - intro.start) / duration) * 100)}%` }} />
+            )}
+            {outro && duration > 0 && (
+              <div className="absolute inset-y-0 rounded-full bg-blue-400/70" style={{ left: `${(outro.start / duration) * 100}%`, width: `${Math.max(0.6, ((outro.end - outro.start) / duration) * 100)}%` }} />
+            )}
             <div className="absolute inset-y-0 left-0 rounded-full bg-brand" style={{ width: `${(shownTime / (duration || 1)) * 100}%` }} />
             {hoverTime !== null && !scrubbing && (
               <span
@@ -953,18 +1018,18 @@ export default function Player({
         </div>
 
         <div className="flex items-center gap-1 px-1 pb-1 text-white">
-          <button onClick={togglePlay} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause (k)" : "Play (k)"}>
+          <button {...tapProps(togglePlay)} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause (k)" : "Play (k)"}>
             {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
           </button>
-          <button onClick={onNextEp} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Next episode">
+          <button {...tapProps(onNextEp)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Next episode">
             <SkipForward size={20} />
           </button>
           <div className="group/vol flex items-center">
             <button
-              onClick={() => {
+              {...tapProps(() => {
                 const v = playbackBridge.getVideo();
                 v.muted = !v.muted;
-              }}
+              })}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label={muted ? "Unmute (m)" : "Mute (m)"}
             >
@@ -990,21 +1055,21 @@ export default function Player({
           </span>
           <div className="flex-1" />
           <button
-            onClick={() => setMenu((m) => (m === "subs" ? "none" : "subs"))}
+            {...tapProps(() => setMenu((m) => (m === "subs" ? "none" : "subs")))}
             className={`rounded-full p-2 hover:bg-white/10 ${subsOn ? "text-brand" : ""} ${subsAvailable ? "" : "opacity-50"}`}
             aria-label="Subtitles (c)"
           >
             <Subtitles size={20} />
           </button>
-          <button onClick={enterMini} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer (i)">
+          <button {...tapProps(enterMini)} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer (i)">
             <PictureInPicture2 size={20} />
           </button>
-          <button onClick={onTheater} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Theater mode (t)">
+          <button {...tapProps(onTheater)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Theater mode (t)">
             <RectangleHorizontal size={20} />
           </button>
           <div className="relative">
             <button
-              onClick={() => setMenu((m) => (m === "none" ? "root" : "none"))}
+              {...tapProps(() => setMenu((m) => (m === "none" ? "root" : "none")))}
               className={`rounded-full p-2 hover:bg-white/10 ${menu !== "none" && menu !== "root" ? "bg-white/10" : ""}`}
               aria-label="Settings"
             >
@@ -1013,7 +1078,7 @@ export default function Player({
             {menu !== "none" && (
               <div
                 className="pop-in absolute bottom-12 right-0 w-60 overflow-hidden rounded-lg py-2 text-sm text-white"
-                style={{ background: "rgba(28,28,28,0.95)" }}
+                style={{ background: "rgba(28,28,28,0.95)", touchAction: "pan-y" }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
               >
@@ -1055,28 +1120,68 @@ export default function Player({
                       value={hlsInstance && quality === "auto" && levels.length ? `Auto (${Math.max(...levels.map((l) => l.height))}p)` : quality === "auto" ? "Auto" : quality}
                       onClick={() => setMenu("quality")}
                     />
+                    <MenuRow
+                      icon={<ListVideo size={18} />}
+                      label="Queue"
+                      value={`EP ${ep}${ep < totalEps ? `–${Math.min(totalEps, ep + 9)}` : ""}`}
+                      onClick={() => setMenu("queue")}
+                    />
+                    <MenuRow
+                      icon={<Repeat size={18} />}
+                      label="Loop episode"
+                      value={loop ? "On" : "Off"}
+                      onClick={() => {
+                        setLoop((l) => !l);
+                        showToast(loop ? "Loop off" : "Looping this episode");
+                      }}
+                    />
+                  </>
+                )}
+                {menu === "queue" && (
+                  <>
+                    <MenuHeader icon={<ChevronLeft size={18} />} label="Queue — up next" onBack={() => setMenu("root")} />
+                    {Array.from({ length: Math.max(0, Math.min(10, totalEps - ep)) }, (_, i) => ep + i + 1).map((n) => (
+                      <MenuItem
+                        key={n}
+                        selected={n === ep}
+                        label={`Episode ${n}`}
+                        onClick={() => {
+                          onGoEp?.(n);
+                          setMenu("none");
+                        }}
+                      />
+                    ))}
+                    {ep >= totalEps && <p className="px-4 py-2 text-xs text-white/60">Last episode of the season.</p>}
                   </>
                 )}
                 {menu === "audiolang" && (
                   <>
                     <MenuHeader icon={<ChevronLeft size={18} />} label="Audio track" onBack={() => setMenu("root")} />
                     <MenuItem
-                      selected={activeAudio === "Japanese"}
-                      label={anySub ? "Japanese" : "Japanese — no sub server found"}
+                      selected={activeAudio === "Sub"}
+                      label={anySub ? "Sub (Japanese)" : "Sub — no sub server found"}
                       onClick={() => {
-                        onAudioPick?.("japanese");
+                        onAudioPick?.("sub");
                         setMenu("none");
                       }}
                     />
                     <MenuItem
-                      selected={activeAudio === "English"}
-                      label={anyDub ? "English" : "English — no dub server found"}
+                      selected={activeAudio === "Hardsub"}
+                      label={anyHard ? "Hardsub (Japanese)" : "Hardsub — no hardsub server found"}
                       onClick={() => {
-                        onAudioPick?.("english");
+                        onAudioPick?.("hardsub");
                         setMenu("none");
                       }}
                     />
-                    <p className="px-4 pt-1 text-[11px] leading-snug text-white/50">Switching moves to a server that carries the chosen language and keeps your position.</p>
+                    <MenuItem
+                      selected={activeAudio === "Dub"}
+                      label={anyDub ? "Dub (English)" : "Dub — no dub server found"}
+                      onClick={() => {
+                        onAudioPick?.("dub");
+                        setMenu("none");
+                      }}
+                    />
+                    <p className="px-4 pt-1 text-[11px] leading-snug text-white/50">Switching moves to a server that carries the chosen lane and keeps your position.</p>
                   </>
                 )}
                 {menu === "servers" && (
@@ -1164,7 +1269,7 @@ export default function Player({
             )}
           </div>
           <button
-            onClick={toggleFullscreen}
+            {...tapProps(toggleFullscreen)}
             className="rounded-full p-2 hover:bg-white/10"
             aria-label={fullscreen ? "Exit fullscreen (f)" : "Fullscreen (f)"}
           >
@@ -1182,7 +1287,7 @@ function e_isMouse() {
 
 function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label: string; value?: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
       {value && <span className="text-xs text-white/60">{value}</span>}
@@ -1193,7 +1298,7 @@ function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label
 
 function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: string; onBack: () => void }) {
   return (
-    <button onClick={onBack} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
+    <button {...tapProps(onBack)} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
     </button>
@@ -1202,7 +1307,7 @@ function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: str
 
 function MenuItem({ label, selected, onClick }: { label: string; selected?: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       <span className="w-4">{selected ? "✓" : ""}</span>
       <span className="flex-1">{label}</span>
     </button>

@@ -15,11 +15,33 @@ const APPEARANCE_OPTIONS = [
   { value: "light", label: "Light" },
 ] as const;
 
+/** Searchable-settings index (YTKACE parity): every destination + its keywords. */
+const SETTINGS_INDEX = [
+  { label: "Import/Export list", path: "/settings/import-export", keywords: ["list", "anilist", "mal", "export", "import", "json"] },
+  { label: "Backup & Restore", path: "/settings/backup", keywords: ["backup", "restore", "data", "copy"] },
+  { label: "Connected apps", path: "/settings/connections", keywords: ["login", "google", "apple", "facebook", "anilist", "mal", "account", "token"] },
+  { label: "Language", path: "/settings/language", keywords: ["language", "english", "espanol", "portugues", "deutsch", "langue", "lingua", "i18n"] },
+  { label: "Network & DNS", path: "/settings/network", keywords: ["dns", "doh", "network", "anti-block", "1.1.1.1", "proxy"] },
+  { label: "Navigation", path: "/settings/navigation", keywords: ["tabs", "bottom bar", "hide", "reorder", "navigation", "destinations"] },
+  { label: "About", path: "/settings/about", keywords: ["about", "version", "app", "info", "credits"] },
+  { label: "Experimental settings", path: "/settings/experimental", keywords: ["experimental", "labs", "beta"] },
+  { label: "Appearance", path: "/settings", keywords: ["theme", "dark", "light", "oled", "appearance", "system"] },
+  { label: "Check for Updates", path: "/settings", keywords: ["update", "ota", "version", "upgrade"] },
+  { label: "Content settings", path: "/settings/content", keywords: ["adult", "ecchi", "18+", "spoilers", "content"] },
+  { label: "Playback settings", path: "/settings/player", keywords: ["player", "engine", "mpv", "desuka", "default player", "speed", "quality", "audio", "server", "autoplay"] },
+  { label: "Notification settings", path: "/settings/notifications", keywords: ["notification", "new episodes", "announcements", "alerts"] },
+  { label: "Subtitle settings", path: "/settings/subtitles", keywords: ["subtitle", "cc", "captions", "font", "size", "outline"] },
+  { label: "Download settings", path: "/settings/downloads", keywords: ["download", "parallel", "wifi", "storage", "quality"] },
+  { label: "Haptics", path: "/settings", keywords: ["haptics", "vibration", "feedback"] },
+  { label: "Clear data", path: "/settings", keywords: ["clear", "reset", "wipe", "delete data"] },
+];
+
 export default function SettingsHub() {
   const { settings, update, hydrated } = useSettings();
   const showToast = useUI((s) => s.showToast);
   const router = useRouter();
   const [clearOpen, setClearOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const t = tFor(settings.language);
   const [name, setName] = useState("");
 
@@ -90,6 +112,27 @@ export default function SettingsHub() {
         <ChevronRight size={18} className="shrink-0 text-txt2" />
       </button>
 
+      {/* searchable settings (YTKACE parity) */}
+      <div className="mb-4">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search settings"
+          className="w-full rounded-full bg-surface px-4 py-2.5 text-sm outline-none placeholder:text-txt2 focus:bg-surface2"
+          aria-label="Search settings"
+        />
+        {search.trim() && (
+          <div className="mt-2 overflow-hidden rounded-2xl">
+            {SETTINGS_INDEX.filter((s) => s.label.toLowerCase().includes(search.trim().toLowerCase()) || s.keywords.some((k) => k.includes(search.trim().toLowerCase()))).map((s, i, arr) => (
+              <SettingsRow key={s.label} first={i === 0} last={i === arr.length - 1} title={s.label} onClick={() => { setSearch(""); router.push(s.path); }} />
+            ))}
+            {SETTINGS_INDEX.every((s) => !s.label.toLowerCase().includes(search.trim().toLowerCase()) && !s.keywords.some((k) => k.includes(search.trim().toLowerCase()))) && (
+              <p className="px-4 py-3 text-sm text-txt2">No settings match “{search.trim()}”.</p>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* App section */}
       <SectionLabel>App</SectionLabel>
       <div className="overflow-hidden rounded-2xl">
@@ -98,6 +141,7 @@ export default function SettingsHub() {
         <SettingsRow title="Connected apps" onClick={() => router.push("/settings/connections")} />
         <SettingsRow title={t("settings_language")} onClick={() => router.push("/settings/language")} />
         <SettingsRow title={t("settings_network")} onClick={() => router.push("/settings/network")} />
+        <SettingsRow title="Navigation" onClick={() => router.push("/settings/navigation")} />
         <SettingsRow title="About" onClick={() => router.push("/settings/about")} />
         <SettingsRow title="Experimental settings" onClick={() => router.push("/settings/experimental")} />
         <SettingsRow title="Appearance" right={<button onClick={cycleAppearance} className="rounded-full bg-surface2 px-3 py-1.5 text-sm font-medium">{appearanceLabel}</button>} />
