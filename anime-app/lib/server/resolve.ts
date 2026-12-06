@@ -153,26 +153,41 @@ async function phoeniXLane(origin: string, media: MediaLite, ep: number): Promis
     return servers;
   };
 
-  // Own-deployment lanes race TOGETHER (the addon's internal listener and the
-  // public origin) — the old sequential loop waited up to 30s on a dead base
-  // before even trying the next one, which is exactly the "servers take too
-  // long to play" lag. The slow remote Render lane is only dialed when BOTH
-  // own-deployment bases came back empty.
-  const fastBases: Array<{ base: string; timeoutMs: number }> = [
-    { base: addonInternalOrigin(), timeoutMs: 14000 },
-    { base: origin, timeoutMs: 12000 },
+  // ALL bases race TOGETHER — the addon's internal listener, the public
+  // origin and the healthy remote Render lane. The old flow dialed the
+  // remote lane only after both own-deployment bases had failed (~26s),
+  // which pushed the PhoeniX wave outside the route's response window and
+  // the user never saw more than the fast lanes' servers.
+  //
+  // Timeouts are deliberately GENEROUS (the addon needs ~26s to scrape a
+  // cold title and Render needs ~30s to wake from hibernation): the route
+  // answers at the first lane anyway (INSTANT-FIRST-RESPONSE), while this
+  // lane keeps resolving in the background and the incremental cache
+  // refresh ships its results to the follow-up pickups.
+  const bases: Array<{ base: string; timeoutMs: number }> = [
+    { base: addonInternalOrigin(), timeoutMs: 50000 },
+    { base: origin, timeoutMs: 48000 },
+    { base: REMOTE_PHOENIX, timeoutMs: 42000 },
   ];
-  const fastJobs = fastBases.flatMap(({ base, timeoutMs }) =>
+  const jobs = bases.flatMap(({ base, timeoutMs }) =>
     paths.map((p) => phoenixFetch(base, p, timeoutMs, whitelist).then((streams) => ({ streams, base })).catch(() => ({ streams: [] as StremioStream[], base })))
   );
-  const fastSettled = (await Promise.allSettled(fastJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
-  let res = merge(fastSettled);
+  const settled = (await Promise.allSettled(jobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
+  let res = merge(settled);
   if (!res.length) {
-    const remoteJobs = paths.map((p) =>
-      phoenixFetch(REMOTE_PHOENIX, p, 20000, whitelist).then((streams) => ({ streams, base: REMOTE_PHOENIX })).catch(() => ({ streams: [] as StremioStream[], base: REMOTE_PHOENIX }))
+    // WARM RETRY: the first round may have raced the addon's cold scrape
+    // (its per-series cache is now warm, so this round lands in seconds) and
+    // Render may still have been waking up. One extra round, then give up.
+    await new Promise((r) => setTimeout(r, 2500));
+    const retryBases: Array<{ base: string; timeoutMs: number }> = [
+      { base: addonInternalOrigin(), timeoutMs: 30000 },
+      { base: REMOTE_PHOENIX, timeoutMs: 36000 },
+    ];
+    const retryJobs = retryBases.flatMap(({ base, timeoutMs }) =>
+      paths.map((p) => phoenixFetch(base, p, timeoutMs, whitelist).then((streams) => ({ streams, base })).catch(() => ({ streams: [] as StremioStream[], base })))
     );
-    const remoteSettled = (await Promise.allSettled(remoteJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
-    res = merge(remoteSettled);
+    const retrySettled = (await Promise.allSettled(retryJobs)) as PromiseSettledResult<{ streams: StremioStream[]; base: string }>[];
+    res = merge(retrySettled);
   }
   return res;
 }
@@ -330,14 +345,42 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
       partial.servers = await validateServers(origin, partial.servers);
       cacheSet2(`fresh:${cacheKey}`, partial, 45e3);
     }
-    void allDone.then(async () => {
+    // INCREMENTAL refresh: as every late lane (PhoeniX remote wave, AniPm,
+    // KAA, UniqueStream, Miruro) lands, rebuild + re-validate + refresh the
+    // cache IMMEDIATELY — the watch page's follow-up pickups then see the
+    // growing server list within seconds instead of waiting for the whole
+    // wave to finish (that wait is what left users with 1-2 servers).
+    let lastCount = partial.servers.length;
+    void (async () => {
+      let done = false;
+      void allDone.then(() => {
+        done = true;
+      });
+      while (!done) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const now = build();
+        if (now.servers.length > lastCount) {
+          lastCount = now.servers.length;
+          try {
+            now.servers = await validateServers(origin, now.servers);
+          } catch {
+            /* keep unvalidated order */
+          }
+          cacheSet2(`fresh:${cacheKey}`, now, FRESH_TTL);
+          cacheSet2(`stale:${cacheKey}`, now, STALE_TTL);
+        }
+      }
       const full = build();
-      if (full.servers.length) {
-        full.servers = await validateServers(origin, full.servers);
+      if (full.servers.length > lastCount) {
+        try {
+          full.servers = await validateServers(origin, full.servers);
+        } catch {
+          /* keep unvalidated order */
+        }
         cacheSet2(`fresh:${cacheKey}`, full, FRESH_TTL);
         cacheSet2(`stale:${cacheKey}`, full, STALE_TTL);
       }
-    });
+    })().catch(() => {});
     return { anilistId, episode, servers: partial.servers, lanes: partial.lanes, cached: "none" };
   }
 

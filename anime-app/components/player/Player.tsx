@@ -28,6 +28,7 @@ import { getHistoryEntry, upsertHistory, getListEntry, putListEntry, getLikeStat
 import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
 import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { tapProps } from "./tap";
 
 interface PlayerProps {
   media: Media;
@@ -953,18 +954,18 @@ export default function Player({
         </div>
 
         <div className="flex items-center gap-1 px-1 pb-1 text-white">
-          <button onClick={togglePlay} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause (k)" : "Play (k)"}>
+          <button {...tapProps(togglePlay)} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause (k)" : "Play (k)"}>
             {playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
           </button>
-          <button onClick={onNextEp} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Next episode">
+          <button {...tapProps(onNextEp)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Next episode">
             <SkipForward size={20} />
           </button>
           <div className="group/vol flex items-center">
             <button
-              onClick={() => {
+              {...tapProps(() => {
                 const v = playbackBridge.getVideo();
                 v.muted = !v.muted;
-              }}
+              })}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label={muted ? "Unmute (m)" : "Mute (m)"}
             >
@@ -990,21 +991,21 @@ export default function Player({
           </span>
           <div className="flex-1" />
           <button
-            onClick={() => setMenu((m) => (m === "subs" ? "none" : "subs"))}
+            {...tapProps(() => setMenu((m) => (m === "subs" ? "none" : "subs")))}
             className={`rounded-full p-2 hover:bg-white/10 ${subsOn ? "text-brand" : ""} ${subsAvailable ? "" : "opacity-50"}`}
             aria-label="Subtitles (c)"
           >
             <Subtitles size={20} />
           </button>
-          <button onClick={enterMini} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer (i)">
+          <button {...tapProps(enterMini)} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer (i)">
             <PictureInPicture2 size={20} />
           </button>
-          <button onClick={onTheater} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Theater mode (t)">
+          <button {...tapProps(onTheater)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label="Theater mode (t)">
             <RectangleHorizontal size={20} />
           </button>
           <div className="relative">
             <button
-              onClick={() => setMenu((m) => (m === "none" ? "root" : "none"))}
+              {...tapProps(() => setMenu((m) => (m === "none" ? "root" : "none")))}
               className={`rounded-full p-2 hover:bg-white/10 ${menu !== "none" && menu !== "root" ? "bg-white/10" : ""}`}
               aria-label="Settings"
             >
@@ -1013,7 +1014,7 @@ export default function Player({
             {menu !== "none" && (
               <div
                 className="pop-in absolute bottom-12 right-0 w-60 overflow-hidden rounded-lg py-2 text-sm text-white"
-                style={{ background: "rgba(28,28,28,0.95)" }}
+                style={{ background: "rgba(28,28,28,0.95)", touchAction: "pan-y" }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
               >
@@ -1164,7 +1165,7 @@ export default function Player({
             )}
           </div>
           <button
-            onClick={toggleFullscreen}
+            {...tapProps(toggleFullscreen)}
             className="rounded-full p-2 hover:bg-white/10"
             aria-label={fullscreen ? "Exit fullscreen (f)" : "Fullscreen (f)"}
           >
@@ -1182,7 +1183,7 @@ function e_isMouse() {
 
 function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label: string; value?: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
       {value && <span className="text-xs text-white/60">{value}</span>}
@@ -1193,7 +1194,7 @@ function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label
 
 function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: string; onBack: () => void }) {
   return (
-    <button onClick={onBack} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
+    <button {...tapProps(onBack)} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
     </button>
@@ -1202,7 +1203,7 @@ function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: str
 
 function MenuItem({ label, selected, onClick }: { label: string; selected?: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       <span className="w-4">{selected ? "✓" : ""}</span>
       <span className="flex-1">{label}</span>
     </button>

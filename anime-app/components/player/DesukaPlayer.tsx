@@ -32,6 +32,7 @@ import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
 import { DesukaRenderer, ANIME4K_MODES } from "@/lib/desuka/engine";
 import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { tapProps } from "./tap";
 
 interface DesukaPlayerProps {
   media: Media;
@@ -1295,21 +1296,21 @@ export default function DesukaPlayer({
         </div>
 
         <div className={`flex items-center gap-0.5 px-1 pb-1 text-white ${compact ? "text-[15px]" : ""}`}>
-          <button onClick={togglePlay} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
+          <button {...tapProps(togglePlay)} className="rounded-full p-2 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"}>
             {playing ? <Pause size={compact ? 19 : 22} fill="currentColor" /> : <Play size={compact ? 19 : 22} fill="currentColor" />}
           </button>
-          <button onClick={onPrevEp} className="rounded-full p-2 hover:bg-white/10" aria-label="Previous episode">
+          <button {...tapProps(onPrevEp)} className="rounded-full p-2 hover:bg-white/10" aria-label="Previous episode">
             <RotateCcw size={18} />
           </button>
-          <button onClick={onNextEp} className="rounded-full p-2 hover:bg-white/10" aria-label="Next episode">
+          <button {...tapProps(onNextEp)} className="rounded-full p-2 hover:bg-white/10" aria-label="Next episode">
             <SkipForward size={18} />
           </button>
           <div className="group/vol relative flex items-center">
             <button
-              onClick={() => {
+              {...tapProps(() => {
                 const v = playbackBridge.getVideo();
                 v.muted = !v.muted;
-              }}
+              })}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label="Mute (m)"
             >
@@ -1354,7 +1355,7 @@ export default function DesukaPlayer({
           <div className="flex-1" />
           {settings.dsShowShaderButton && (
             <button
-              onClick={() => cycleShader(1)}
+              {...tapProps(() => cycleShader(1))}
               className={`rounded-full p-2 hover:bg-white/10 ${shaderMode > 0 || settings.dsDeband ? "text-brand" : ""}`}
               aria-label="Cycle Anime4K shaders (1-6)"
               title={`Shaders: ${ANIME4K_MODES[shaderMode]?.label}`}
@@ -1364,7 +1365,7 @@ export default function DesukaPlayer({
           )}
           {settings.dsShowSubEditButton && (
             <button
-              onClick={() => setMenu((m) => (m === "subs" ? "none" : "subs"))}
+              {...tapProps(() => setMenu((m) => (m === "subs" ? "none" : "subs")))}
               className="rounded-full p-2 hover:bg-white/10"
               aria-label="Subtitle editor (quick_subtitle_edit)"
             >
@@ -1372,21 +1373,21 @@ export default function DesukaPlayer({
             </button>
           )}
           {settings.dsShowScreenshotButton && (
-            <button onClick={() => screenshot(false)} className="rounded-full p-2 hover:bg-white/10" aria-label="Screenshot (s)">
+            <button {...tapProps(() => screenshot(false))} className="rounded-full p-2 hover:bg-white/10" aria-label="Screenshot (s)">
               <Camera size={19} />
             </button>
           )}
           {settings.dsShowInfoButton && (
-            <button onClick={() => setInfoOpen((o) => !o)} className={`rounded-full p-2 hover:bg-white/10 ${infoOpen ? "text-brand" : ""}`} aria-label="Video info (i)">
+            <button {...tapProps(() => setInfoOpen((o) => !o))} className={`rounded-full p-2 hover:bg-white/10 ${infoOpen ? "text-brand" : ""}`} aria-label="Video info (i)">
               <Info size={19} />
             </button>
           )}
-          <button onClick={enterMini} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer">
+          <button {...tapProps(enterMini)} className="rounded-full p-2 hover:bg-white/10" aria-label="Miniplayer">
             <PictureInPicture2 size={19} />
           </button>
           <div className="relative">
             <button
-              onClick={() => setMenu((m) => (m === "none" ? "root" : "none"))}
+              {...tapProps(() => setMenu((m) => (m === "none" ? "root" : "none")))}
               className={`rounded-full p-2 hover:bg-white/10 ${menu !== "none" && menu !== "root" ? "bg-white/10" : ""}`}
               aria-label="Settings (C)"
             >
@@ -1395,7 +1396,7 @@ export default function DesukaPlayer({
             {menu !== "none" && (
               <div
                 className="pop-in absolute bottom-12 right-0 max-h-[60vh] w-60 overflow-y-auto rounded-lg py-2 text-sm text-white"
-                style={{ background: "rgba(20,20,20,0.96)" }}
+                style={{ background: "rgba(20,20,20,0.96)", touchAction: "pan-y" }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
               >
@@ -1502,7 +1503,7 @@ export default function DesukaPlayer({
               </div>
             )}
           </div>
-          <button onClick={toggleFullscreen} className="rounded-full p-2 hover:bg-white/10" aria-label="Fullscreen (f)">
+          <button {...tapProps(toggleFullscreen)} className="rounded-full p-2 hover:bg-white/10" aria-label="Fullscreen (f)">
             {fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
           </button>
         </div>
@@ -1513,7 +1514,7 @@ export default function DesukaPlayer({
 
 function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label: string; value?: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
       {value && <span className="text-xs text-white/60">{value}</span>}
@@ -1524,7 +1525,7 @@ function MenuRow({ icon, label, value, onClick }: { icon: React.ReactNode; label
 
 function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: string; onBack: () => void }) {
   return (
-    <button onClick={onBack} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
+    <button {...tapProps(onBack)} className="flex w-full items-center gap-3 border-b border-white/15 px-4 pb-2 text-left font-medium hover:bg-white/10">
       {icon}
       <span className="flex-1">{label}</span>
     </button>
@@ -1533,7 +1534,7 @@ function MenuHeader({ icon, label, onBack }: { icon: React.ReactNode; label: str
 
 function MenuItem({ label, selected, onClick }: { label: string; selected?: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
+    <button {...tapProps(onClick)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-white/10">
       <span className="w-4">{selected ? "✓" : ""}</span>
       <span className="flex-1">{label}</span>
     </button>

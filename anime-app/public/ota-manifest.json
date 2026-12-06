@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.5.0",
-  "latestVersionCode": 11,
+  "latestVersion": "3.6.0",
+  "latestVersionCode": 12,
   "minVersionCode": 1,
-  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.5.0-signed.apk",
-  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.5.0-unsigned.ipa",
-  "notes": "3.5.0 — Downloads tab 404 FIXED (the /downloads page was being deleted out of every APK/IPA by the packager; it now ships). Downloads shows REAL device storage — actual free space read from Android StatFs via a new native plugin, no more invented '9.60 GB'. DNS: the Anti-block DoH now uses Cloudflare 1.1.1.1 + Google 8.8.8.8 (xdp.es started redirecting every query, which caused 'DoH unreachable'); Test connection reports the live resolver. Player: single tap now ALWAYS flips the controls on BOTH players — the old delayed timer raced the touch-leave event and taps looked dead; fullscreen button present on both players; Subtitles row always reachable (shows 'None on this server' when the server carries no subs); Audio menu shows what the PLAYING server actually carries — it can no longer say English while Japanese audio plays, and both languages are switchable with position kept. Watch page: Audio and Server chips show the real playing server + language; actions/tabs scroll away on scroll down like YouTube. Manga: chapters no longer empty for some titles (any-language fallback + retry); faster catalog loads via stale-while-revalidate caching.",
-  "updatedAt": 1796578800000
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.6.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.6.0-unsigned.ipa",
+  "notes": "3.6.0 — SERVERS FIXED: only 1-2 servers were returned because every lane except Anikoto landed after the response window and the app then discarded their results. All PhoeniX bases (internal + remote) now race in parallel, the resolver refreshes its cache as each lane lands, and the watch page MERGES late waves into the server list — PhoeniX (17-32 servers/episode incl. SUB+DUB), AniPm, KickAssAnime, UniqueStream and Miruro all reach the player. SUB AND DUB: Japanese and English audio now resolve for all animes that carry them — Audio switching moves to a real dub server and keeps your position; the Audio chip always shows what is actually playing. PLAYER TAPS FIXED IN THE APP: every control and settings row on BOTH players (ARCANE Default + Desuka MPV) now activates directly on touchend — the packaged WebView could swallow the synthesized click after a re-render, which made the settings menu open but nothing pressable and play/pause dead; play/pause, next/prev, mute, subtitles, servers, audio, speed, quality, shaders, fullscreen all respond, menus scroll on touch. Rebuilt APK/IPA so the app finally ships the same code as the website.",
+  "updatedAt": 1796664000000
 }

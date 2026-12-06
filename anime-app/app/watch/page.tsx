@@ -169,10 +169,25 @@ function WatchPageInner() {
   const userPickedRef = useRef(false);
   const embedStartedRef = useRef(false);
   const prevSelectedRef = useRef<WatchServer | null>(null);
-  const selected = useMemo(
-    () => servers.find((s) => s.id === serverId) || pickPreferredServer(servers, settings),
-    [servers, serverId, settings]
-  );
+  // locks the auto-picked server once playback has started, so late-landing
+  // server waves (PhoeniX/AniPm/… ) never yank the running stream
+  const autoLockRef = useRef<WatchServer | null>(null);
+  const audioToastShownRef = useRef(false);
+  const selected = useMemo(() => {
+    const pinned = serverId ? servers.find((s) => s.id === serverId) || null : null;
+    if (pinned) {
+      autoLockRef.current = pinned;
+      return pinned;
+    }
+    // auto: honor the audio language, but once playback has started on a
+    // server keep it locked — later waves only APPEND choices
+    const started = typeof window !== "undefined" && playbackBridge.getVideo().currentTime > 2;
+    const locked = autoLockRef.current;
+    if (locked && started && servers.some((s) => s.id === locked.id)) return locked;
+    const pick = pickPreferredServer(servers, settings);
+    autoLockRef.current = pick;
+    return pick;
+  }, [servers, serverId, settings]);
   // REAL audio metadata of the server that is actually playing — the Audio
   // chip must never claim English when the running stream is Japanese
   const actualAudio = selected?.audio === "dub" ? "English" : selected?.audio === "sub" ? "Japanese" : settings.audioLang === "english" ? "English" : "Japanese";
@@ -193,6 +208,8 @@ function WatchPageInner() {
     setError(null);
     setDescOpen(false);
     setServers([]);
+    autoLockRef.current = null;
+    audioToastShownRef.current = false;
     getListEntry(mediaId).then((e) => setListEntry(e || null));
     getMediaDetail(mediaId)
       .then(setDetail)
@@ -257,15 +274,27 @@ function WatchPageInner() {
         ...resolved,
       ];
       if (cancelled || !list.length) return;
+      let added = 0;
       setServers((prev) => {
-        if (prev.length && !allowYank && prev[0]?.id !== "offline") return prev;
-        return list;
+        if (!prev.length || (allowYank && (prev[0]?.id === "offline" || userPickedRef.current === false))) {
+          added = list.length;
+          return list;
+        }
+        // LATE WAVE: append servers we don't have yet (the resolver refreshes
+        // its cache as PhoeniX/AniPm/KAA/UniqueStream/Miruro land) — the
+        // playing server is never yanked, the list simply grows
+        const have = new Set(prev.map((s) => s.id));
+        const additions = list.filter((s) => s.id !== "offline" && !have.has(s.id));
+        added = additions.length;
+        return additions.length ? [...prev, ...additions] : prev;
       });
-      // tell the user (once per wave) when the chosen audio language has no
-      // lane — the player falls back to the other language automatically
+      // tell the user (once per episode, only on a wave that added servers)
+      // when the chosen audio language has no lane — the player falls back to
+      // the other language automatically
       const wantEnglish = settings.audioLang === "english";
       const hasWant = resolved.some((s) => serverMatchesAudio(s, settings.audioLang));
-      if (resolved.length && !hasWant) {
+      if (resolved.length && !hasWant && added > 0 && !audioToastShownRef.current) {
+        audioToastShownRef.current = true;
         showToast(wantEnglish ? "English audio not available — playing Japanese (sub)" : "Japanese audio not available — playing English (dub)");
       }
     };
@@ -284,19 +313,27 @@ function WatchPageInner() {
           if (prev && started && r.servers.some((s) => s.id === prev.id)) return prev.id;
           return ""; // auto: best available
         });
-        // silent follow-ups pick up the primary PhoeniX lane when its
-        // resolve wave hadn't landed yet (cached server-side, no UI impact)
-        const phoenixFollowUp = (delay: number) => {
+        // MERGE pickups: the resolver refreshes its cache incrementally as
+        // late lanes land (PhoeniX remote wave, AniPm, KAA, UniqueStream,
+        // Miruro), so plain re-fetches keep growing the server list for the
+        // user — this is what turns "only 1-2 servers" into the full list
+        for (const delay of [9000, 22000, 38000]) {
+          setTimeout(async () => {
+            if (cancelled) return;
+            const r2 = await resolveServers(mediaLiteRef, ep, settings);
+            if (cancelled) return;
+            apply(r2, false);
+          }, delay);
+        }
+        // one hard refetch when the primary PhoeniX lane still hasn't landed
+        // (fresh upstream tokens; merged, never yanks the playing server)
+        if (r.lanes.phoenix === 0) {
           setTimeout(async () => {
             if (cancelled) return;
             const r2 = await resolveServers(mediaLiteRef, ep, settings, true);
-            if (cancelled || !r2.lanes.phoenix) return;
+            if (cancelled || !r2.servers.length) return;
             apply(r2, false);
-          }, delay);
-        };
-        if (r.lanes.phoenix === 0) {
-          phoenixFollowUp(14000);
-          phoenixFollowUp(34000);
+          }, 42000);
         }
         // pre-resolve the NEXT episode in the background — pressing next is
         // instant, exactly like the tap-prefetch on the home feed
@@ -375,6 +412,8 @@ function WatchPageInner() {
   useEffect(() => {
     setServerId("");
     failedIdsRef.current = new Set();
+    autoLockRef.current = null;
+    audioToastShownRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.audioLang]);
 
