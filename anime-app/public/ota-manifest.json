@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.5.0",
+  "latestVersionCode": 11,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.5.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.5.0-unsigned.ipa",
+  "notes": "3.5.0 — Downloads tab 404 FIXED (the /downloads page was being deleted out of every APK/IPA by the packager; it now ships). Downloads shows REAL device storage — actual free space read from Android StatFs via a new native plugin, no more invented '9.60 GB'. DNS: the Anti-block DoH now uses Cloudflare 1.1.1.1 + Google 8.8.8.8 (xdp.es started redirecting every query, which caused 'DoH unreachable'); Test connection reports the live resolver. Player: single tap now ALWAYS flips the controls on BOTH players — the old delayed timer raced the touch-leave event and taps looked dead; fullscreen button present on both players; Subtitles row always reachable (shows 'None on this server' when the server carries no subs); Audio menu shows what the PLAYING server actually carries — it can no longer say English while Japanese audio plays, and both languages are switchable with position kept. Watch page: Audio and Server chips show the real playing server + language; actions/tabs scroll away on scroll down like YouTube. Manga: chapters no longer empty for some titles (any-language fallback + retry); faster catalog loads via stale-while-revalidate caching.",
+  "updatedAt": 1796578800000
+}
