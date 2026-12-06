@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Builds the clean ARCANE source snapshot and pushes it to GitHub.
+set -euo pipefail
+
+SRC=/home/z/my-project/anime-app
+DST=/tmp/arcane-repo
+REMOTE="https://SaugatXthaa:$(cat /home/z/my-project/.arcane-token)@github.com/SaugatXthaa/Arcane.git"
+
+rm -rf "$DST"
+mkdir -p "$DST"
+cd "$SRC"
+
+# top-level project files
+for f in .gitignore AGENTS.md README.md capacitor.config.json eslint.config.mjs next-env.d.ts next.config.ts package.json package-lock.json tsconfig.json; do
+  [ -e "$f" ] && cp -r "$f" "$DST/"
+done
+
+# source trees (no build output, no deps)
+for d in app components lib scripts; do
+  cp -r "$d" "$DST/$d"
+done
+
+# public assets (downloads incl. APK/IPA, shaders, oauth, manifest, icons)
+mkdir -p "$DST/public"
+cp -r public/downloads public/shaders public/oauth public/manifest.webmanifest public/ota-manifest.json public/icon-192.png public/icon-512.png "$DST/public/" 2>/dev/null || true
+for f in file.svg globe.svg next.svg vercel.svg window.svg favicon.ico; do
+  [ -e "public/$f" ] && cp "public/$f" "$DST/public/"
+done
+# app icons from static export (referenced by layout)
+cp out-mobile/icon.svg "$DST/public/icon.svg" 2>/dev/null || cp app/icon.svg "$DST/public/icon.svg" 2>/dev/null || true
+
+# android shell (source + wrapper + keystore, no build outputs)
+mkdir -p "$DST/android"
+(cd android && tar cf - \
+  --exclude='build' --exclude='.gradle' --exclude='local.properties' \
+  app build.gradle gradle gradlew gradlew.bat settings.gradle variables.gradle capacitor.settings.gradle build.gradle 2>/dev/null) | tar xf - -C "$DST/android"
+
+# integrated PhoeniX addon (source only)
+mkdir -p "$DST/addon"
+(cd addon && tar cf - --exclude='node_modules' --exclude='.git' src public package.json package-lock.json) | tar xf - -C "$DST/addon"
+
+cd "$DST"
+git init -q -b main
+git config user.name "SaugatXthaa"
+git config user.email "SaugatXthaa@users.noreply.github.com"
+git add -A
+git commit -q -m "ARCANE v3.4.0 — player fixed end-to-end, audio language switching, faster streams
+
+- Player options now show on tap for BOTH players (default + Desuka MPV):
+  the Desuka engine gained full touch controls (tap = controls, double-tap
+  = ±10s seek, hold = 2x, edge drag = volume/brightness)
+- Fullscreen works on Android/iOS shells: CSS-native fullscreen fallback
+  with landscape lock when requestFullscreen() is a no-op in the WebView
+- YouTube-style settings menu on both players: Servers / Audio track /
+  Subtitles / Speed / Quality (all functional)
+- Audio language switching FIXED: Japanese <-> English re-resolves servers
+  in the chosen language (audio-tagged lanes), keeps playback position,
+  auto-fallback stays inside the language pool, honest toast when a
+  language is unavailable
+- Downloads follow the audio language too; download sheet gains
+  'Both (multi)' to queue dub + sub together with selected subtitles
+- Faster playback: every server is playability-probed server-side before
+  being listed (validated-first ordering) so the FIRST server plays
+- Top bar: background now fills the status-bar area, hides on scroll down
+  like YouTube, slides back on scroll up; watch tabs follow the bar
+- Random white screens fixed: dark global/route error boundaries with
+  Retry, dark html background, overscroll containment
+- Manga & manhwa fixed in the Android/iOS shells (relative /api/mangadex
+  relay 404'd on capacitor:// origins) + Load-more browser
+- Mobile export no longer ships installers inside the shells (recursive
+  APK/IPA bloat fixed); slim 2.9MB APK / 1.9MB IPA
+- v3.4.0 (build 10), OTA manifest + signed APK + unsigned IPA in /downloads"
+git remote add origin "$REMOTE"
+git push -q --force origin main
+echo "PUSHED"
+git log --oneline -1
