@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.3.0",
+  "latestVersionCode": 9,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/downloads/ARCANE-3.3.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/downloads/ARCANE-3.3.0-unsigned.ipa",
+  "notes": "3.3.0 \u2014 Faster instant playback + YouTube-style home: servers now resolve the moment you tap an anime (tap-prefetch + instant-first-response), every server URL is absolute and CORS-open so the Android/iOS apps never show \"no servers\" again, auto-fallback recovers dead links in the background. Home feed is now a true YouTube-style single-column video feed with round anime cover avatars beside every title and popularity, top hero fits perfectly, the sidebar menu, top-corner profile button and the \"web\" label are removed from all tabs (brand + search + notifications only, like YouTube). Adult (Ecchi) toggle now MIXES adult content together with normal content on every section instead of replacing it.",
+  "updatedAt": 1796571277986
+}

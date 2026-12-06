@@ -1,0 +1,176 @@
+/**
+ * Streaming relay for ARCANE's own player.
+ *
+ * GET /api/proxy?u=<base64url target>&t=hls|mp4&h=<base64url headers json>
+ *                [&usq=<uniquestream content id>]
+ * GET /api/proxy?keyid=<id>  — serves an unwrapped AES-128 HLS key
+ *
+ * - HLS playlists are fetched, their child URIs (segments, variants, keys,
+ *   maps, subtitle tracks) are rewritten onto this same proxy and served
+ *   clean, so hls.js in ARCANE's player can play streams that would otherwise
+ *   be blocked by CORS or hotlink protection.
+ * - Segments / mp4 files are piped straight through (Range supported,
+ *   unthrottled).
+ * - AnimeStream's wrapped key.bin is fetched with the x-am-media-id header,
+ *   unwrapped (sha256-derived AES-128-CBC) and served from memory.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { UA, memGet, memSet, cacheGet2 } from "@/lib/server/util";
+import { fetchWithDoh, dohEnabled } from "@/lib/server/doh";
+import crypto from "node:crypto";
+
+
+
+
+/* ---------------- decrypted key store ---------------- */
+
+interface KeyEntry {
+  bytes: Buffer;
+  at: number;
+}
+const keyStore = new Map<string, KeyEntry>();
+setInterval(() => {
+  const cutoff = Date.now() - 30 * 60e3;
+  for (const [k, v] of keyStore) if (v.at < cutoff) keyStore.delete(k);
+}, 5 * 60e3).unref?.();
+
+function unwrapUniquestreamKey(wrapped: Buffer, mediaId: string): Buffer {
+  const aesKey = crypto.createHash("sha256").update(`key${mediaId}`, "utf8").digest().subarray(0, 16);
+  const aesIv = crypto.createHash("sha256").update(`iv${mediaId}`, "utf8").digest().subarray(0, 16);
+  const d = crypto.createDecipheriv("aes-128-cbc", aesKey, aesIv);
+  return Buffer.concat([d.update(wrapped), d.final()]);
+}
+
+function decodeParam<T>(v: string | null, fallback: T): T {
+  if (!v) return fallback;
+  try {
+    return JSON.parse(Buffer.from(v, "base64url").toString("utf8")) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+const PASS_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"];
+
+function newUrl(base: string, rel: string): string {
+  try {
+    return new URL(rel, base).toString();
+  } catch {
+    return rel;
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const p = req.nextUrl.searchParams;
+
+  /* ---- key serving ---- */
+  const keyId = p.get("keyid");
+  if (keyId) {
+    const entry = keyStore.get(keyId);
+    if (!entry) return new NextResponse("key expired", { status: 404 });
+    return new NextResponse(new Uint8Array(entry.bytes), {
+      status: 200,
+      headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
+    });
+  }
+
+  const targetB64 = p.get("u");
+  if (!targetB64) return new NextResponse("missing u", { status: 400 });
+  const target = Buffer.from(targetB64, "base64url").toString("utf8");
+  const headers = decodeParam<Record<string, string>>(p.get("h"), {});
+  if (!headers["User-Agent"]) headers["User-Agent"] = UA;
+  const typeHint = p.get("t") || "hls";
+  const usqId = p.get("usq");
+
+  const fwdHeaders: Record<string, string> = { ...headers };
+  const range = req.headers.get("range");
+  if (range) fwdHeaders.Range = range;
+
+  let upstream: Response;
+  try {
+    upstream = await fetchWithDoh(target, { headers: fwdHeaders, cache: "no-store", redirect: "follow" }, dohEnabled(req.nextUrl.searchParams.get("doh")) || dohEnabled(process.env.ANIME_DOH_DEFAULT));
+  } catch (err) {
+    return new NextResponse(`upstream error: ${(err as Error).message}`, { status: 502 });
+  }
+
+  const ct = upstream.headers.get("content-type") || "";
+  // robust detection without buffering big bodies: check the path or content type
+  const playlistLike = typeHint === "hls" && (target.includes(".m3u8") || ct.includes("mpegurl"));
+  if (!playlistLike) {
+    const outHeaders = new Headers();
+    for (const h of PASS_HEADERS) {
+      const v = upstream.headers.get(h);
+      if (v) outHeaders.set(h, v);
+    }
+    outHeaders.set("Access-Control-Allow-Origin", "*");
+    outHeaders.set("Cache-Control", "no-store");
+    return new NextResponse(upstream.body, { status: upstream.status, headers: outHeaders });
+  }
+
+  /* ---- playlist rewriting ---- */
+  const text = await upstream.text();
+  const base = upstream.url && upstream.url !== target ? upstream.url : target;
+  const carry = new URLSearchParams({ t: "hls" });
+  if (headers && Object.keys(headers).length) carry.set("h", Buffer.from(JSON.stringify(headers), "utf8").toString("base64url"));
+  if (usqId) carry.set("usq", usqId);
+
+  const proxyFor = (childUrl: string, extra?: Record<string, string>) => {
+    const q = new URLSearchParams(carry);
+    q.set("u", Buffer.from(childUrl, "utf8").toString("base64url"));
+    if (extra) for (const [k, v] of Object.entries(extra)) q.set(k, v);
+    return `/api/proxy?${q.toString()}`;
+  };
+
+  const lines = text.split(/\r?\n/);
+  const out: string[] = [];
+  let sawKey = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) {
+      // #EXT-X-KEY / #EXT-X-MAP / #EXT-X-MEDIA / #EXT-X-I-FRAME-STREAM-INF carry URI attributes
+      const uriAttr = line.match(/URI="([^"]+)"/);
+      if (uriAttr) {
+        const childAbs = newUrl(base, uriAttr[1]);
+        if (line.startsWith("#EXT-X-KEY")) {
+          sawKey = true;
+          if (usqId && /key\.bin/i.test(childAbs)) {
+            const mediaId = cacheGet2<string>(`usq:media:${usqId}`);
+            if (mediaId) {
+              try {
+                const wrappedBuf = Buffer.from(
+                  await (
+                    await fetch(childAbs, { headers: { ...headers, "User-Agent": UA, "x-am-media-id": mediaId, Referer: headers.Referer || "https://anime.uniquestream.net/" }, cache: "no-store" })
+                  ).arrayBuffer()
+                );
+                const keyBytes = unwrapUniquestreamKey(wrappedBuf, mediaId);
+                const id = crypto.randomBytes(8).toString("hex");
+                keyStore.set(id, { bytes: keyBytes, at: Date.now() });
+                out.push(line.replace(uriAttr[0], `URI="/api/proxy?keyid=${id}"`));
+                continue;
+              } catch {
+                /* fall through to proxying the key normally */
+              }
+            }
+          }
+          out.push(line.replace(uriAttr[0], `URI="${proxyFor(childAbs)}"`));
+          continue;
+        }
+        if (line.startsWith("#EXT-X-MAP") || line.startsWith("#EXT-X-MEDIA") || line.startsWith("#EXT-X-I-FRAME-STREAM-INF")) {
+          out.push(line.replace(uriAttr[0], `URI="${proxyFor(childAbs)}"`));
+          continue;
+        }
+      }
+      out.push(line);
+      continue;
+    }
+    // plain URI line (segment or variant playlist)
+    out.push(proxyFor(newUrl(base, line)));
+  }
+  void sawKey;
+  return new NextResponse(out.join("\n") + "\n", {
+    status: 200,
+    headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+  });
+}
