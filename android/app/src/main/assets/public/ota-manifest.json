@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.2.0",
+  "latestVersionCode": 8,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/downloads/ARCANE-3.2.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/downloads/ARCANE-3.2.0-unsigned.ipa",
+  "notes": "3.2.0 \u2014 ARCANE rebrand + Desuka MPV player engine: the app is now ARCANE everywhere (web, APK label, IPA display name). New second player built from the mpv-desuka pack \u2014 ModernX-style UI, real Anime4K WebGL2 shaders (Modes A/B/C/A+A/B+B/C+A from the shipped GLSL files), deband noise hooks, thumbfast-style seek previews, OSD, mpv keyboard shortcuts (space/arrows/f/m/s/j/z/b/1-6/, .), pan & scan (zoom/pan/rotate/aspect cycle), frame stepping, screenshots, quick subtitle editor (delay/size/position), vertical volume bar, compact mode, Spanish interface option, and watch-later resume. Switch engines any time in Settings \u2192 Player settings \u2192 Player Engine (ARCANE Default \u2194 Desuka MPV).",
+  "updatedAt": 1799163000000
+}
