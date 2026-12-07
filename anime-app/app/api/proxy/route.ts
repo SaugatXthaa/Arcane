@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { UA, memGet, memSet, cacheGet2 } from "@/lib/server/util";
 import { fetchWithDoh, dohEnabled } from "@/lib/server/doh";
+import { cfFetchBinary } from "@/lib/server/cfhttp";
 import crypto from "node:crypto";
 
 
@@ -90,6 +91,24 @@ export async function GET(req: NextRequest) {
   let upstream: Response;
   try {
     upstream = await fetchWithDoh(target, { headers: fwdHeaders, cache: "no-store", redirect: "follow" }, dohEnabled(req.nextUrl.searchParams.get("doh")) || dohEnabled(process.env.ANIME_DOH_DEFAULT));
+    // TLS-fingerprint WAFs (measured: media.settlar.io) reject Node's undici
+    // handshake with 403 while serving curl's OpenSSL one — retry the blocked
+    // shapes through the binary-safe cascade with the stream's OWN headers.
+    if (!upstream.ok && upstream.status !== 404 && upstream.status !== 410 && [401, 403, 429, 503].includes(upstream.status)) {
+      const alt = await cfFetchBinary(target, { headers: fwdHeaders, timeoutMs: 25000 });
+      if (alt && alt.status >= 200 && alt.status < 400) {
+        const h = new Headers();
+        for (const hdr of PASS_HEADERS) {
+          const v = upstream.headers.get(hdr);
+          if (v) h.set(hdr, v);
+        }
+        if (!h.has("Content-Type")) h.set("Content-Type", "application/octet-stream");
+        h.set("Access-Control-Allow-Origin", "*");
+        const r = new Response(new Uint8Array(alt.buffer), { status: alt.status, headers: h });
+        Object.defineProperty(r, "url", { value: target });
+        upstream = r;
+      }
+    }
   } catch (err) {
     return new NextResponse(`upstream error: ${(err as Error).message}`, { status: 502 });
   }
@@ -98,6 +117,23 @@ export async function GET(req: NextRequest) {
   // robust detection without buffering big bodies: check the path or content type
   const playlistLike = typeHint === "hls" && (target.includes(".m3u8") || ct.includes("mpegurl"));
   if (!playlistLike) {
+    // Guard against WAF error pages served with HTTP 200: an mp4/segment
+    // request answered with text/html is a Cloudflare block, not media —
+    // retry through the cascade once, then give up so the player falls back.
+    if (ct.includes("text/html")) {
+      const alt = await cfFetchBinary(target, { headers: fwdHeaders, timeoutMs: 18000 });
+      if (alt && alt.status >= 200 && alt.status < 400 && alt.buffer.length > 0) {
+        const ct2 = "application/octet-stream";
+        const h = new Headers({ "Content-Type": ct2, "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+        for (const hdr of PASS_HEADERS) {
+          const v = upstream.headers.get(hdr);
+          if (v && !v.includes("text/html")) h.set(hdr, v);
+        }
+        h.set("Content-Type", ct2);
+        return new Response(new Uint8Array(alt.buffer), { status: 200, headers: h });
+      }
+      return new NextResponse("upstream blocked (waf html)", { status: 502 });
+    }
     const outHeaders = new Headers();
     for (const h of PASS_HEADERS) {
       const v = upstream.headers.get(h);
@@ -108,8 +144,23 @@ export async function GET(req: NextRequest) {
     return new NextResponse(upstream.body, { status: upstream.status, headers: outHeaders });
   }
 
-  /* ---- playlist rewriting ---- */
-  const text = await upstream.text();
+  /* ---- playlist rewriting ----
+   * CRITICAL GUARD: only rewrite bodies that ARE playlists. Cloudflare/WAF
+   * block pages arrive with HTTP 200 + an HTML body — the old code split
+   * that HTML into "segments" and the player burned through fake segment
+   * URLs (this is the corruption behind dead sub/dub lanes). Validate,
+   * cascade-retry, and if the upstream still refuses → 502 so hls.js fails
+   * on THIS server instantly and the watch page auto-falls back. */
+  let text = await upstream.text();
+  if (!text.trimStart().startsWith("#EXTM3U")) {
+    const alt = await cfFetchBinary(target, { headers: fwdHeaders, timeoutMs: 20000 });
+    const altText = alt && alt.status >= 200 && alt.status < 400 ? Buffer.from(alt.buffer).toString("utf8") : "";
+    if (altText.trimStart().startsWith("#EXTM3U")) {
+      text = altText;
+    } else {
+      return new NextResponse("upstream blocked (not a playlist)", { status: 502 });
+    }
+  }
   const base = upstream.url && upstream.url !== target ? upstream.url : target;
   const carry = new URLSearchParams({ t: "hls" });
   if (headers && Object.keys(headers).length) carry.set("h", Buffer.from(JSON.stringify(headers), "utf8").toString("base64url"));

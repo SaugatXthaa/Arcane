@@ -130,7 +130,7 @@ export function AnimeDetailBody({ id }: { id: number }) {
         </div>
 
         {/* characters */}
-        {detail.characters.length > 0 && (
+        {(detail.characters || []).length > 0 && (
           <div className="mt-10">
             <h2 className="mb-4 text-xl font-bold">Characters</h2>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">

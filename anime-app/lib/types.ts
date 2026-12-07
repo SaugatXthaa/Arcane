@@ -208,15 +208,35 @@ export interface Settings {
   loginName: string;
   loginEmail: string;
   loginPicture: string;
+
+  // manga reader (native Tachimanga page-curl parity)
+  mangaPageTurn: "curl" | "scroll"; // native page-curl book reader vs old vertical scroll
+  mangaReadingDirection: "rtl" | "ltr"; // Japanese manga reads right-to-left
+  mangaAutoTurnSec: number; // hands-free auto page turn interval (0 = off; 3/5/8/12)
+  mangaVolumeTurn: boolean; // hardware volume buttons turn pages
+  mangaTapZones: boolean; // left/right tap zones curl pages
 }
 
 export const SUB_FONTS = ["Default", "Trebuchet", "Inter", "Open Sans", "Verdana", "Georgia", "Courier New"];
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: "system",
+  // "dark", NOT "system": ARCANE is black-first (head script paints the root
+  // dark before hydration) — a "system" default let devices reporting a
+  // light scheme flip the whole app to WHITE after hydration, which is the
+  // "white screens with visible text in all tabs" report. The head script
+  // and the store must agree. Users can still pick Light in Settings.
+  theme: "dark",
   ambientMode: false,
 
   playerEngine: "default",
+
+  // manga reader (page-curl book mode is the Tachimanga-parity default)
+  mangaPageTurn: "curl",
+  mangaReadingDirection: "rtl",
+  mangaAutoTurnSec: 0,
+  mangaVolumeTurn: true,
+  mangaTapZones: true,
+
   dsShaderMode: 0,
   dsDeband: false,
   dsOsdDuration: 1500,

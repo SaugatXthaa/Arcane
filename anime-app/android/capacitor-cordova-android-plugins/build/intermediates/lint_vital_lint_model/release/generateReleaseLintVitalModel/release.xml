@@ -26,6 +26,6 @@
       applicationId="capacitor.cordova.android.plugins"
       generatedSourceFolders="build/generated/ap_generated_sources/release/out"
       generatedResourceFolders="build/generated/res/resValues/release"
-      desugaredMethodsFiles="/home/z/.gradle/caches/8.11.1/transforms/ebbfb0b672359b1c7c0746593ee4f1d3/transformed/D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="/home/z/.gradle/caches/8.11.1/transforms/db7115bc0891a4e98a67069a57bd4d32/transformed/D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>

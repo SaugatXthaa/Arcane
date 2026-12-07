@@ -30,7 +30,7 @@ import { streamsBase as shellStreamsBase, packagedShell as isPackagedShell, hard
  * page auto-falls-back to the next server on playback errors.
  */
 
-const SITE_ORIGIN = "https://anime-app-l6v5.zai-ai.site";
+export const SITE_ORIGIN = "https://anime-app-l6v5.zai-ai.site";
 
 /** Kept for compatibility — the shell helper is the single source now. */
 function streamsBase(): string {
@@ -57,6 +57,10 @@ export interface WatchServer {
   /** Audio lane: "sub" = Japanese + soft subs, "hardsub" = Japanese with
    *  burned-in subs, "dub" = English dub lane. */
   audio?: "sub" | "hardsub" | "dub";
+  /** true once the resolver's playability probe passed for this server —
+   *  the picker must start playback on a PROVEN-alive server, never on one
+   *  that merely parsed (Cloudflare block pages used to parse fine). */
+  validated?: boolean;
   /** OP/ED skip windows carried by the lane (gotaku + PhoeniX providers). */
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
@@ -96,6 +100,7 @@ function toWatchServer(raw: {
   url: string;
   type: "hls" | "mp4";
   audio?: "sub" | "hardsub" | "dub";
+  validated?: boolean;
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
 }): WatchServer {
@@ -105,6 +110,7 @@ function toWatchServer(raw: {
     group: raw.group,
     kind: "direct",
     audio: raw.audio,
+    validated: raw.validated,
     intro: raw.intro || null,
     outro: raw.outro || null,
     source: { quality: raw.quality || "auto", url: absolutizeUrl(raw.url), type: raw.type, label: raw.label, audio: raw.audio },
@@ -225,18 +231,26 @@ export function serverMatchesAudio(s: WatchServer, lang: string): boolean {
 }
 
 /** The server to start with: preferred audio lane first, then preferred slot,
- *  else the first one. Sub-family preference falls back across the pool. */
+ *  else the first one. Sub-family preference falls back across the pool.
+ *  Within a pool, servers that PASSED the resolver's playability probe are
+ *  always preferred over unvalidated ones — playback must start on a server
+ *  that is proven alive, otherwise the user sits through fallback churn
+ *  (this is what made sub↔dub switching look like it "did nothing": the
+ *  first lane pick was a dead Cloudflare-blocked stream that fell back to
+ *  the other language's server). */
 export function pickPreferredServer(servers: WatchServer[], settings: Settings): WatchServer | null {
   if (!servers.length) return null;
   // honor the Audio setting: start on a server that carries the chosen lane
   const want = settings.audioLang === "dub" ? "dub" : settings.audioLang || "sub";
   const matching = servers.filter((s) => serverMatchesAudio(s, want));
   const pool = matching.length ? matching : servers;
+  const proven = pool.filter((s) => s.validated);
+  const candidates = proven.length ? proven : pool;
   if (settings.defaultServer !== "auto") {
     const idx = Number(settings.defaultServer) - 1;
-    if (!Number.isNaN(idx) && idx >= 0 && idx < pool.length) return pool[idx];
+    if (!Number.isNaN(idx) && idx >= 0 && idx < candidates.length) return candidates[idx];
   }
-  return pool[0];
+  return candidates[0];
 }
 
 /**
@@ -248,12 +262,18 @@ export function nextFallbackServer(servers: WatchServer[], failedIds: Set<string
   if (!servers.length) return null;
   const startIdx = Math.max(0, servers.findIndex((s) => s.id === currentId));
   const pool = audioLang ? servers.filter((s) => serverMatchesAudio(s, audioLang)) : servers;
-  for (let i = 1; i <= pool.length; i++) {
-    const cand = pool[(Math.max(0, pool.findIndex((s) => s.id === currentId)) + i) % pool.length];
+  // prefer lane servers that passed the resolver probe (dead tokens lose the
+  // race against proven ones instead of being tried first)
+  const provenPool = pool.filter((s) => s.validated);
+  const ordered = provenPool.length ? [...provenPool, ...pool.filter((s) => !s.validated)] : pool;
+  for (let i = 1; i <= ordered.length; i++) {
+    const cand = ordered[(Math.max(0, ordered.findIndex((s) => s.id === currentId)) + i) % ordered.length];
     if (!failedIds.has(cand.id)) return cand;
   }
-  for (let i = 1; i <= servers.length; i++) {
-    const cand = servers[(startIdx + i) % servers.length];
+  const provenAll = servers.filter((s) => s.validated);
+  const orderedAll = provenAll.length ? [...provenAll, ...servers.filter((s) => !s.validated)] : servers;
+  for (let i = 1; i <= orderedAll.length; i++) {
+    const cand = orderedAll[(startIdx + i) % orderedAll.length];
     if (!failedIds.has(cand.id)) return cand;
   }
   return null;

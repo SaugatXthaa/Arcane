@@ -246,15 +246,39 @@ function beginUserWave(): void {
 function endUserWave(): void {
   userWaves.n = Math.max(0, userWaves.n - 1);
 }
-/** Heap-pressure gate the warmer reads before spending memory. */
+/** Heap-pressure gate the warmer reads before spending memory.
+ *
+ *  Two policies live here:
+ *  - memoryTight(): resolve-side. Scrape-heavy lanes (PhoeniX fan-out, gotaku
+ *    session chain, Livewire pages) are skipped when the heap is really
+ *    pressured — the previous thresholds (220MB heap / 360MB RSS) sat BELOW
+ *    the production idle RSS, so on the 1GB container those lanes were
+ *    skipped on nearly every request — the "zero providers / only 1-2
+ *    servers" reports.
+ *  - downloadGateOpen(): the download-job POST guard. A job adds ~3-4 lane
+ *    buffers + one remux pipe (~40MB) — refuse only when there is genuinely
+ *    no room for that (the old gate 503'd EVERY download on production).
+ */
 export function memoryTight(): boolean {
   try {
     const m = process.memoryUsage();
-    // RSS is what the container sees (V8 heap reserved + native overhead);
-    // the addon child shares the same cgroup, so leave it real headroom
-    return m.heapUsed > 220 * 1024 * 1024 || m.rss > 360 * 1024 * 1024;
+    // heap cap is now 256MB (reserved pages count in RSS) — skip scrape-heavy
+    // lanes only when the used heap is genuinely near that cap
+    return m.heapUsed > 180 * 1024 * 1024 || m.external > 220 * 1024 * 1024 || m.rss > 600 * 1024 * 1024;
   } catch {
     return false;
+  }
+}
+
+/** True when a download job would push the container into the OOM zone. */
+export function downloadGateOpen(): boolean {
+  try {
+    const m = process.memoryUsage();
+    // a job adds ~40MB (lane buffers + remux pipe); refuse only when the
+    // container is already at the very edge (the 1GB cgroup limit)
+    return m.heapUsed <= 190 * 1024 * 1024 && m.external <= 300 * 1024 * 1024 && m.rss <= 780 * 1024 * 1024;
+  } catch {
+    return true;
   }
 }
 export function userWaveActive(): boolean {
@@ -316,28 +340,63 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
   // scrapes) and keep the cheap direct-id lanes that carry sub+dub anyway.
   const memTight = memoryTight();
 
-  const jobs: Record<string, Promise<unknown>> = {
-    phoenix: memTight ? Promise.resolve([] as ResolvedServer[]) : phoeniXLane(origin, media, episode),
-    anipm: anipmServers(anilistId, titles, episode),
-    gotaku: memTight ? Promise.resolve([] as ResolvedServer[]) : gotakuServers(titles, episode),
-    megaplay: megaplayServers(anilistId, episode, media.idMal),
-    justanime: justanimeServers(anilistId, episode),
-    vidly: vidlyServers(anilistId, episode),
-    animegg: animeggServers(titles, episode),
-    anizone: memTight ? Promise.resolve([] as ResolvedServer[]) : anizoneServers(titles, episode),
-    anime123: anime123Servers(titles, episode),
-    mmani: mmaniServers(titles, episode, media.seasonYear),
-    animepahe: animepaheServers(titles, episode),
-    mkissa: mkissaServers(anilistId, titles, episode),
-    animeya: memTight ? Promise.resolve([] as ResolvedServer[]) : animeyaServers(titles, episode, anilistId),
-    anikotoS: anikotoServers(titles, episode, false, media.seasonYear),
-    anikotoD: anikotoServers(titles, episode, true, media.seasonYear),
-    kaaS: kaaServers(titles, episode, false, media.seasonYear),
-    kaaD: kaaServers(titles, episode, true, media.seasonYear),
-    usqS: uniquestreamServers(titles, episode, false, media.idMal),
-    usqD: uniquestreamServers(titles, episode, true, media.idMal),
-    mirS: miruroServers(anilistId, titles, episode, false),
-    mirD: miruroServers(anilistId, titles, episode, true),
+  // LANE POOL + TIERED LANES. Measured across repeated production runs on the
+  // 1GB platform container: justanime/megaplay/anipm/vidly/anikoto/kaa/
+  // uniquestream/mmani carry the full sub+dub+hardsub list in every wave;
+  // animegg/anime123/animepahe/mkissa/animeya/anizone/miruro/phoenix returned
+  // 0-2 and their scrapes dominated the memory curve (ext 96→415MB, then the
+  // heap cap killed the process). The core wave runs the productive lanes
+  // only; the deep lanes join on explicit refetch (user pull-to-refresh) or
+  // when the core wave comes up empty — each guarded by memoryTight().
+  const core: Array<[string, (() => Promise<unknown>) | null]> = [
+    ["justanime", () => justanimeServers(anilistId, episode)],
+    ["megaplay", () => megaplayServers(anilistId, episode, media.idMal)],
+    ["anipm", () => anipmServers(anilistId, titles, episode)],
+    ["vidly", () => vidlyServers(anilistId, episode)],
+    ["anikotoS", () => anikotoServers(titles, episode, false, media.seasonYear)],
+    ["anikotoD", () => anikotoServers(titles, episode, true, media.seasonYear)],
+    ["kaaS", () => kaaServers(titles, episode, false, media.seasonYear)],
+    ["kaaD", () => kaaServers(titles, episode, true, media.seasonYear)],
+    ["usqS", () => uniquestreamServers(titles, episode, false, media.idMal)],
+    ["usqD", () => uniquestreamServers(titles, episode, true, media.idMal)],
+    ["mmani", () => mmaniServers(titles, episode, media.seasonYear)],
+    ["gotaku", memTight ? null : () => gotakuServers(titles, episode)],
+  ];
+  const deep: Array<[string, (() => Promise<unknown>) | null]> = [
+    ["mirS", () => miruroServers(anilistId, titles, episode, false)],
+    ["mirD", () => miruroServers(anilistId, titles, episode, true)],
+    ["phoenix", () => phoeniXLane(origin, media, episode)],
+    ["anizone", () => anizoneServers(titles, episode)],
+    ["animepahe", () => animepaheServers(titles, episode)],
+    ["mkissa", () => mkissaServers(anilistId, titles, episode)],
+    ["animeya", () => animeyaServers(titles, episode, anilistId)],
+    ["animegg", () => animeggServers(titles, episode)],
+    ["anime123", () => anime123Servers(titles, episode)],
+  ];
+  // deep lanes join ONLY on explicit refetch (user pull-to-refresh) or when
+  // the core wave comes up thin — kicked from the background refresh below
+  const laneDefs: Array<[string, (() => Promise<unknown>) | null]> = _force ? [...core, ...deep] : core;
+  const POOL = 5;
+  const jobs: Record<string, Promise<unknown>> = {};
+  let laneIdx = 0;
+  const startNextLanes = (): void => {
+    while (laneIdx < laneDefs.length && Object.keys(jobs).length < POOL) {
+      const [k, factory] = laneDefs[laneIdx++];
+      if (!factory) continue; // gated off this round
+      const p = factory().catch(() => undefined);
+      jobs[k] = p;
+      // slot frees when the lane settles (its guard timer still runs below)
+      void p.then(() => {
+        delete jobs[k];
+        startNextLanes();
+      });
+    }
+  };
+  startNextLanes();
+  /** Append the deep lanes to the live pool (thin-core recovery). */
+  const kickDeepLanes = (): void => {
+    laneDefs.push(...deep.filter((d) => !jobs[d[0]] && !settled[d[0]]));
+    startNextLanes();
   };
 
   const settled: Record<string, unknown> = {};
@@ -436,28 +495,34 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
         if (lane && SOFTSUB_LANES.has(lane)) return { ...s, audio: audio === "hardsub" ? "sub" : audio };
         return { ...s, audio: audio === "sub" && lane ? "hardsub" : audio };
       });
+    // EVERY foreign URL must be pre-wrapped through /api/proxy (same-origin
+    // playback): provider CDNs send no CORS headers, so hls.js inside the
+    // WebView can never fetch a raw cross-origin URL — the raw lanes listed
+    // fine but then silently fell through the fallback chain. The proxy
+    // replays the stream's OWN headers server-side (with the TLS-fingerprint
+    // cascade for WAF-guarded CDNs).
     const ordered = dedupe([
       ...tag(phxServers, "sub", "phoenix").map(wrap),
-      ...tag(anipmList, "sub", "anipm"),
-      ...tag(gotakuList, "sub", "gotaku"),
-      ...tag(megaplayList, "sub", "megaplay"),
-      ...tag(justanimeList, "sub", "justanime"),
-      ...tag(vidlyList, "sub", "vidly"),
-      ...tag(mkissaList, "sub", "mkissa"),
-      ...tag(animeyaList, "sub", "animeya"),
-      ...tag(animeggList, "sub", "animegg"),
-      ...tag(animepaheList, "sub", "animepahe"),
-      ...tag(mmaniList, "sub", "mmani"),
-      ...tag(anizoneList, "sub", "anizone"),
-      ...tag(anime123List, "sub", "anime123"),
-      ...tag(mirSubs, "sub", "miruro"),
-      ...tag(mirDubs, "dub", "miruro"),
-      ...tag(anikotoSubs, "sub", "anikoto"),
-      ...tag(anikotoDubs, "dub", "anikoto"),
-      ...tag(kaaServersSub, "sub", "kaa"),
-      ...tag(kaaServersDub, "dub", "kaa"),
-      ...tag(usqSubs, "sub", "uniquestream"),
-      ...tag(usqDubs, "dub", "uniquestream"),
+      ...tag(anipmList, "sub", "anipm").map(wrap),
+      ...tag(gotakuList, "sub", "gotaku").map(wrap),
+      ...tag(megaplayList, "sub", "megaplay").map(wrap),
+      ...tag(justanimeList, "sub", "justanime").map(wrap),
+      ...tag(vidlyList, "sub", "vidly").map(wrap),
+      ...tag(mkissaList, "sub", "mkissa").map(wrap),
+      ...tag(animeyaList, "sub", "animeya").map(wrap),
+      ...tag(animeggList, "sub", "animegg").map(wrap),
+      ...tag(animepaheList, "sub", "animepahe").map(wrap),
+      ...tag(mmaniList, "sub", "mmani").map(wrap),
+      ...tag(anizoneList, "sub", "anizone").map(wrap),
+      ...tag(anime123List, "sub", "anime123").map(wrap),
+      ...tag(mirSubs, "sub", "miruro").map(wrap),
+      ...tag(mirDubs, "dub", "miruro").map(wrap),
+      ...tag(anikotoSubs, "sub", "anikoto").map(wrap),
+      ...tag(anikotoDubs, "dub", "anikoto").map(wrap),
+      ...tag(kaaServersSub, "sub", "kaa").map(wrap),
+      ...tag(kaaServersDub, "dub", "kaa").map(wrap),
+      ...tag(usqSubs, "sub", "uniquestream").map(wrap),
+      ...tag(usqDubs, "dub", "uniquestream").map(wrap),
     ]);
     // play-first order: HLS (universally decodable h264) before direct-file
     // lanes (often HEVC — many devices/browser builds can't decode them and
@@ -496,6 +561,10 @@ async function resolveAllUncached(anilistId: number, episode: number, origin: st
       partial.servers = await validateServers(origin, partial.servers);
       cacheSet2(`fresh:${cacheKey}`, partial, 45e3);
     }
+    // THIN CORE: the productive lanes came up nearly empty (obscure title,
+    // regional blocks) — pull the deep lanes into the pool so the follow-up
+    // pickups still grow the list. The memory gate re-checks at kick time.
+    if (partial.servers.length < 3 && !memTight) kickDeepLanes();
     // INCREMENTAL refresh: as every late lane (PhoeniX remote wave, AniPm,
     // KAA, UniqueStream, Miruro) lands, rebuild + re-validate + refresh the
     // cache IMMEDIATELY — the watch page's follow-up pickups then see the
@@ -554,28 +623,48 @@ function audioDetect(s: ResolvedServer): "sub" | "hardsub" | "dub" | null {
 
 /**
  * Fast playability probe (how other anime apps pre-validate streams):
- * a 2.6s-capped ranged GET against the FINAL playback URL (through our own
+ * a content-aware GET against the FINAL playback URL (through our own
  * proxy, exactly what the player will do). Validated candidates are ordered
  * first so playback starts instantly on a server that actually responds.
- * Never adds more than ~2.6s, and dead lanes are pushed to the back instead
- * of burning the player's auto-fallback chain.
+ *
+ * The probe checks the BODY, not just the status: Cloudflare/WAF block
+ * pages arrive with HTTP 200 + HTML, which the status-only probe wrongly
+ * passed (that is exactly how dead sub/dub lanes ended up first in the
+ * list and the player "played" an error page). Now:
+ *   · HLS  — the body must start with #EXTM3U (full playlist body, small);
+ *   · MP4  — the content-type must be a media type, never text/html.
+ * Never adds more than ~3.5s (parallel), and dead lanes are pushed to the
+ * back instead of burning the player's auto-fallback chain.
  */
 async function validateServers(origin: string, servers: ResolvedServer[]): Promise<ResolvedServer[]> {
-  const top = servers.slice(0, 6);
-  const rest = servers.slice(6);
+  const top = servers.slice(0, 10);
+  const rest = servers.slice(10);
   const probe = async (s: ResolvedServer): Promise<boolean> => {
     const abs = s.url.startsWith("/") ? `${origin}${s.url}` : s.url;
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 2600);
+    const t = setTimeout(() => ctrl.abort(), 3200);
     try {
+      const isHls = s.type === "hls";
+      if (isHls) {
+        const res = await fetch(abs, {
+          headers: { "User-Agent": UA },
+          signal: ctrl.signal,
+          redirect: "follow",
+          cache: "no-store",
+        });
+        if (res.status !== 200 && res.status !== 206) return false;
+        const head = (await res.text()).slice(0, 64).trimStart();
+        return head.startsWith("#EXTM3U");
+      }
       const res = await fetch(abs, {
         headers: { Range: "bytes=0-1", "User-Agent": UA },
         signal: ctrl.signal,
         redirect: "follow",
         cache: "no-store",
       });
-      // 200/206/416-with-body = alive; 403/404/410/5xx = dead token or gone
-      return res.status === 200 || res.status === 206;
+      if (res.status !== 200 && res.status !== 206) return false;
+      const ct = res.headers.get("content-type") || "";
+      return !ct.includes("text/html");
     } catch {
       return false;
     } finally {

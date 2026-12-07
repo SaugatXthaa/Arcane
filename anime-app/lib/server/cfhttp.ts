@@ -205,7 +205,7 @@ function nodeFetchResp(url: string, opts: FetchOpts, timeoutMs: number): Promise
       if (!reader) return { status: res.status, body: "", headers: {} };
       const chunks: Uint8Array[] = [];
       let total = 0;
-      const LIMIT = 8 * 1024 * 1024;
+      const LIMIT = 1536 * 1024; // playlists + HTML pages are small; big bodies are exactly what OOMs the wave
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -293,7 +293,7 @@ function curlResp(url: string, opts: FetchOpts, timeoutMs: number): Promise<CfRe
         "--max-time",
         String(Math.ceil(timeoutMs / 1000)),
         "--max-filesize",
-        "8388608",
+        "3145728",
         "--compressed",
         "--output",
         "-",
@@ -311,7 +311,7 @@ function curlResp(url: string, opts: FetchOpts, timeoutMs: number): Promise<CfRe
       p.stdout.on("data", (d) => {
         // cap accumulation — huge bodies (catalog pages, manifests) would
         // balloon memory when many lanes run concurrently
-        if (raw.length < 24 * 1024 * 1024) raw += d.toString("latin1");
+        if (raw.length < 3 * 1024 * 1024) raw += d.toString("latin1");
         else dropped = true;
       });
       p.on("error", () => finish(null));
@@ -394,7 +394,7 @@ function pythonResp(url: string, opts: FetchOpts, timeoutMs: number): Promise<Cf
       let out = "";
       let dropped = false;
       p.stdout.on("data", (d) => {
-        if (out.length < 20 * 1024 * 1024) out += d.toString();
+        if (out.length < 3 * 1024 * 1024) out += d.toString();
         else dropped = true;
       });
       p.stderr.on("data", () => {});
@@ -431,6 +431,119 @@ export async function cfFetchRaw(
   const resp = await cfFetch(url, { ...opts, timeoutMs });
   if (!resp) return null;
   return { status: resp.status, buffer: Buffer.from(resp.body, "utf8") };
+}
+
+/**
+ * BINARY-SAFE cascade fetch for media payloads (HLS playlists, segments,
+ * MP4 ranges) used by the download engine.
+ *
+ * Stage 1: node fetch through DoH — binary-safe and streaming; the common
+ *          case (CDNs that don't fingerprint TLS) lands here.
+ * Stage 2: curl --http2 → temp file — BINARY-SAFE (unlike cfFetch's string
+ *          body, which would corrupt .ts segments). curl's OpenSSL TLS
+ *          fingerprint passes WAFs that reject Node's undici fingerprint
+ *          (measured: media.settlar.io 403s undici with mobile UAs but
+ *          serves curl). The caller's EXACT headers are sent verbatim —
+ *          resolved stream URLs die if the Referer/Origin that earned the
+ *          token are replaced.
+ *
+ * Returns null only when every transport failed.
+ */
+export async function cfFetchBinary(
+  url: string,
+  opts: { headers?: Record<string, string>; timeoutMs?: number } = {}
+): Promise<{ status: number; buffer: Buffer } | null> {
+  const timeoutMs = opts.timeoutMs ?? 20000;
+
+  /* stage 1 — node fetch (binary-safe streaming) */
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetchWithDoh(url, { headers: opts.headers, redirect: "follow", cache: "no-store", signal: ctrl.signal }, dohHintOn());
+    if (res && res.ok && res.body) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 0) return { status: res.status, buffer: buf };
+    }
+    // 200-with-empty or non-ok → fall through to curl unless it's a REAL
+    // hard miss (404/410 — the file is genuinely gone, no transport change
+    // will bring it back)
+    if (res && (res.status === 404 || res.status === 410)) {
+      return { status: res.status, buffer: Buffer.alloc(0) };
+    }
+  } catch {
+    /* fall through */
+  } finally {
+    clearTimeout(t);
+  }
+
+  /* stage 2 — curl → temp file (binary-safe) */
+  try {
+    const out = path.join(
+      process.env.DATA_DIR || "/tmp/anime-data",
+      "cfbin",
+      `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.part`
+    );
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    const args = [
+      "--http2",
+      "--silent",
+      "--show-error",
+      "--location",
+      "--max-time",
+      String(Math.ceil(timeoutMs / 1000)),
+      "--output",
+      out,
+      "--write-out",
+      "%{http_code}",
+      "--url",
+      url,
+    ];
+    for (const [k, v] of Object.entries(opts.headers || {})) args.push("--header", `${k}: ${v}`);
+    const status = await new Promise<string>((resolve) => {
+      const p = spawn("curl", args, { timeout: timeoutMs + 2000 });
+      let code = "";
+      let settled = false;
+      p.stdout.on("data", (d) => {
+        code += d.toString().trim();
+      });
+      p.on("error", () => {
+        if (!settled) {
+          settled = true;
+          resolve("");
+        }
+      });
+      p.on("close", () => {
+        if (!settled) {
+          settled = true;
+          resolve(code);
+        }
+      });
+      setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try {
+            p.kill("SIGKILL");
+          } catch {}
+          resolve(code);
+        }
+      }, timeoutMs + 2500);
+    });
+    const code = parseInt(status, 10);
+    if (code >= 200 && code < 400) {
+      const buf = fs.readFileSync(out);
+      try {
+        fs.unlinkSync(out);
+      } catch {}
+      if (buf.length > 0) return { status: code, buffer: buf };
+    }
+    try {
+      fs.unlinkSync(out);
+    } catch {}
+    if (code === 404 || code === 410) return { status: code, buffer: Buffer.alloc(0) };
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**

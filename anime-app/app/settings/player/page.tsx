@@ -388,6 +388,74 @@ export default function PlayerSettingsPage() {
           right={<Toggle checked={settings.pauseHistory} onChange={(v) => update({ pauseHistory: v })} label="Pause history" />}
         />
       </div>
+
+      {/* ---------- manga reader (Tachimanga page-curl parity) ---------- */}
+      <p className="mb-2 mt-6 px-1 text-[13px] font-medium text-txt2">Manga Reader</p>
+      <div className="overflow-hidden rounded-2xl">
+        <SettingsRow
+          first
+          title="Page turn style"
+          summary="Page curl opens the native book reader with 3D curl physics; vertical scroll keeps the classic webtoon list"
+          right={
+            <select
+              value={settings.mangaPageTurn}
+              onChange={(e) => update({ mangaPageTurn: e.target.value as "curl" | "scroll" })}
+              className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+              aria-label="Page turn style"
+            >
+              <option value="curl">Page curl (book)</option>
+              <option value="scroll">Vertical scroll</option>
+            </select>
+          }
+        />
+        <SettingsRow
+          title="Reading direction"
+          summary="Right-to-left for Japanese manga (swipe toward the left edge of the page to advance); left-to-right for western comics"
+          right={
+            <select
+              value={settings.mangaReadingDirection}
+              onChange={(e) => update({ mangaReadingDirection: e.target.value as "rtl" | "ltr" })}
+              className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+              aria-label="Reading direction"
+            >
+              <option value="rtl">Right to left</option>
+              <option value="ltr">Left to right</option>
+            </select>
+          }
+        />
+        <SettingsRow
+          title="Auto page turn"
+          summary="Hands-free page turning with the same curl animation — pauses when you touch the page, zoom in or reach the chapter end"
+          right={
+            <select
+              value={String(settings.mangaAutoTurnSec)}
+              onChange={(e) => update({ mangaAutoTurnSec: Number(e.target.value) })}
+              className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+              aria-label="Auto page turn"
+            >
+              <option value="0">Off</option>
+              <option value="3">3 seconds</option>
+              <option value="5">5 seconds</option>
+              <option value="8">8 seconds</option>
+              <option value="12">12 seconds</option>
+            </select>
+          }
+        />
+        <SettingsRow
+          title="Volume buttons turn pages"
+          summary="Hardware volume up = previous page, volume down = next page — silently, without the system volume bar"
+          right={<Toggle checked={settings.mangaVolumeTurn} onChange={(v) => update({ mangaVolumeTurn: v })} label="Volume page turn" />}
+        />
+        <SettingsRow
+          last
+          title="Tap zones"
+          summary="Tap the left / right 30% of the screen to turn pages and the center to show the reader controls"
+          right={<Toggle checked={settings.mangaTapZones} onChange={(v) => update({ mangaTapZones: v })} label="Tap zones" />}
+        />
+      </div>
+      <p className="mt-2 px-1 text-xs leading-relaxed text-txt2">
+        Inside the reader: pinch to zoom (1x–4x, double-tap 2.5x) · brightness slider · page scrubber · RTL/LTR toggle · auto-turn speed selector · landscape shows a two-page spread with center spine · pages beside the current one are preloaded so curling never flashes.
+      </p>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { getChapterPages, getChapters, getManga, type MangaChapter, type MangaItem } from "@/lib/mangadex";
@@ -9,11 +9,13 @@ import { getMangaHistoryEntry, putMangaHistory } from "@/lib/db";
 import { useSettings } from "@/lib/stores";
 import { tFor } from "@/lib/i18n";
 import { haptic } from "@/lib/format";
+import { useMangaReader } from "@/hooks/useMangaReader";
 
 function ReaderInner() {
   const lang = useSettings((s) => s.settings.language);
   const t = useMemo(() => tFor(lang), [lang]);
   const params = useSearchParams();
+  const router = useRouter();
   const mangaId = params.get("m") || "";
   const chapterId = params.get("c") || "";
   const [manga, setManga] = useState<MangaItem | null>(null);
@@ -25,6 +27,16 @@ function ReaderInner() {
   const topRef = useRef<HTMLDivElement>(null);
   const loadedRef = useRef<string>("");
 
+  // native page-curl reader (Tachimanga parity) + its settings
+  const { open: openNativeReader, available: nativeAvailable } = useMangaReader();
+  const pageTurnStyle = useSettings((s) => s.settings.mangaPageTurn);
+  const readingDirection = useSettings((s) => s.settings.mangaReadingDirection);
+  const autoTurnSec = useSettings((s) => s.settings.mangaAutoTurnSec);
+  const volumeTurn = useSettings((s) => s.settings.mangaVolumeTurn);
+  const tapZones = useSettings((s) => s.settings.mangaTapZones);
+  const nativeCurl = nativeAvailable && pageTurnStyle === "curl";
+  const launchedRef = useRef<string>("");
+
   // locate the chapter index for prev/next navigation
   const idx = chapters.findIndex((c) => c.id === chapterId);
   const prev = idx > 0 ? chapters[idx - 1] : null;
@@ -35,6 +47,27 @@ function ReaderInner() {
     getManga(mangaId).then(setManga).catch(() => {});
     getChapters(mangaId, lang).then(setChapters).catch(() => setChapters([]));
   }, [mangaId, lang]);
+
+  const ch = chapters.find((c) => c.id === chapterId);
+
+  // track the deepest page reached and persist progress
+  const markProgress = useCallback(
+    (p: number) => {
+      if (!mangaId || !pages.length || !manga) return;
+      const chapter = chapters.find((c) => c.id === chapterId);
+      putMangaHistory({
+        id: mangaId,
+        title: manga.title,
+        cover: manga.cover || "",
+        chapterId,
+        chapterNumber: chapter?.chapter || "",
+        page: p,
+        total: pages.length,
+        updatedAt: Date.now(),
+      });
+    },
+    [mangaId, pages.length, manga, chapters, chapterId]
+  );
 
   useEffect(() => {
     if (!chapterId || loadedRef.current === chapterId) return;
@@ -53,31 +86,49 @@ function ReaderInner() {
         setError(e.message || "Failed to load chapter");
         setLoading(false);
       });
-    // resume at the saved page
-    getMangaHistoryEntry(mangaId).then((h) => {
-      if (h && h.chapterId === chapterId && h.page > 0) setPage(Math.min(h.page, 100000));
-    });
+  }, [chapterId]);
+
+  // resume page (used by both the native reader and the web reader)
+  const [resumePage, setResumePage] = useState(0);
+  const [resumeLoaded, setResumeLoaded] = useState(false);
+  useEffect(() => {
+    setResumeLoaded(false);
+    setResumePage(0);
+    getMangaHistoryEntry(mangaId)
+      .then((h) => {
+        if (h && h.chapterId === chapterId && h.page > 0) setResumePage(Math.min(h.page, 100000));
+      })
+      .catch(() => {})
+      .finally(() => setResumeLoaded(true));
   }, [chapterId, mangaId]);
 
-  // track the deepest page reached and persist progress
-  const markProgress = useCallback(
-    (p: number) => {
-      if (!mangaId || !pages.length || !manga) return;
-      const ch = chapters.find((c) => c.id === chapterId);
-      putMangaHistory({
-        id: mangaId,
-        title: manga.title,
-        cover: manga.cover || "",
-        chapterId,
-        chapterNumber: ch?.chapter || "",
-        page: p,
-        total: pages.length,
-        updatedAt: Date.now(),
+  // ---------- launch the native page-curl reader ----------
+  useEffect(() => {
+    if (!nativeCurl || !pages.length || !resumeLoaded || launchedRef.current === chapterId) return;
+    launchedRef.current = chapterId;
+    const startIndex = resumePage > 0 ? Math.min(resumePage, pages.length - 1) : 0;
+    openNativeReader({
+      pages,
+      startIndex,
+      isRTL: readingDirection === "rtl",
+      title: manga?.title ? `${manga.title}${ch ? ` — Ch. ${ch.chapter}` : ""}` : (ch ? `Ch. ${ch.chapter}` : ""),
+      autoTurnIntervalSec: autoTurnSec > 0 ? autoTurnSec : undefined,
+      volumePageTurn: volumeTurn,
+      tapZones,
+    })
+      .then((result) => {
+        if (result) markProgress(result.lastPageIndex);
+        // the native modal is closed — return to the manga detail like a book
+        if (mangaId) router.replace(`/manga?id=${mangaId}`);
+        else router.back();
+      })
+      .catch(() => {
+        // native failure: fall back to the web scroll reader below
       });
-    },
-    [mangaId, pages.length, manga, chapters, chapterId]
-  );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeCurl, pages.length, chapterId]);
 
+  // track the deepest page reached (web reader) and persist progress
   useEffect(() => {
     const onScroll = () => {
       const els = document.querySelectorAll("[data-manga-page]");
@@ -96,7 +147,13 @@ function ReaderInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pages.length]);
 
-  const ch = chapters.find((c) => c.id === chapterId);
+  // resume the web reader at the saved page once
+  const resumedRef = useRef<string>("");
+  useEffect(() => {
+    if (nativeCurl || !pages.length || resumedRef.current === chapterId) return;
+    resumedRef.current = chapterId;
+    if (resumePage > 0) setPage(Math.min(resumePage, pages.length - 1));
+  }, [pages.length, chapterId, nativeCurl, resumePage]);
 
   return (
     <div className="min-h-screen bg-black pb-16" ref={topRef}>
@@ -114,7 +171,13 @@ function ReaderInner() {
         </span>
       </div>
 
-      {loading ? (
+      {nativeCurl && !error ? (
+        /* the native page-curl reader is open full screen above this shell */
+        <div className="flex flex-col items-center justify-center gap-3 py-32 text-white">
+          <Loader2 size={26} className="animate-spin text-txt2" />
+          <p className="text-sm text-txt2">{t("manga_loading")}</p>
+        </div>
+      ) : loading ? (
         <div className="flex flex-col items-center justify-center gap-3 py-32">
           <Loader2 size={26} className="animate-spin text-txt2" />
           <p className="text-sm text-txt2">{t("manga_loading")}</p>

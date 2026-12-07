@@ -25,12 +25,16 @@ export async function anilistRequest<T>(query: string, variables: Record<string,
         headers,
         body: payload,
       }, 30000);
-      const json = (await res.json()) as { data?: T; errors?: { message?: string }[] };
+      const json = (await res.json()) as { data?: T; errors?: { message?: string }[]; error?: string };
       if (json.data) return json.data as T;
-      if (!json.errors?.length) return (json as unknown) as T;
-      throw new Error(json.errors[0]?.message || "AniList relay error");
-    } catch {
-      /* relay unreachable — try the direct endpoint before giving up */
+      // NEVER resolve with the error body: resolving it as "data" poisoned
+      // every downstream reader (getMediaDetail crashed with "reading
+      // 'characters'", tabs rendered empties). THROW so the direct-endpoint
+      // fallback below runs and callers get a real error.
+      throw new Error(json.errors?.[0]?.message || json.error || `AniList relay ${res.status}`);
+    } catch (relayErr) {
+      // fall through to the direct endpoint — but remember WHY
+      if (typeof console !== "undefined") console.warn("anilist relay failed:", (relayErr as Error)?.message);
     }
   }
   // 2. direct — the web app and the shell fallback
@@ -320,7 +324,7 @@ export async function getMediaDetail(id: number): Promise<MediaDetail> {
     ${CARD}
   `;
   const data = await anilistCached<{ Media: Record<string, unknown> & { id: number } }>(`detail:${id}`, q, { id }, TTL.MEDIUM);
-  const m = data.Media as unknown as RawMedia & {
+  const m = data?.Media as unknown as (RawMedia & {
     characters?: { edges?: { node: { name: { full: string }; image: { large: string } }; role: string; voiceActors: { name: { full: string } }[] }[] };
     recommendations?: { nodes?: { mediaRecommendation: RawMedia | null }[] };
     studios?: { nodes?: { name: string }[] };
@@ -331,8 +335,11 @@ export async function getMediaDetail(id: number): Promise<MediaDetail> {
     source?: string;
     hashtag?: string;
     favourites?: number;
-    startDate?: { year: number | null; month: number | null; day: number | null };
-  };
+    startDate?: { year: number | null; month: null | number; day: number | null };
+  }) | undefined;
+  // a relay failure / poisoned cache can leave Media undefined — fail CLEAN
+  // instead of crashing with "reading 'characters'"
+  if (!m) throw new Error("AniList returned no media for this id");
   const chars = (m.characters?.edges || []).map((e) => ({
     name: e.node.name.full,
     image: e.node.image.large,

@@ -22,12 +22,14 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { UA } from "./util";
 import { fetchWithDoh, dohEnabled } from "./doh";
+import { cfFetchBinary } from "./cfhttp";
 
-const SEG_PARALLEL = 3; // the addon shares this container's memory budget —
-// heavier parallelism pushed the instance past the platform limit
+const SEG_PARALLEL = 7; // finish WITHIN the upstream token's ~3 min TTL —
+// slower lane counts let the token die mid-job and the tail 403s forever
 const SEG_TIMEOUT = 20000;
 const SEG_RETRIES = 3;
 const JOB_TTL = 2 * 60 * 60e3;
+const STALL_MS = 75000; // no progress for this long → the token is dead
 
 export interface DownloadJobParams {
   url: string;
@@ -47,6 +49,8 @@ export interface DownloadJob {
   bytes: number;
   createdAt: number;
   params: DownloadJobParams;
+  /** last progress tick — the stall watchdog reads this */
+  lastProgress?: number;
 }
 
 const jobs = new Map<string, DownloadJob>();
@@ -84,12 +88,26 @@ async function httpFetch(url: string, headers: Record<string, string>, doh: bool
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetchWithDoh(url, { headers, cache: "no-store", redirect: "follow", signal: ctrl.signal }, doh);
-    return res;
+    // TLS-fingerprint WAFs (measured: media.settlar.io) 403 Node's undici
+    // handshake while serving curl's OpenSSL one — retry the blocked shapes
+    // through the binary-safe cascade with the caller's EXACT headers.
+    if (res && res.ok) return res;
+    if (res && (res.status === 404 || res.status === 410)) return res; // genuinely gone
+    if (res && res.status !== 403 && res.status !== 503 && res.status !== 429 && res.status !== 401) {
+      // other non-ok statuses (5xx upstream, 416) — surface them as-is
+      if (res.status >= 400 && res.status < 500 && res.status !== 429) return res;
+    }
   } catch {
-    return null;
+    /* network failure — try the cascade */
   } finally {
     clearTimeout(t);
   }
+  const alt = await cfFetchBinary(url, { headers, timeoutMs });
+  if (!alt) return null;
+  const r = new Response(new Uint8Array(alt.buffer), { status: alt.status });
+  // preserve redirect-chain awareness for the callers' re-basing logic
+  Object.defineProperty(r, "url", { value: url });
+  return r;
 }
 
 /* ---------------- HLS parse ---------------- */
@@ -305,7 +323,7 @@ function transmuxMuxjsStream(files: string[]): ReadableStream<Uint8Array> | null
 
 export function startJob(params: DownloadJobParams): string {
   const id = crypto.randomBytes(8).toString("hex");
-  const job: DownloadJob = { id, status: "queued", segmentsDone: 0, segmentsTotal: 0, bytes: 0, createdAt: Date.now(), params };
+  const job: DownloadJob = { id, status: "queued", segmentsDone: 0, segmentsTotal: 0, bytes: 0, createdAt: Date.now(), params, lastProgress: Date.now() };
   jobs.set(id, job);
   void runJob(job);
   return id;
@@ -315,12 +333,29 @@ async function runJob(job: DownloadJob): Promise<void> {
   const { url, type, quality, headers, doh } = job.params;
   const dir = jobDir(job.id);
   const dest = outPath(job.id);
+  // STALL WATCHDOG: rate-limited CDNs and expired tokens stop serving
+  // segments mid-job — without this the job hangs forever and the user
+  // stares at a frozen progress bar. 75s without a new segment = dead
+  // upstream → clean error (the client then re-resolves a FRESH token and
+  // retries once automatically).
+  const watchdog = setInterval(() => {
+    if (job.status !== "downloading") return;
+    if (Date.now() - (job.lastProgress || job.createdAt) > STALL_MS) {
+      job.status = "error";
+      job.message = "Upstream stopped serving segments — the stream token expired. Tap retry for a fresh link.";
+    }
+  }, 5000);
+  watchdog.unref?.();
+  const tick = () => {
+    job.lastProgress = Date.now();
+  };
   try {
     fs.mkdirSync(dir, { recursive: true });
     job.status = "downloading";
 
     if (type === "mp4") {
       job.segmentsTotal = 1;
+      tick();
       const res = await httpFetch(url, headers, doh, 600000);
       if (!res || !res.ok || !res.body) throw new Error("upstream fetch failed");
       const buf = Buffer.from(await res.arrayBuffer());
@@ -380,12 +415,14 @@ async function runJob(job: DownloadJob): Promise<void> {
     let next = 0;
     const worker = async () => {
       for (;;) {
+        if ((job.status as string) === "error") return; // watchdog fired — stop pulling
         const i = next++;
         if (i >= segments.length) return;
         const ok = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
         if (ok) {
           fetched.add(i);
           job.segmentsDone = fetched.size;
+          tick();
           try {
             job.bytes = fs.statSync(dest).size;
           } catch {
@@ -394,23 +431,27 @@ async function runJob(job: DownloadJob): Promise<void> {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(SEG_PARALLEL, segments.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(SEG_PARALLEL, segments.length), }, worker));
 
     // straggler catch-up: rate-limited CDNs starve parallel lanes — re-fetch
     // EVERY missing chunk sequentially (the same one-connection pattern the
     // player itself uses)
     const missing = Array.from({ length: segments.length }, (_, i) => i).filter((i) => !fetched.has(i));
     for (const i of missing) {
+      if ((job.status as string) === "error") break; // watchdog fired — give up cleanly
       for (let attempt = 0; attempt < 2 && !fetched.has(i); attempt++) {
         const ok = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
         if (ok) {
           fetched.add(i);
           job.segmentsDone = fetched.size;
+          tick();
         }
       }
     }
+    if ((job.status as string) === "error") throw new Error(job.message || "download stalled");
 
     job.status = "remuxing";
+    tick();
     const files = fs
       .readdirSync(dir)
       .filter((f) => f.endsWith(".part"))
@@ -432,6 +473,7 @@ async function runJob(job: DownloadJob): Promise<void> {
             /* ignore */
           }
         }
+        clearInterval(watchdog);
         return;
       }
     }
@@ -458,6 +500,7 @@ async function runJob(job: DownloadJob): Promise<void> {
             /* ignore */
           }
         }
+        clearInterval(watchdog);
         return;
       }
     }
@@ -470,12 +513,14 @@ async function runJob(job: DownloadJob): Promise<void> {
       job.bytes = raw.length;
       (job as unknown as { tsOutput?: boolean }).tsOutput = true;
       job.status = "done";
+      clearInterval(watchdog);
       return;
     }
     throw new Error("remux failed");
   } catch (e) {
     job.status = "error";
     job.message = String((e as Error)?.message || e).slice(0, 160);
+    clearInterval(watchdog);
   } finally {
     setTimeout(() => {
       try {

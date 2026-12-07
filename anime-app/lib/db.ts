@@ -102,7 +102,11 @@ export async function cacheGetStale<T>(key: string, maxAge: number): Promise<T |
 
 export async function cacheSet(key: string, value: unknown, ttl: number): Promise<void> {
   try {
-    await (await getDB()).put("cache", { value, exp: Date.now() + ttl });
+    // the cache store is out-of-line keyed: the KEY must be passed as the
+    // third idb argument. Omitting it threw DataError on every write and the
+    // try/catch swallowed it — the whole catalog cache silently never worked
+    // (every page re-fetched AniList: the "content loading too slow" report).
+    await (await getDB()).put("cache", { value, exp: Date.now() + ttl }, key);
   } catch {
     /* storage full or blocked */
   }
@@ -111,8 +115,25 @@ export async function cacheSet(key: string, value: unknown, ttl: number): Promis
 // ---------- settings ----------
 export async function loadSettings(): Promise<Settings> {
   try {
-    const s = await (await getDB()).get("kv", "settings");
-    return { ...DEFAULT_SETTINGS, ...(s || {}) };
+    const s = (await (await getDB()).get("kv", "settings")) as (Record<string, unknown> & { theme?: Settings["theme"] }) | undefined;
+    const merged = { ...DEFAULT_SETTINGS, ...(s || {}) } as Settings;
+    // ONE-TIME theme migration: installs saved before the black-first
+    // default carry theme:"system", whose light-scheme resolution flipped
+    // every tab WHITE after hydration (the "white screens with visible text
+    // in all tabs" report). Coerce those once; an explicit later choice in
+    // Settings › Appearance is respected from then on.
+    if (s && s.theme === "system" && !("migratedTheme" in s)) {
+      merged.theme = "dark";
+      const persist = { ...(s as object), theme: "dark" as const, migratedTheme: true };
+      void (async () => {
+        try {
+          await (await getDB()).put("kv", persist, "settings");
+        } catch {
+          /* best effort */
+        }
+      })();
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -171,6 +192,29 @@ export async function setLikeState(mediaId: number, ep: number, state: "like" | 
   const d = await getDB();
   if (state === null) await d.delete("likes", `${mediaId}:${ep}`);
   else await d.put("likes", state, `${mediaId}:${ep}`);
+}
+
+/** Count every liked episode — powers the You-tab "Liked episodes" row. */
+export async function countLikes(): Promise<number> {
+  try {
+    const d = await getDB();
+    return await new Promise<number>((resolve) => {
+      let n = 0;
+      const req = d.transaction("likes").objectStore("likes").openCursor() as unknown as IDBRequest<IDBCursorWithValue | null>;
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) {
+          resolve(n);
+          return;
+        }
+        if (cur.value === "like") n++;
+        cur.continue();
+      };
+      req.onerror = () => resolve(n);
+    });
+  } catch {
+    return 0;
+  }
 }
 
 // ---------- follows (studio subscribe) ----------

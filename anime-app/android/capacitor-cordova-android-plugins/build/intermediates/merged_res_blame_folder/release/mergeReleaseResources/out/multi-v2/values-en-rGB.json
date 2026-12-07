@@ -4,7 +4,7 @@
             "outputFile": "capacitor.cordova.android.plugins.capacitor-cordova-android-plugins-mergeReleaseResources-20:/values-en-rGB/values-en-rGB.xml",
             "map": [
                 {
-                    "source": "/home/z/.gradle/caches/8.11.1/transforms/dda665aa4a1576cfb1759fb2bbcd5279/transformed/appcompat-1.7.0/res/values-en-rGB/values-en-rGB.xml",
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/839c800e392c84a680bf0727264cfdcc/transformed/appcompat-1.7.0/res/values-en-rGB/values-en-rGB.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -21,7 +21,7 @@
                     }
                 },
                 {
-                    "source": "/home/z/.gradle/caches/8.11.1/transforms/0ecad6c7bd9f64a4bb77f3cb4787772c/transformed/core-1.13.0/res/values-en-rGB/values-en-rGB.xml",
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/ad8121ecce7e8131245b451d709ff3a0/transformed/core-1.13.0/res/values-en-rGB/values-en-rGB.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9",
                         "startColumns": "4,4,4,4,4,4,4,4",
@@ -43,7 +43,7 @@
             "outputFile": "capacitor.cordova.android.plugins.capacitor-cordova-android-plugins-release-22:/values-en-rGB/values-en-rGB.xml",
             "map": [
                 {
-                    "source": "/home/z/.gradle/caches/8.11.1/transforms/dda665aa4a1576cfb1759fb2bbcd5279/transformed/appcompat-1.7.0/res/values-en-rGB/values-en-rGB.xml",
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/839c800e392c84a680bf0727264cfdcc/transformed/appcompat-1.7.0/res/values-en-rGB/values-en-rGB.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -60,7 +60,7 @@
                     }
                 },
                 {
-                    "source": "/home/z/.gradle/caches/8.11.1/transforms/0ecad6c7bd9f64a4bb77f3cb4787772c/transformed/core-1.13.0/res/values-en-rGB/values-en-rGB.xml",
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/ad8121ecce7e8131245b451d709ff3a0/transformed/core-1.13.0/res/values-en-rGB/values-en-rGB.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9",
                         "startColumns": "4,4,4,4,4,4,4,4",

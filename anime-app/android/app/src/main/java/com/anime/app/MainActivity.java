@@ -14,5 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SecureHttpPlugin.class);
         // system DownloadManager background downloads (AnimeNative.download)
         registerPlugin(AnimeNativePlugin.class);
+        // native page-curl manga reader (Tachimanga parity)
+        registerPlugin(MangaReaderPlugin.class);
     }
 }

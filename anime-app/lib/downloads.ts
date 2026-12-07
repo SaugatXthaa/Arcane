@@ -2,6 +2,7 @@ import type { Media, DownloadRecord, StreamSource } from "./types";
 import { getDownload, putDownload, removeDownload } from "./db";
 import { useSettings } from "./stores";
 import { streamsBase } from "./shell";
+import { SITE_ORIGIN } from "./streams";
 /**
  * Client download manager (job-based).
  *
@@ -34,6 +35,8 @@ export interface DownloadTask {
   audio?: string; // audio lane the download was made with
   subs?: string; // preferred subtitle language for offline playback
   cover?: string;
+  /** one automatic fresh-link retry already used (stall recovery) */
+  retried?: boolean;
 }
 
 type Listener = (tasks: DownloadTask[]) => void;
@@ -100,6 +103,15 @@ function b64u(s: string): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** Browser-safe base64url decode (no Buffer on the client). */
+function b64uDecode(s: string): string {
+  const norm = s.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = norm.length % 4 ? norm + "=".repeat(4 - (norm.length % 4)) : norm;
+  const bin = atob(pad);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
 function antiBlockDoh(): boolean {
   try {
     return !!useSettings.getState().settings.antiBlockDns;
@@ -109,7 +121,9 @@ function antiBlockDoh(): boolean {
 }
 
 export async function startDownload(opts: StartDownloadOpts): Promise<void> {
-  const { media, ep, source, quality, storage, fileName, audio, subs } = opts;
+  const { media, ep, quality, storage, fileName, audio, subs } = opts;
+  // mutable: the stall-recovery retry swaps in a freshly resolved source
+  let source = opts.source;
   const t = taskFor(media.id, ep, fileName);
   t.status = "queued";
   t.message = undefined;
@@ -119,20 +133,48 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
   t.cover = media.cover;
   emit();
 
-  const run = async () => {
+  const run = async (): Promise<void> => {
     try {
       t.status = "preparing";
       t.message = "Preparing";
       emit();
 
+      // UNWRAP proxy-wrapped URLs: the resolver hands every foreign stream to
+      // the player as /api/proxy?u=<b64>&h=<b64-headers> (same-origin
+      // playback). Downloading through the wrapper would double-hop every
+      // byte through our own server — submit the UPSTREAM URL + its exact
+      // headers to the job engine instead (it applies the TLS-fingerprint
+      // cascade itself for WAF-guarded CDNs).
+      let targetUrl = source.url;
+      let targetHeaders = source.headers || {};
+      try {
+        if (targetUrl.includes("/api/proxy?")) {
+          const q = new URL(targetUrl, typeof window !== "undefined" ? window.location.origin : SITE_ORIGIN).searchParams;
+          const up = q.get("u");
+          if (up) {
+            targetUrl = b64uDecode(up) || targetUrl;
+            const hp = q.get("h");
+            if (hp) {
+              try {
+                targetHeaders = JSON.parse(b64uDecode(hp)) as Record<string, string>;
+              } catch {
+                /* keep source headers */
+              }
+            }
+          }
+        }
+      } catch {
+        /* fall back to the wrapped URL as-is */
+      }
+
       // start the server job
       const body: Record<string, string> = {
-        u: b64u(source.url),
+        u: b64u(targetUrl),
         t: source.type,
         quality: quality || "auto",
         name: safeName(fileName.replace(/\.(mp4|ts)$/, "")),
       };
-      if (source.headers && Object.keys(source.headers).length) body.h = b64u(JSON.stringify(source.headers));
+      if (Object.keys(targetHeaders).length) body.h = b64u(JSON.stringify(targetHeaders));
       if (antiBlockDoh()) body.doh = "1";
       const res = await fetch(`${streamsBase()}/api/download-job`, {
         method: "POST",
@@ -153,7 +195,34 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
         const st = await fetch(`${streamsBase()}/api/download-job?id=${id}`);
         if (!st.ok) throw new Error(`Download failed (${st.status})`);
         const j = (await st.json()) as { status: string; message?: string; segmentsDone: number; segmentsTotal: number; bytes: number };
-        if (j.status === "error") throw new Error(j.message || "Download failed");
+        if (j.status === "error") {
+          // STALLED UPSTREAM (expired stream token / rate-limited CDN): the
+          // server job can't mint a fresh token itself — re-resolve the
+          // episode and retry ONCE with a brand-new link.
+          const stall = /token expired|stopped serving/i.test(j.message || "");
+          if (stall && !t.retried) {
+            t.retried = true;
+            t.message = "Link expired — refreshing";
+            emit();
+            // CDNs throttle by IP+window (~300 segments); a fresh token on a
+            // cooled-down window succeeds. Wait one throttle period, then
+            // re-resolve and restart ONCE.
+            await new Promise((r) => setTimeout(r, 20000));
+            try {
+              const { resolveServers } = await import("./streams");
+              const fresh = await resolveServers(media, ep, useSettings.getState().settings, true);
+              const pick =
+                fresh.servers.find((s) => s.audio === (audio as "sub" | "hardsub" | "dub")) || fresh.servers[0];
+              if (pick) {
+                source = pick.source;
+                return run();
+              }
+            } catch {
+              /* fall through to the normal error */
+            }
+          }
+          throw new Error(j.message || "Download failed");
+        }
         if (j.status === "done") {
           t.bytesTotal = j.bytes || t.bytesTotal;
           break;

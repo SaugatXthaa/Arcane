@@ -127,6 +127,18 @@ export default function Player({
   const [liked, setLiked] = useState<"like" | "dislike" | null>(null);
   const [dragBright, setDragBright] = useState<number | null>(null);
 
+  // refs mirroring state for the rate self-heal guard (event listeners capture
+  // stale closures otherwise — the "dub plays at 2x while the UI shows Normal"
+  // report is a leaked hold-2x rate that nothing snapped back)
+  const speedRef = useRef(settings.defaultSpeed || 1);
+  const holding2xRef = useRef(false);
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+  useEffect(() => {
+    holding2xRef.current = holding2x;
+  }, [holding2x]);
+
   const seek = useCallback((t: number) => {
     const v = playbackBridge.getVideo();
     v.currentTime = Math.max(0, Math.min(t, v.duration || t));
@@ -201,7 +213,18 @@ export default function Player({
       playbackBridge.volume = v.volume;
       playbackBridge.muted = v.muted;
     };
-    const onRate = () => setSpeed(v.playbackRate);
+    // SELF-HEAL rate guard: playbackRate must always equal the user's chosen
+    // speed unless the hold-2x gesture is active. Anything else (a leaked
+    // hold-2x after pointercancel, a provider/UA quirk) snaps back within one
+    // ratechange tick — audio can never stay sped-up while the speed menu
+    // shows Normal.
+    const onRate = () => {
+      if (!holding2xRef.current && Math.abs(v.playbackRate - speedRef.current) > 0.001) {
+        v.playbackRate = speedRef.current;
+        return;
+      }
+      setSpeed(v.playbackRate);
+    };
     const onEnd = () => {
       if (loop) {
         v.currentTime = 0;
@@ -242,6 +265,13 @@ export default function Player({
       v.removeEventListener("ended", onEnd);
       v.removeEventListener("error", onErr);
       saveProgress();
+      // hold-2x hygiene on unmount: never let a 2x rate survive the page
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      if (heldRef.current) {
+        heldRef.current = false;
+        v.playbackRate = speedRef.current;
+        setHolding2x(false);
+      }
       // keep playback alive in the mini player when leaving the watch page mid-episode
       const vid = playbackBridge.getVideo();
       if (
@@ -536,6 +566,25 @@ export default function Player({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldRef = useRef(false);
   const vertRef = useRef<{ y: number; side: "left" | "right"; vol: number; bright: number } | null>(null);
+  // swipe-down-to-exit-fullscreen (YouTube parity): tracks the touch from
+  // pointerdown to pointerup on the bare video surface
+  const swipeRef = useRef<{ x: number; y: number; lastX: number; lastY: number; t: number } | null>(null);
+
+  /** reset every hold/2x artifact — called from cancel, leave and unmount so
+   *  a 2x hold can never leak past its pointerup. */
+  const resetHold = () => {
+    if (holdTimer.current) {
+      clearTimeout(holdTimer.current);
+      holdTimer.current = null;
+    }
+    if (heldRef.current) {
+      heldRef.current = false;
+      const v = playbackBridge.getVideo();
+      v.playbackRate = speedRef.current;
+      setHolding2x(false);
+    }
+    vertRef.current = null;
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (menu !== "none") {
@@ -543,20 +592,27 @@ export default function Player({
       return;
     }
     heldRef.current = false;
-    holdTimer.current = setTimeout(() => {
-      heldRef.current = true;
-      const v = playbackBridge.getVideo();
-      if (settings.holdAction === "pause") {
-        if (!v.paused) {
-          v.pause();
+    // track the raw swipe for the fullscreen exit gesture
+    swipeRef.current = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, t: Date.now() };
+    // holds only start on the video surface — never on a control button
+    // (tapping center play used to arm the 2x hold timer)
+    const onButton = !!(e.target as HTMLElement).closest("button, input, [data-player-ui]");
+    if (!onButton) {
+      holdTimer.current = setTimeout(() => {
+        heldRef.current = true;
+        const v = playbackBridge.getVideo();
+        if (settings.holdAction === "pause") {
+          if (!v.paused) {
+            v.pause();
+            setControlsVisible(true);
+          }
+        } else if (!v.paused) {
+          v.playbackRate = 2;
+          setHolding2x(true);
           setControlsVisible(true);
         }
-      } else if (!v.paused) {
-        v.playbackRate = 2;
-        setHolding2x(true);
-        setControlsVisible(true);
-      }
-    }, 500);
+      }, 500);
+    }
     // vertical drag for volume (right edge) / brightness (left edge)
     if (settings.volBrightGestures && e.pointerType !== "mouse") {
       const rect = containerRef.current?.getBoundingClientRect();
@@ -595,6 +651,10 @@ export default function Player({
           }
         }
       }
+      if (swipeRef.current && e.pointerType !== "mouse") {
+        swipeRef.current.lastX = e.clientX;
+        swipeRef.current.lastY = e.clientY;
+      }
       if (menu === "none") setControlsVisible(e.pointerType === "mouse");
       return;
     }
@@ -614,6 +674,22 @@ export default function Player({
     if (dragBright !== null) {
       setDragBright(null);
       return;
+    }
+    // a pointercancel/pointerup that lands on a control button must never
+    // toggle the controls — only taps on the bare video surface do
+    if ((e.target as HTMLElement).closest("button, input, [data-player-ui]")) return;
+    // SWIPE DOWN exits fullscreen (YouTube parity): dominant vertical drag,
+    // quick gesture, in fullscreen only
+    const sw = swipeRef.current;
+    swipeRef.current = null;
+    if (sw && e.pointerType !== "mouse") {
+      const dy = e.clientY - sw.y;
+      const dx = e.clientX - sw.x;
+      const dt = Date.now() - sw.t;
+      if (fullscreen && dy > 70 && Math.abs(dy) > Math.abs(dx) * 1.2 && dt < 700) {
+        toggleFullscreen();
+        return;
+      }
     }
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -643,6 +719,14 @@ export default function Player({
     } else {
       setControlsVisible((vis) => !vis);
     }
+  };
+
+  /** pointercancel (WebView scroll/zoom takeover): NEVER toggles controls —
+   *  it only resets the hold/2x artifacts, otherwise the hold-2x rate leaks
+   *  and the dub track keeps playing fast while the UI shows Normal. */
+  const onPointerCancel = () => {
+    resetHold();
+    if (dragBright !== null) setDragBright(null);
   };
 
   // ---------- auto-hide controls ----------
@@ -757,7 +841,11 @@ export default function Player({
     setScrubbing(true);
     const r = barRatio(e);
     setScrubPreview(r * (duration || 0));
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    try {
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      /* WebView-safe: implicit touch capture already keeps the stream */
+    }
   };
 
   const onBarMove = (e: React.PointerEvent) => {
@@ -802,7 +890,7 @@ export default function Player({
       className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen || theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onPointerMove={onPointerMove}
       onPointerLeave={(e) => {
         // only the MOUSE hides on leave — touch fires pointerleave right
@@ -1077,7 +1165,7 @@ export default function Player({
             </button>
             {menu !== "none" && (
               <div
-                className="pop-in absolute bottom-12 right-0 w-60 overflow-hidden rounded-lg py-2 text-sm text-white"
+                className="pop-in absolute bottom-12 right-0 max-h-[62vh] w-60 overflow-y-auto rounded-lg py-2 text-sm text-white"
                 style={{ background: "rgba(28,28,28,0.95)", touchAction: "pan-y" }}
                 onPointerDown={(e) => e.stopPropagation()}
                 onPointerUp={(e) => e.stopPropagation()}
@@ -1159,7 +1247,7 @@ export default function Player({
                     <MenuHeader icon={<ChevronLeft size={18} />} label="Audio track" onBack={() => setMenu("root")} />
                     <MenuItem
                       selected={activeAudio === "Sub"}
-                      label={anySub ? "Sub (Japanese)" : "Sub — no sub server found"}
+                      label={anySub ? "Sub" : "Sub — no sub server found"}
                       onClick={() => {
                         onAudioPick?.("sub");
                         setMenu("none");
@@ -1167,7 +1255,7 @@ export default function Player({
                     />
                     <MenuItem
                       selected={activeAudio === "Hardsub"}
-                      label={anyHard ? "Hardsub (Japanese)" : "Hardsub — no hardsub server found"}
+                      label={anyHard ? "Hardsub" : "Hardsub — no hardsub server found"}
                       onClick={() => {
                         onAudioPick?.("hardsub");
                         setMenu("none");
@@ -1175,7 +1263,7 @@ export default function Player({
                     />
                     <MenuItem
                       selected={activeAudio === "Dub"}
-                      label={anyDub ? "Dub (English)" : "Dub — no dub server found"}
+                      label={anyDub ? "Dub" : "Dub — no dub server found"}
                       onClick={() => {
                         onAudioPick?.("dub");
                         setMenu("none");

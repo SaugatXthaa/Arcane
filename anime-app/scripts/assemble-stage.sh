@@ -42,12 +42,33 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export NODE_ENV=production
 export PORT="${PORT:-3000}"
 export HOST=0.0.0.0 HOSTNAME=0.0.0.0
-export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=420}"
+# 1GB container budget: MEASURED heapUsed idles at ~46MB (peaks ~150MB in
+# waves) — the OLD 384-420MB caps made V8 RESERVE that whole range, and
+# reserved pages count in RSS even when unused (next RSS sat at ~1020MB →
+# the OOM zone → site-wide 502s). Cap the heap to what is actually used.
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=320}"
+# MEASURED: production RSS crept from ~300MB to ~1000MB within ~10 min while
+# heapUsed stayed at ~40MB — untracked native memory. That profile is glibc
+# malloc arena bloat (every uv/undici thread gets its own 64MB+ arena and
+# never returns it). Cap the arenas and trim aggressively.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+export MALLOC_TRIM_THRESHOLD_="${MALLOC_TRIM_THRESHOLD_:-131072}"
+export MALLOC_MMAP_THRESHOLD_="${MALLOC_MMAP_THRESHOLD_:-131072}"
 export ADDON_PORT="${ADDON_PORT:-3010}"
 # set PHOENIX_DISABLED=1 to boot without the addon child (bisecting OOM)
-export PHOENIX_DISABLED="${PHOENIX_DISABLED:-0}"
+# The local addon child is the measured production OOM-killer: the resolver
+# resolves PhoeniX on the REMOTE Render addon (its own container), playback of
+# those streams flows through our /api/proxy — the local child only burned
+# 250-350MB running background sweeps and took the whole site down.
+export PHOENIX_DISABLED="${PHOENIX_DISABLED:-1}"
 # API key sourced from the user's own PhoeniX repo (permanently integrated)
 export PHOENIX_TMDB_API_KEY="${PHOENIX_TMDB_API_KEY:-439c478a771f35c05022f9feabcca01c}"
+# The resolver's PhoeniX lane runs on the REMOTE Render addon (its own
+# container) — this local addon child only PROXIES playback. Its background
+# cache-keeper scraper (440MB ceiling!) is wasted memory on the shared 1GB
+# box and was pushing the whole server over the cgroup limit.
+export CACHE_KEEPER="${CACHE_KEEPER:-off}"
+export CACHE_KEEPER_MEMORY_CEILING_MB="${CACHE_KEEPER_MEMORY_CEILING_MB:-320}"
 # every server-side stream call (all users + the cache warmer) shares one
 # egress IP at the edge, so the per-client bucket is the real ceiling
 export STREAM_RATE_LIMIT_PER_CLIENT="${STREAM_RATE_LIMIT_PER_CLIENT:-900}"

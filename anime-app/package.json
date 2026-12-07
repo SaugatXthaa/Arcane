@@ -12,6 +12,8 @@
     "@capacitor/android": "7.6.11",
     "@capacitor/cli": "7.6.11",
     "@capacitor/core": "7.6.11",
+    "@capacitor/filesystem": "^7.1.9",
+    "@capacitor/ios": "^7.6.11",
     "hls.js": "^1.7.4",
     "idb": "^8.0.4",
     "lucide-react": "^1.88.0",
@@ -32,5 +34,8 @@
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

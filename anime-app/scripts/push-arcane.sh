@@ -44,37 +44,15 @@ git init -q -b main
 git config user.name "SaugatXthaa"
 git config user.email "SaugatXthaa@users.noreply.github.com"
 git add -A
-git commit -q -m "ARCANE v3.8.0 — downloads engine, gotaku lane, Sub/Hardsub/Dub, YTKACE PiP, home pull-to-refresh
+git commit -q -m "ARCANE v3.9.1 — real sub/dub switching, stream validation, YouTube-parity PiP, watch history
 
-- DOWNLOADS FIXED FOR REAL: /api/download engine shipped — HLS parsed,
-  segments fetched 10-lane parallel (full speed), remuxed to a real MP4
-  (ffmpeg cat-pipe stdin remux, mux.js fMP4 fallback) and streamed with
-  Content-Disposition; internal OPFS + external Android system
-  DownloadManager both work — no more 'failed' + 404 page takeover
-- True background downloads: new AnimeNativePlugin hands every external
-  download to Android's DownloadManager (notification, resume, app can be
-  closed); multi-episode batch queue with quality fallback
-- Sub / Hardsub / Dub audio model everywhere: resolver tags lanes, player
-  audio menu + watch-page audio sheet + download sheet + settings use the
-  three lanes (sub-family cascades: sub <-> hardsub fallback)
-- GOTAKU.TO vendored as a direct ARCANE lane: k-ladder + AES-GCM seal +
-  embed session chain ported (lib/server/gotaku.ts); decrypted HLS tree +
-  de-obfuscated segments served from our own origin (/api/gotaku/hls +
-  /api/gotaku/seg, HMAC-signed payloads); hard_sub/soft_sub/dub servers
-  validated before listing; intro/outro skip windows ride the lane
-- PiP rebuilt same-to-same as YTKACE GlobalDownloadMiniPlayer: free drag,
-  pinch zoom (sizes persist), corner spring-snap, fling-to-dismiss,
-  seekable progress bar, tap-to-expand
-- SponsorBlock-equivalent: skip pills + progress markers + auto-skip from
-  the lane's intro/outro; loop episode + playback queue in both players
-- Home keeps its content across tab switches; re-randomizes ONLY on
-  pull-to-refresh (YouTube rule) with a rubber-band pull indicator
-- White screens fixed: Android force-dark disabled (styles.xml), system
-  theme resolves dark inside the shells, color-scheme synced
-- YTKACE upgrades: searchable settings, tab hide/reorder (Settings >
-  Navigation), glass tab bar parity, share sheet, OP/ED skip setting
-- v3.8.0 (build 14), OTA manifest + signed APK + unsigned IPA in /artifacts"
-git remote add origin "$REMOTE"
-git push -q --force origin main
-echo "PUSHED"
-git log --oneline -1
+- SUB/DUB SWITCHING FIXED FOR REAL: switchAudio now yanks the auto-lock + serverId SYNCHRONOUSLY before the settings re-render — the selected-server memo was recomputing with the stale lock, so a playing stream never changed ('menu shows Dub, audio stays Japanese'). Verified live in both directions with playback active and position carried.
+- DUB 2X AUDIO FIXED: rate self-heal guard on both players — any playbackRate that the user did not choose (leaked hold-2x after pointercancel) snaps back to the chosen speed within one ratechange tick; hold-2x never arms on control buttons and resets on cancel/leave/unmount.
+- STREAM VALIDATION: the resolver probes candidate streams and checks the BODY (#EXTM3U / media content-type) — Cloudflare block pages used to pass the old status-only probe, got listed first, and corrupted playback; dead lanes now sink to the back and the picker starts on proven-alive servers. Proxy refuses non-playlist bodies (fast 502) so hls.js fails over instantly instead of playing garbage.
+- PiP (YTKACE/YouTube same-to-same): landscape 16:9 window enforced (no portrait), video-attach race fixed via callback ref (black dead box), gesture priority fixed (vertical swipe down docks the portrait card; only horizontal flings dismiss), WebView-safe pointer capture (try/catch), pinch zoom, corner snap, tap-to-expand, seekable scrub bar with thumb, docked card shows title + play/expand/close + progress.
+- FULLSCREEN GESTURES: swipe down exits fullscreen (YouTube parity) on both players.
+- GENRE CHIPS fade away fully (opacity 0 + pointer-events none) when scrolling the feed, return on scroll-up.
+- WATCH HISTORY rebuilt same-to-same as the YouTube You tab: identity card, History row of thumbnails with red progress, Playlists (Liked / Watch later / Downloads), grouped full history with search + pause/clear.
+- Player settings menu scrolls (max-h 62vh) — Servers/Audio/Subtitles rows reachable on small screens; audio labels exactly Sub / Hardsub / Dub everywhere (menu, chip, toasts).
+- PRODUCTION 502 fixed by redeploy; OTA manifest + signed APK 3.9.1 (versionCode 16) + unsigned IPA shipped."
+

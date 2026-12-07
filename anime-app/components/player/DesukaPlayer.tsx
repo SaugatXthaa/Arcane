@@ -182,12 +182,24 @@ export default function DesukaPlayer({
   const [dragBright, setDragBright] = useState<number | null>(null);
   const [holding2x, setHolding2x] = useState(false);
   const [ripples, setRipples] = useState<{ id: number; x: number; forward: boolean }[]>([]);
+  // refs mirroring state for the rate self-heal guard — a leaked hold-2x rate
+  // can never outrun its pointerup on touch ("dub plays 2x, UI shows Normal")
+  const speedRef = useRef(settings.defaultSpeed || 1);
+  const holding2xRef = useRef(false);
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
+  useEffect(() => {
+    holding2xRef.current = holding2x;
+  }, [holding2x]);
   const resizeRef = useRef<(() => void) | null>(null);
   const tapRef = useRef<{ t: number; x: number } | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldRef = useRef(false);
   const vertRef = useRef<{ y: number; side: "left" | "right"; vol: number; bright: number } | null>(null);
+  // swipe-down-to-exit-fullscreen (YouTube parity)
+  const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const seek = useCallback((ts: number) => {
     const v = playbackBridge.getVideo();
@@ -271,7 +283,17 @@ export default function DesukaPlayer({
       playbackBridge.volume = v.volume;
       playbackBridge.muted = v.muted;
     };
-    const onRate = () => setSpeed(v.playbackRate);
+    const onRate = () => {
+      // SELF-HEAL: any rate the user did not choose (leaked hold-2x after a
+      // pointercancel, provider quirks) snaps back to the chosen speed within
+      // one ratechange tick — audio never stays sped-up while the speed menu
+      // shows Normal.
+      if (!holding2xRef.current && Math.abs(v.playbackRate - speedRef.current) > 0.001) {
+        v.playbackRate = speedRef.current;
+        return;
+      }
+      setSpeed(v.playbackRate);
+    };
     const onEnd = () => {
       if (loop) {
         v.currentTime = 0;
@@ -1029,20 +1051,25 @@ export default function DesukaPlayer({
       return;
     }
     heldRef.current = false;
-    holdTimer.current = setTimeout(() => {
-      heldRef.current = true;
-      const v = playbackBridge.getVideo();
-      if (settings.holdAction === "pause") {
-        if (!v.paused) {
-          v.pause();
+    swipeRef.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+    // holds only start on the video surface — never on a control button
+    const onButton = !!(e.target as HTMLElement).closest("button, input, [data-player-ui]");
+    if (!onButton) {
+      holdTimer.current = setTimeout(() => {
+        heldRef.current = true;
+        const v = playbackBridge.getVideo();
+        if (settings.holdAction === "pause") {
+          if (!v.paused) {
+            v.pause();
+            setControlsVisible(true);
+          }
+        } else if (!v.paused) {
+          v.playbackRate = 2;
+          setHolding2x(true);
           setControlsVisible(true);
         }
-      } else if (!v.paused) {
-        v.playbackRate = 2;
-        setHolding2x(true);
-        setControlsVisible(true);
-      }
-    }, 500);
+      }, 500);
+    }
     if (settings.volBrightGestures && e.pointerType !== "mouse") {
       const rect = containerRef.current?.getBoundingClientRect();
       if (rect) {
@@ -1094,6 +1121,20 @@ export default function DesukaPlayer({
       setDragBright(null);
       return;
     }
+    // pointerup over a control button must never toggle the controls
+    if ((e.target as HTMLElement).closest("button, input, [data-player-ui]")) return;
+    // SWIPE DOWN exits fullscreen (YouTube parity)
+    const sw = swipeRef.current;
+    swipeRef.current = null;
+    if (sw && e.pointerType !== "mouse") {
+      const dy = e.clientY - sw.y;
+      const dx = e.clientX - sw.x;
+      const dt = Date.now() - sw.t;
+      if (fullscreen && dy > 70 && Math.abs(dy) > Math.abs(dx) * 1.2 && dt < 700) {
+        toggleFullscreen();
+        return;
+      }
+    }
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const x = e.clientX - rect.left;
@@ -1141,7 +1182,11 @@ export default function DesukaPlayer({
     setScrubbing(true);
     const r = barRatio(e);
     setScrubPreview(r * (duration || 0));
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    try {
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    } catch {
+      /* WebView-safe: implicit touch capture already keeps the stream */
+    }
   };
   const onBarMove = (e: React.PointerEvent) => {
     const r = barRatio(e);
@@ -1180,7 +1225,18 @@ export default function DesukaPlayer({
       className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen || theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={() => {
+        // pointercancel (WebView scroll/zoom takeover): reset hold/2x
+        // artifacts only — never toggle the controls
+        if (holdTimer.current) clearTimeout(holdTimer.current);
+        if (heldRef.current) {
+          heldRef.current = false;
+          playbackBridge.getVideo().playbackRate = speedRef.current;
+          setHolding2x(false);
+        }
+        vertRef.current = null;
+        if (dragBright !== null) setDragBright(null);
+      }}
       onPointerMove={onPointerMove}
       onPointerLeave={(e) => {
         setHoverTime(null);

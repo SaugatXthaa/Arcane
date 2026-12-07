@@ -24,6 +24,15 @@
 
         </activity>
 
+        <!-- fullscreen native page-curl manga reader (Tachimanga parity) -->
+        <activity
+            android:name=".MangaCurlActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:label="Manga Reader"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:launchMode="singleTop"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

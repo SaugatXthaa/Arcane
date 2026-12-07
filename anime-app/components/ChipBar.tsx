@@ -12,6 +12,24 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
   const scroller = useRef<HTMLDivElement>(null);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
+  // YouTube parity: the chip bar fully FADES + COLLAPSES away when the user
+  // scrolls down and slides back on the first upward scroll — it never
+  // "keeps showing at the top" over the feed.
+  const [gone, setGone] = useState(false);
+  const lastY = useRef(0);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      const down = y - lastY.current > 6;
+      const up = lastY.current - y > 4;
+      if (down && y > 90) setGone(true);
+      else if (up || y <= 90) setGone(false);
+      lastY.current = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const update = () => {
     const el = scroller.current;
@@ -32,7 +50,9 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
   }, [chips]);
 
   return (
-    <div className={`chipbar relative -mx-1 transition-transform duration-300 ${sticky ? "sticky top-14 z-30 bg-bg" : ""}`}>
+    <div
+      className={`chipbar relative -mx-1 transition-[opacity,transform] duration-200 ease-out ${sticky && !gone ? "sticky top-14 z-30 bg-bg" : sticky ? "sticky top-14 z-30" : ""} ${gone ? "pointer-events-none -translate-y-3 opacity-0" : "translate-y-0 opacity-100"}`}
+    >
       {!atStart && (
         <button
           onClick={() => scroller.current?.scrollBy({ left: -300, behavior: "smooth" })}
@@ -42,7 +62,7 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
           <ChevronLeft size={18} />
         </button>
       )}
-      <div ref={scroller} className="no-scrollbar flex gap-3 overflow-x-auto px-1 py-3">
+      <div ref={scroller} className="no-scrollbar flex gap-3 overflow-x-auto px-1 py-3 pb-3">
         {chips.map((c) => {
           const isActive = c.id === active;
           return (

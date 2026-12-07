@@ -190,8 +190,9 @@ function WatchPageInner() {
     return pick;
   }, [servers, serverId, settings]);
   // REAL audio metadata of the server that is actually playing — the Audio
-  // chip must never claim English when the running stream is Japanese
-  const actualAudio = selected?.audio === "dub" ? "English (Dub)" : selected?.audio === "hardsub" ? "Japanese (Hardsub)" : selected?.audio === "sub" ? "Japanese (Sub)" : settings.audioLang === "dub" ? "English (Dub)" : settings.audioLang === "hardsub" ? "Japanese (Hardsub)" : "Japanese (Sub)";
+  // chip must never claim a lane the running stream does not carry. Labels
+  // are exactly Sub / Hardsub / Dub (never "Japanese/English").
+  const actualAudio = selected?.audio === "dub" ? "Dub" : selected?.audio === "hardsub" ? "Hardsub" : selected?.audio === "sub" ? "Sub" : settings.audioLang === "dub" ? "Dub" : settings.audioLang === "hardsub" ? "Hardsub" : "Sub";
   const dubAvailable = servers.some((s) => s.audio === "dub");
   const subAvailable = servers.some((s) => s.audio === "sub");
   const hardAvailable = servers.some((s) => s.audio === "hardsub");
@@ -297,7 +298,7 @@ function WatchPageInner() {
       const hasWant = resolved.some((s) => serverMatchesAudio(s, settings.audioLang));
       if (resolved.length && !hasWant && added > 0 && !audioToastShownRef.current) {
         audioToastShownRef.current = true;
-        showToast(wantEnglish ? "English audio not available — playing Japanese (sub)" : "Japanese audio not available — playing English (dub)");
+        showToast(wantEnglish ? "Dub audio not available — playing Sub" : "Sub audio not available — playing Dub");
       }
     };
     const finish = () => {
@@ -462,6 +463,17 @@ function WatchPageInner() {
       } catch {
         /* video not ready */
       }
+      // YANK SYNCHRONOUSLY. The `selected` memo reads autoLockRef during the
+      // render that reacts to the settings change, while the effect below
+      // only clears the lock AFTER that render — with playback already
+      // started the locked sub-server kept winning and the stream never
+      // changed ("menu shows Dub but audio stays Japanese"). Clearing the
+      // lock + serverId HERE, before updateAudio triggers the re-render,
+      // guarantees the very next render picks a server in the NEW lane.
+      autoLockRef.current = null;
+      userPickedRef.current = false;
+      failedIdsRef.current = new Set();
+      setServerId("");
       updateAudio(lang);
     },
     [settings.audioLang]

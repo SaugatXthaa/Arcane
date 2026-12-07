@@ -208,12 +208,20 @@ function HomePage() {
   // user pulls down to refresh (refreshHome()).
   useEffect(() => {
     const snap = loadHomeSnapshot();
-    if (snap && snap.adult === adult) {
+    // A snapshot must carry REAL content: failed sessions saved empty arrays
+    // and the empty snapshot then short-circuited every later load (all-tab
+    // skeletons forever until sessionStorage was wiped by hand).
+    const hasContent =
+      !!snap &&
+      snap.adult === adult &&
+      Object.values(snap.home || {}).some((v) => Array.isArray(v) && v.length > 0);
+    if (hasContent) {
       setHome(snap.home);
       setFeed(snap.feed);
       setContinueEntries(snap.continueEntries);
       return;
     }
+    clearHomeSnapshot();
     refreshHome();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adult]);

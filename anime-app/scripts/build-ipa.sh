@@ -7,10 +7,10 @@
 set -euo pipefail
 cd /home/z/my-project/anime-app
 
-VER="3.8.0"
-CODE="14"
+VER="3.10.0"
+CODE="17"
 WORK=/tmp/ipa-build
-PREV="public/artifacts/ARCANE-3.7.0-unsigned.ipa"
+PREV="public/artifacts/ARCANE-3.9.1-unsigned.ipa"
 OUT="public/artifacts/ARCANE-${VER}-unsigned.ipa"
 
 rm -rf "$WORK"

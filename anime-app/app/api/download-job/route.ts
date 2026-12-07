@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { startJob, getJob, type DownloadJobParams } from "@/lib/server/downloadEngine";
 import { UA } from "@/lib/server/util";
 import { dohEnabled } from "@/lib/server/doh";
-import { memoryTight } from "@/lib/server/resolve";
+import { downloadGateOpen } from "@/lib/server/resolve";
 
 function b64decode(v: string | null): string {
   if (!v) return "";
@@ -52,8 +52,10 @@ export async function POST(req: NextRequest) {
     doh: dohEnabled(body.doh) || dohEnabled(process.env.ANIME_FORCE_DOH),
   };
   // the addon shares this container's budget — don't add a download job's
-  // memory on top of an already-pressured heap
-  if (memoryTight()) {
+  // memory on top of a genuinely OOM-bound heap (the old check used the
+  // resolve-side threshold, which sat below production idle RSS and 503'd
+  // every download)
+  if (!downloadGateOpen()) {
     return NextResponse.json({ error: "busy", message: "Server is busy — retry in a minute" }, { status: 503, headers: { "Access-Control-Allow-Origin": "*" } });
   }
   const id = startJob(params);

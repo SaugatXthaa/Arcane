@@ -80,8 +80,26 @@ const ADDON_PREFIXES = [
   "/subfix",
   "/upload",
 ];
-/** Next-owned relays that must NOT reach the addon. */
-const NEXT_OWNED = ["/api/mal", "/api/mal/", "/api/strm", "/api/streams", "/api/proxy", "/api/download", "/api/mangadex", "/api/mangadex/", "/api/dns-test", "/api/gotaku", "/api/gotaku/"];
+/** Next-owned relays that must NOT reach the addon.
+ *
+ *  EVERY route under app/api/ must be listed here: the blanket "/api/"
+ *  addon prefix otherwise captures them and the addon's Express answers
+ *  "Cannot POST /api/anilist" — which is what emptied every catalog tab
+ *  (home/explore/schedule/manga images) and 404'd the download-job /
+ *  download-file endpoints ("failed + 404" downloads).
+ */
+const NEXT_OWNED = [
+  "/api/anilist",
+  "/api/dns-test",
+  "/api/download-file",
+  "/api/download-job",
+  "/api/gotaku",
+  "/api/mal",
+  "/api/mangadex",
+  "/api/mangadex-img",
+  "/api/proxy",
+  "/api/streams",
+];
 
 function isAddonPath(p) {
   if (NEXT_OWNED.some((o) => p === o || p.startsWith(o))) return false;
@@ -96,7 +114,7 @@ function addonEnv() {
     PORT: String(ADDON_PORT),
     HOST: "127.0.0.1",
     NODE_ENV: "production",
-    NODE_OPTIONS: "--max-old-space-size=288",
+    NODE_OPTIONS: "--max-old-space-size=224",
     // API key from the user's own repo (embedded in its provider sources),
     // integrated permanently into our deployment.
     TMDB_API_KEY: process.env.PHOENIX_TMDB_API_KEY || "439c478a771f35c05022f9feabcca01c",
