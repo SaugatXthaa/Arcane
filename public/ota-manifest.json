@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.9.0",
+  "latestVersionCode": 15,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.9.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.9.0-unsigned.ipa",
+  "notes": "3.9.0 \u2014 THE REAL FIXES: (1) Production router was sending /api/anilist, /api/download-job and /api/download-file to the addon child \u2014 every tab showed skeletons/white and downloads 404'd. All app API routes are now Next-owned; catalog, manga images and downloads work again. (2) White screens: theme default is black-first (dark) everywhere; one-time migration flips old 'system' stores back to black. (3) Downloads: proxy-wrapped URLs are unwrapped to the upstream before the job starts, and the engine now runs a TLS-fingerprint cascade (node fetch -> curl --http2 -> python) so WAF-guarded CDNs (settlar.io) download instead of 403. Playback proxy has the same cascade. (4) Every foreign stream is proxy-wrapped at resolve time \u2014 no more CORS-dead servers silently failing over. (5) Home randomizes ONLY on pull-to-refresh; tabs keep the feed. (6) PiP same-to-same YTKACE: drag, pinch zoom, corner snap, fling-to-dismiss, seekable bar. (7) gotaku.to vendored: sub/hardsub/dub all playable. Audio labels are Sub / Hardsub / Dub.",
+  "updatedAt": 1796657850262
+}
