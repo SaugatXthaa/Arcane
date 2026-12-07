@@ -88,19 +88,27 @@ function ReaderInner() {
       });
   }, [chapterId]);
 
-  // resume page (used by both the native reader and the web reader)
-  const [resumePage, setResumePage] = useState(0);
-  const [resumeLoaded, setResumeLoaded] = useState(false);
+  // resume page (used by both the native reader and the web reader) —
+  // state rides the async callbacks only, keyed to the chapter it belongs to
+  const [resume, setResume] = useState<{ chapterId: string; page: number } | null>(null);
   useEffect(() => {
-    setResumeLoaded(false);
-    setResumePage(0);
+    let alive = true;
     getMangaHistoryEntry(mangaId)
       .then((h) => {
-        if (h && h.chapterId === chapterId && h.page > 0) setResumePage(Math.min(h.page, 100000));
+        if (alive) {
+          const page = h && h.chapterId === chapterId && h.page > 0 ? Math.min(h.page, 100000) : 0;
+          setResume({ chapterId, page });
+        }
       })
-      .catch(() => {})
-      .finally(() => setResumeLoaded(true));
+      .catch(() => {
+        if (alive) setResume({ chapterId, page: 0 });
+      });
+    return () => {
+      alive = false;
+    };
   }, [chapterId, mangaId]);
+  const resumePage = resume?.chapterId === chapterId ? resume.page : 0;
+  const resumeLoaded = !!resume && resume.chapterId === chapterId;
 
   // ---------- launch the native page-curl reader ----------
   useEffect(() => {
@@ -147,13 +155,15 @@ function ReaderInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pages.length]);
 
-  // resume the web reader at the saved page once
-  const resumedRef = useRef<string>("");
+  // resume the web reader by scrolling to the saved page (no cascading setState)
   useEffect(() => {
-    if (nativeCurl || !pages.length || resumedRef.current === chapterId) return;
-    resumedRef.current = chapterId;
-    if (resumePage > 0) setPage(Math.min(resumePage, pages.length - 1));
-  }, [pages.length, chapterId, nativeCurl, resumePage]);
+    if (nativeCurl || !pages.length || resumePage <= 0) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.querySelectorAll("[data-manga-page]")[Math.min(resumePage, pages.length - 1)];
+      el?.scrollIntoView();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [pages.length, nativeCurl, resumePage]);
 
   return (
     <div className="min-h-screen bg-black pb-16" ref={topRef}>
