@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101114">
+    <meta name="description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
+    <link rel="icon" href="/public/logo.png" type="image/png">
+    <title>PhoeniX</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- r21 (img_5187 "login page takes long to open"): the Google Fonts
+         stylesheet was a RENDER-BLOCKING <link rel="stylesheet"> in <head> —
+         on a slow mobile connection the browser refused to paint ANYTHING
+         (not even the boot splash) until the cross-origin CSS arrived, which
+         alone could stall the first paint for seconds. media="print" + the
+         onload swap loads the SAME stylesheet without blocking first paint:
+         the splash renders instantly on system fonts, web fonts swap in when
+         they arrive. <noscript> keeps the blocking link for non-JS clients. -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
+    <!-- Task 633 (owner, screen recording: white/blank page for seconds BEFORE the
+         intro animation starts): this stylesheet was the last RENDER-BLOCKING
+         request in head — first paint (the black splash) waited for 122KB of
+         configure.css on top of the network TTFB. The fonts already load
+         non-blocking with the same swap pattern; the stylesheet now rides it too
+         (media="print" fetches without blocking render, onload flips it to all).
+         The splash paints from INLINE styles only, and the app mounts BEHIND the
+         opaque splash long after the CSS has applied — no unstyled frame is
+         possible on the boot path. <noscript> keeps a blocking link for non-JS
+         clients. -->
+    <link rel="stylesheet" href="/public/configure.css?v=271" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="/public/configure.css?v=271"></noscript>
+    <!-- Task 581 (owner: "fix our addon get loading screen for long time" — img_5673 showed the
+         splash logo as a broken-image "?" box while the request sat pending on a waking
+         server): the splash logo is now an INLINE 84px data URI (2.6KB, quantized from
+         logo.png) — it paints with the HTML itself, zero extra requests, and can never
+         show a broken-image placeholder. CSP img-src already allows data:. -->
+    <!-- Task 285 r18 (img_5178/5180/5181 — "blank black login page"): the old
+         shell left #root EMPTY, so every millisecond before React mounted
+         (461KB module + esm.sh on a cold connection) was a pure black void.
+         The splash below renders INSTANTLY from inline styles (no external
+         deps) and React's createRoot().render() replaces it on mount. The
+         20s watchdog turns a silently-failed module load into an honest,
+         actionable message instead of an eternal black screen. -->
+    <!-- Task 587 r2 (owner: "upgrade our loading screen … same to same, only change from
+         WELCOME to WELCOME TO PHOENIX" / "i told you make same to same for full loading
+         animation", reference codexrui.com/components/loading-screen): the boot splash is
+         the requested loading experience — this time built on the MEASURED choreography
+         of the live reference preview (r1 was a looser re-creation with cursor tracking
+         and blinks the reference does not actually have; the owner rejected it):
+         black canvas → eyes appear as a slanted squint at 0.3s (alpha ramps in 0.42s) →
+         slow keyframed open to 3.03s → pupil-dilation TRANSFORM (red iris → pale
+         lavender ripple rings, white → purple glow, openness overshoots 1.15) →
+         rings swirl into a spiral (4.25–5.0s) → eyes close 5.83–7.1s (alpha out) →
+         at 7.55s the glowing WELCOME TO PHOENIX reveal (reference typography:
+         system-ui 600, letter-spacing .08em, #f6eefa, 28px purple glow, 1.4s
+         cubic-bezier(.22,1,.36,1) blur+scale+spacing collapse; responsive clamp because
+         this text is 18 chars) → splash fades 300ms and REMOVES ITSELF from #root
+         before React mounts. ORIGINALITY LAW: the reference component is a PAID licensed
+         product (its preview states "licensed for viewing only, source code is sold") and
+         its eye art is franchise fan-art — measured behavior is re-implemented with
+         from-scratch code and an original eye texture (no emblem marks), not a copy.
+         Integration laws (all preserved): handoff WAITS for the choreography before the
+         reveal; mount cap 10.6s + boot-eyes belt start+10.4s (never before handoff+2.4s);
+         the inline 20s/45s watchdog (#boot-label honest escalation + #boot-err Reload
+         box, Task 476/285/r19) byte-identical; the r21 pre-warm script byte-identical;
+         prefers-reduced-motion (static eyes, no choreography wait); the label sleeps
+         during normal loading and lights at the watchdog's 20s escalation.
+         Task 628 (owner, img_5793/5794 — "After animation its stuck on black screen for
+         long time and showing this error, fix it properly now" + the Skip Intro order):
+         the reveal now plays at the choreography's OWN 7.55s beat from boot-eyes.js
+         (it used to wait for the bundle's handoff — a bundle still downloading behind
+         a waking server left a dead black screen until the 45s box); the splash
+         SURVIVES the React mount (re-parented to <body> first — see mountPhoenixApp)
+         so the Task-601 hold actually holds past the 10.6s cap; the watchdog reads
+         splash presence parent-agnostic; and the translucent #boot-skip pill skips
+         the intro (listener in boot-eyes.js, hold-gated lift — no spinner flash). -->
+    <style>
+      #boot-splash { position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        background: #000; color: #e5e7eb; z-index: 2000;
+        font-family: Inter, system-ui, -apple-system, sans-serif; }
+      #boot-eyes { position: absolute; inset: 0; width: 100%; height: 100%;
+        display: block; }
+      #boot-welcome { position: absolute; inset: 0; display: flex; align-items: center;
+        justify-content: center; padding: 0 2vw; opacity: 0; visibility: hidden;
+        pointer-events: none;
+        font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+        font-size: min(6rem, 6.2vw);
+        font-weight: 600; letter-spacing: 0.08em; white-space: nowrap;
+        color: #f6eefa; text-shadow: 0 0 28px rgba(150, 70, 225, 0.55);
+        text-transform: uppercase; }
+      #boot-welcome.boot-welcome-in { visibility: visible;
+        animation: boot-welcome-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+      @keyframes boot-welcome-in {
+        0% { opacity: 0; transform: scale(0.96); letter-spacing: 0.3em; filter: blur(8px); }
+        100% { opacity: 1; transform: scale(1); letter-spacing: 0.08em; filter: blur(0); } }
+      #boot-label { position: absolute; bottom: 5vh; left: 0; right: 0; text-align: center;
+        font-size: .86rem; color: #9ca3af; letter-spacing: .04em;
+        opacity: 0; transition: opacity .3s ease; }
+      #boot-err { display: none; max-width: 420px; text-align: center;
+        font-size: .84rem; line-height: 1.55; color: #fca5a5; z-index: 3;
+        position: relative; }
+      #boot-err button { margin-top: 10px; padding: 7px 16px; border-radius: 8px;
+        border: 1px solid #374151; background: #1f2937; color: #e5e7eb; cursor: pointer; }
+      /* Task 628 (owner, img_5792): "add a skip intro in loading animation same to
+         same way like in this reference image … same transparency way without
+         affecting the animation" — a translucent top-right pill OVER the splash:
+         white 600 label, semi-transparent dark fill + backdrop blur so the eyes
+         animation reads straight through it (the reference is a floating
+         translucent Skip chip over the promo art). Purely an overlay —
+         the choreography itself is untouched; the click path lives in
+         boot-eyes.js (external listener, no inline handler → no CSP churn).
+         Task 629 (owner: "Remove the outline box for skip option for animation
+         on top and text make it little bit smaller"): the hairline border is
+         GONE (no outline box — pure translucent chip) and the label drops
+         .85rem → .72rem with slightly tighter padding; fill/blur/opacity
+         (the approved transparency) unchanged. */
+      #boot-skip { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px);
+        right: 16px; z-index: 4; padding: 7px 14px; border-radius: 999px;
+        border: none; background: rgba(10, 10, 14, 0.42);
+        color: #fff; font-family: Inter, system-ui, -apple-system, sans-serif;
+        font-size: .72rem; font-weight: 600; letter-spacing: .02em; cursor: pointer;
+        -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+        opacity: .92; transition: opacity .2s ease, background .2s ease, transform .1s ease; }
+      #boot-skip:hover { opacity: 1; background: rgba(10, 10, 14, 0.58); }
+      #boot-skip:active { transform: scale(0.97); }
+      #boot-skip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.55); outline-offset: 2px; }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-welcome { opacity: 1; visibility: visible; }
+        #boot-welcome.boot-welcome-in { animation: none; } }
+    </style>
+    <!-- Task 451 (owner: web-check scan — no social preview tags): link-preview
+         metadata for chat/social shares. Inert to the app (no script, style or
+         handler bytes touched); absolute URLs because preview crawlers require
+         them; strings reuse the page's own title/description + the shipped
+         logo-phoenix.png asset. -->
+    <meta property="og:title" content="PhoeniX — Stremio Addon">
+    <meta property="og:description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ignatiusphoenix-7u20.onrender.com/">
+    <meta property="og:image" content="https://ignatiusphoenix-7u20.onrender.com/public/logo-phoenix.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="PhoeniX — Stremio Addon">
+    <meta name="twitter:description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
+    <meta name="twitter:image" content="https://ignatiusphoenix-7u20.onrender.com/public/logo-phoenix.png">
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <canvas id="boot-eyes" aria-hidden="true"></canvas>
+        <div id="boot-welcome">Welcome to PhoeniX</div>
+        <div class="lbl" id="boot-label">Loading PhoeniX…</div>
+        <div class="err" id="boot-err">
+          <!-- Task 602: this static box is displayed ONLY by the 20s+25s escalation — which
+               under the Task-601 hold law fires while the splash is STILL held, i.e. the
+               bundle executed and the app is waiting on a waking/dead server. The old
+               "failed to load its app bundle" wording LIED for that state (the bundle had
+               loaded); the box now says what is actually happening. The recreated box in
+               __bootFail591 below keeps the bundle-failure wording for ITS states (the
+               bundle error/crash/90s-stall verdicts). -->
+          Still not ready — the server is taking a long time to wake.<br>
+          Check your connection, keep waiting, or reload.
+          <button onclick="window.location.reload()">Reload</button>
+        </div>
+        <!-- Task 628: Skip Intro — wired by boot-eyes.js (external listener);
+             skipping ends the choreography immediately and lifts the splash
+             through the normal hold-gated fade as soon as the app can show. -->
+        <button id="boot-skip" type="button" aria-label="Skip the intro animation">Skip Intro</button>
+      </div>
+    </div>
+    <script>
+      // r19 audit fix (config-UI #6): the watchdog previously fired ONLY
+      // while #root still CONTAINED the splash — a React tree that mounted
+      // and THEN crashed in an effect (unmounting itself, e.g. the r18
+      // setResumeLogin ReferenceError class) detached the splash and left a
+      // silent eternal black page the watchdog could not see. Fire on an
+      // EMPTY #root too. A legitimately slow boot keeps the splash (label
+      // visible) and is never killed — this only ever DISPLAYS an error.
+      // Task 476 (owner: "our addon keeps reloading in configuration ui
+      // loading page and doesn't opens"): the single 20s verdict lied on
+      // phone-grade connections — the app graph (~280KB brotli across 8+
+      // files) legitimately boots past 20s on slow mobile networks, the
+      // watchdog swapped the label for "failed to load — Reload", the user
+      // reloaded mid-download, and the loop read as "keeps reloading and
+      // never opens". TWO STAGES now: 20s → the splash stays, the label
+      // becomes an honest "still loading on a slow connection" reassurance
+      // (spinner untouched, NO error); 45s → only then the failure box with
+      // Reload. The empty-root CRASH signal (mounted-then-died) still errors
+      // at 20s exactly as r19 built it.
+      // Task 591 (bug hunt): the r19 empty-root branch read #boot-err out of
+      // the DOM — but Task 587's belt removes the splash (and #boot-err WITH
+      // it) at ~10.4s, so err0 was ALWAYS null by 20s and the branch rendered
+      // nothing: a mounted-then-crashed app (or a bundle that never mounted)
+      // stayed an eternal black page with no Reload affordance. Fixed here —
+      // boot-eyes.js itself is untouched:
+      //   • Distinguisher: configure.js sets window.__phoenixBadges at module
+      //     top-level — its presence proves the bundle EXECUTED. Absent at
+      //     20s = the bundle is still downloading on a slow network → a black
+      //     window here SELF-HEALS the moment it mounts; no error (Task 476
+      //     law: a 20s error lied on phone-grade connections).
+      //   • Present-but-empty root: allow one 2.5s grace (the belt law puts a
+      //     pending mount ≤2.4s after handoff), then judge honestly.
+      //   • NEW final stall verdict at 45s: whatever the cause, an empty root
+      //     at 45s gets the error + Reload, recreating #boot-err when the belt
+      //     took it away (the recreated button carries the byte-identical
+      //     onclick body, so the boot-derived CSP 'unsafe-hashes' pin still
+      //     covers the reload click).
+      function __bootFail591() {
+        var st45 = document.getElementById('boot-still');
+        if (st45) st45.remove(); // Task 602: the honest 45s label never outlives the verdict
+        var lbl0 = document.getElementById('boot-label');
+        var err0 = document.getElementById('boot-err');
+        if (lbl0) lbl0.style.display = 'none';
+        if (!err0) {
+          err0 = document.createElement('div');
+          err0.className = 'err';
+          err0.id = 'boot-err';
+          err0.innerHTML = 'The configuration page failed to load its app bundle.<br>\n          Check your connection and reload.\n          <button onclick="window.location.reload()">Reload</button>';
+        }
+        err0.style.position = 'fixed';
+        err0.style.inset = '0';
+        err0.style.display = 'flex';
+        err0.style.flexDirection = 'column';
+        err0.style.alignItems = 'center';
+        err0.style.justifyContent = 'center';
+        err0.style.background = '#101114';
+        err0.style.zIndex = '2001'; // Task 633: above the early-mounted app (topbar 30 … install modal 1000)
+        if (err0.parentElement !== document.body) document.body.appendChild(err0);
+      }
+      window.setTimeout(function () {
+        var root = document.getElementById('root');
+        var s = document.getElementById('boot-splash');
+        // Task 628: the splash now SURVIVES the mount (mountPhoenixApp re-parents
+        // it to <body> before render — React 18 createRoot().render() removes the
+        // container's pre-existing children, measured in
+        // scripts/oneoff_react_wipe_test.mjs), so splash presence is checked
+        // parent-agnostic (isConnected) and the states are:
+        //   • empty root + no splash      → the r19/591/602 verdicts (bundle
+        //     failed / mounted-then-crashed with the splash already lifted),
+        //   • empty root + splash (in <body>) → mounted-then-crashed with the
+        //     splash still held — SAME verdicts, SAME 2.5s grace,
+        //   • splash present + app mounted (in <body>) → a legitimate held data
+        //     wait behind the opaque splash (Task 601 law) — reassure, escalate
+        //     at 45s,
+        //   • splash present + pre-mount (in #root) → the old slow-boot path —
+        //     reassure, escalate at 45s.
+        var splashPresent = !!(s && s.isConnected);
+        var emptyRoot = !!root && root.childElementCount === 0;
+        if (emptyRoot && !splashPresent) {
+          // Task 602: a KNOWN bundle failure (the script element's own error event)
+          // is an honest verdict immediately — no 20s wait, no 45s wait.
+          if (window.__cfgBundleFailed === true) { __bootFail591(); return; }
+          // The app mounted and then crashed — honest error (r19 law), now
+          // actually visible (Task 591) and only after the bundle is known
+          // to have executed, with a 2.5s grace for an in-flight mount.
+          if (typeof window.__phoenixBadges !== 'undefined') {
+            window.setTimeout(function () {
+              var rootA = document.getElementById('root');
+              if (rootA && rootA.childElementCount === 0) __bootFail591();
+            }, 2500);
+          }
+          return;
+        }
+        if (emptyRoot && splashPresent) {
+          // Task 628: mounted-then-crashed while the splash is still held — the
+          // app unmounted itself out of #root behind the opaque splash. Same
+          // verdicts and grace as the r19 law above (the bundle is known to
+          // have executed here: the re-parent only happens inside the mount).
+          if (window.__cfgBundleFailed === true) { __bootFail591(); return; }
+          if (typeof window.__phoenixBadges !== 'undefined') {
+            window.setTimeout(function () {
+              var rootA = document.getElementById('root');
+              if (rootA && rootA.childElementCount === 0) __bootFail591();
+            }, 2500);
+          }
+          return;
+        }
+        if (splashPresent) {
+          // Still legitimately booting (splash pre-mount inside #root) or held
+          // over the mounted app (registry pending behind the opaque splash).
+          // Task 587: the label now sleeps during normal loading (the loading
+          // experience is the eyes loader) — the watchdog LIGHTS it here, with
+          // state-aware copy (Task 628: a held post-mount wait is a server
+          // wake, not a slow download).
+          var lbl = document.getElementById('boot-label');
+          var held = !!(s && s.parentNode && s.parentNode !== root);
+          if (lbl) { lbl.textContent = held ? 'Still loading — the server is waking up…' : 'Still loading — the app is large and your connection looks slow…'; lbl.style.opacity = '1'; }
+          window.setTimeout(function () {
+            var s2 = document.getElementById('boot-splash');
+            var lbl2 = document.getElementById('boot-label');
+            var err2 = document.getElementById('boot-err');
+            // Parent-agnostic (Task 628): the splash may be pre-mount inside
+            // #root or held over the mounted app from <body>.
+            if (s2 && s2.isConnected) {
+              if (lbl2) lbl2.style.display = 'none';
+              // Task 628: the escalation REPLACES the resting reveal as the
+              // message (the old dead-black state had no reveal to collide
+              // with; now both are centered — the honest box wins cleanly).
+              var wel2 = document.getElementById('boot-welcome');
+              if (wel2) wel2.style.display = 'none';
+              var sk2 = document.getElementById('boot-skip');
+              if (sk2) sk2.style.display = 'none';
+              if (err2) err2.style.display = 'block';
+            }
+          }, 25000);
+        }
+      }, 20000);
+      // Task 591: the final stall verdict — the old 45s escalation could only
+      // fire while the splash was still present (it never is past the belt),
+      // so a stalled boot after splash-removal had NO error path at all.
+      // Task 602 (owner: "fix this error while opening the configuration ui" — img 5735
+      // showed this failure box during a LEGITIMATE boot): at 45s the empty-root state
+      // is one of THREE things and only two of them are failures. FAILED (the bundle
+      // script's own error event) and EXECUTED-but-empty (mounted-then-crashed) get the
+      // failure box. DOWNLOADING (no error, no module badge — the 881KB bundle is still
+      // arriving behind a waking Render instance / phone-grade network) is a LEGITIMATE
+      // boot: it gets the honest "still loading" label and one final 90s check instead
+      // of a failure box that lies (measured on the live deploy: the app mounts clean
+      // the moment the bytes arrive; production walked mounted with zero errors). The
+      // label self-removes the moment React mounts (observer below) or when the 90s
+      // verdict replaces it with the honest failure box.
+      function __bootStill45() {
+        if (document.getElementById('boot-still')) return;
+        var n = document.createElement('div');
+        n.id = 'boot-still';
+        n.setAttribute('role', 'status');
+        n.style.cssText = 'position:fixed;left:0;right:0;bottom:5vh;text-align:center;font-size:.86rem;color:#9ca3af;letter-spacing:.04em;font-family:Inter,system-ui,-apple-system,sans-serif;z-index:2001;';
+        n.textContent = 'Still loading — the app is large and your connection looks slow\u2026';
+        document.body.appendChild(n);
+      }
+      window.setTimeout(function () {
+        var rootB = document.getElementById('root');
+        if (!rootB || rootB.childElementCount !== 0) return;
+        if (window.__cfgBundleFailed === true || typeof window.__phoenixBadges !== 'undefined') { __bootFail591(); return; }
+        __bootStill45(); // bundle still downloading at 45s — honest label, NOT a failure box
+        window.setTimeout(function () {
+          var rootC = document.getElementById('root');
+          if (!rootC || rootC.childElementCount !== 0) return; // mounted in the meantime
+          __bootFail591(); // 90s empty root: failed, crashed or genuinely stalled — Reload affordance
+        }, 45000);
+      }, 45000);
+    </script>
+    <script src="/public/boot-eyes.js?v=1"></script>
+    <script type="module" src="/public/configure.js?v=303"></script>
+    <script>
+      // Task 602: the bundle script reports its own network failure — the watchdog
+      // verdicts above read window.__cfgBundleFailed instead of GUESSING from an empty
+      // root (the old 45s verdict could not tell "still downloading" from "failed" and
+      // showed the failure box for both). Attached AFTER the module tag so the element
+      // exists; a module script fires `error` on any network failure. The mount
+      // observer removes the 45s honest label the moment React actually mounts, so a
+      // slow boot that succeeds never keeps the label over the ready UI.
+      (function () {
+        try {
+          var s = document.querySelector('script[type="module"][src*="configure.js"]');
+          if (s) {
+            window.__cfgBundleFailed = false;
+            s.addEventListener('error', function () { window.__cfgBundleFailed = true; });
+          }
+          var r0 = document.getElementById('root');
+          if (r0 && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(function () {
+              var st = document.getElementById('boot-still');
+              if (st && r0.childElementCount > 0) st.remove();
+            }).observe(r0, { childList: true });
+          }
+        } catch (e) { /* best-effort — the watchdog's empty-root laws still hold */ }
+      })();
+    </script>
+    <script>
+      // r21 anti-502 pre-warm + bfcache heal: fire a lightweight /api/status
+      // fetch the moment the page appears (and again on every bfcache
+      // restore — Stremio's gear can restore a restored tab whose instance
+      // has since hibernated, and a bfcache restore re-runs NO React
+      // effects, so without this the sleeping instance would only be
+      // discovered at the login POST). This starts the wake BEFORE the user
+      // finishes typing the password; the login itself rides fetchResilient's
+      // ~80s wake window as the safety net.
+      try {
+        fetch("/api/status", { cache: "no-store" }).catch(function () {});
+        window.addEventListener("pageshow", function (e) {
+          if (e && e.persisted) {
+            try { fetch("/api/status", { cache: "no-store" }).catch(function () {}); } catch (err) {}
+          }
+        });
+      } catch (e) { /* pre-warm is best-effort */ }
+    </script>
+  </body>
+</html>

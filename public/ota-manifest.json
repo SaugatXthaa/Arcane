@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.9.1",
+  "latestVersionCode": 16,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.9.1-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.9.1-unsigned.ipa",
+  "notes": "3.9.1 - THE PLAYER FIXES, verified live: (1) Sub/Dub switching now ACTUALLY changes the audio stream in both directions while playing (the server lock was cleared too late - streams never changed). (2) Dub audio can no longer play at 2x while the speed menu shows Normal - a rate self-heal guard snaps any leaked rate back instantly. (3) Every server is content-validated before it is listed (Cloudflare block pages used to pass as 'playable' and corrupt playback / kill dub lanes). The proxy refuses non-playlist bodies with a fast fallback instead of playing garbage. (4) PiP same-to-same YouTube: landscape 16:9 window (never portrait), the video now really attaches (black-box fix), free drag + corner snap, pinch zoom, fling-to-dismiss, seekable scrub bar, tap-to-expand, swipe DOWN converts to the portrait docked card, swipe UP from the dock opens fullscreen, fullscreen swipe DOWN exits. (5) Genre chips fully fade away when scrolling the feed. (6) Watch history page rebuilt same-to-same as the YouTube You tab (history row + playlists + full list). (7) Player settings menu scrolls - all rows reachable on small screens. (8) Production 502 fixed by this deploy.",
+  "updatedAt": 1796675429794
+}
