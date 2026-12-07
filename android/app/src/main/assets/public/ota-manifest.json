@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.7.0",
+  "latestVersionCode": 13,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.7.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.7.0-unsigned.ipa",
+  "notes": "3.7.0 \u2014 SERVERS FIXED FOR GOOD: the resolver now carries 16 permanently-integrated anime providers (AniPm's NEW settlar API with sub/hardsub/dub channels, MegaPlay, JustAnime, Vidly, AnimeGG, 123Anime, MMani, KickAssAnime fsearch, Anikoto, UniqueStream, Miruro, AnimePahe, MKissa, Animeya, AniZone + the user's PhoeniX addon) \u2014 every episode resolves BOTH Japanese sub and English dub servers, with hard-sub variants when the provider ships them. Only the first fast group answered before (the 1-2-server bug) \u2014 the resolver now collects the fast lanes first. CLOUDFLARE BYPASS (ported from aniview + dango): full Chrome header impersonation, curl --http2 transport, python3 transport, per-origin cookie jars with cf_clearance reuse, DoH resolution. DNS ERROR FIXED in the app: AniList now rides the site relay (no more device-DNS blank screens), and a native DoH bridge (SecureHttp plugin) retries failed requests over DNS-over-HTTPS with TLS/SNI intact. REAL storage on Settings > Downloads (StatFs, not the invented WebView quota). Genre chips hide with the header on scroll-down. Adult content default OFF.",
+  "updatedAt": 1796596849326
+}

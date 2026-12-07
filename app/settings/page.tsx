@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronRight } from "lucide-react";
+import { avatarBackground, avatarEmoji, tFor } from "@/lib/i18n";
+import { SettingsRow, SectionLabel, Toggle, ConfirmDialog } from "@/components/ui";
+import { useSettings, useUI } from "@/lib/stores";
+import { resetAll } from "@/lib/db";
+import { haptic } from "@/lib/format";
+
+const APPEARANCE_OPTIONS = [
+  { value: "system", label: "System" },
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+] as const;
+
+export default function SettingsHub() {
+  const { settings, update, hydrated } = useSettings();
+  const showToast = useUI((s) => s.showToast);
+  const router = useRouter();
+  const [clearOpen, setClearOpen] = useState(false);
+  const t = tFor(settings.language);
+  const [name, setName] = useState("");
+
+  useEffect(() => {
+    setName(settings.loginName || settings.anilistUserName || settings.malUserName || "");
+  }, [settings.loginName, settings.anilistUserName, settings.malUserName]);
+
+  if (!hydrated) return <div className="py-16 text-center text-sm text-txt2">Loading…</div>;
+
+  const providerLabel =
+    settings.loginProvider === "google"
+      ? "Google"
+      : settings.loginProvider === "apple"
+        ? "Apple"
+        : settings.loginProvider === "facebook"
+          ? "Facebook"
+          : settings.anilistToken
+            ? "AniList"
+            : settings.malToken
+              ? "MyAnimeList"
+              : "";
+
+  const appearanceLabel = APPEARANCE_OPTIONS.find((o) => o.value === settings.theme)?.label || "System";
+
+  const cycleAppearance = () => {
+    const order = ["system", "dark", "light"] as const;
+    const next = order[(order.indexOf(settings.theme) + 1) % 3];
+    update({ theme: next });
+    showToast(`Appearance: ${APPEARANCE_OPTIONS.find((o) => o.value === next)?.label}`);
+  };
+
+  return (
+    <div className="mx-auto max-w-[640px] px-3 pb-10 sm:px-4">
+      <div className="md:hidden">
+        <h1 className="px-1 pb-3 pt-2 text-2xl font-bold">{t("nav_you")}</h1>
+      </div>
+      <h1 className="mb-4 hidden text-2xl font-bold md:block">{t("nav_you")}</h1>
+
+      {/* profile — make it yours */}
+      <button onClick={() => router.push("/profile")} className="flex w-full items-center gap-4 rounded-2xl bg-surface p-4 text-left hover:bg-surface2">
+        {settings.loginPicture || settings.anilistAvatar || settings.malAvatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={settings.loginPicture || settings.anilistAvatar || settings.malAvatar}
+            alt=""
+            className="h-14 w-14 shrink-0 rounded-full object-cover"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <span
+            className="flex h-14 w-14 items-center justify-center rounded-full text-2xl"
+            style={{ background: avatarBackground(settings.profileAvatar) }}
+          >
+            {avatarEmoji(settings.profileAvatar)}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-lg font-semibold">{settings.profileName || t("profile_guest")}</p>
+          {name ? (
+            <p className="truncate text-sm text-txt2">
+              {providerLabel ? `Signed in with ${providerLabel}` : "Signed in"}
+              {settings.loginEmail ? ` · ${settings.loginEmail}` : ""}
+            </p>
+          ) : (
+            <p className="text-sm text-txt2">{t("profile_edit")}</p>
+          )}
+        </div>
+        <ChevronRight size={18} className="shrink-0 text-txt2" />
+      </button>
+
+      {/* App section */}
+      <SectionLabel>App</SectionLabel>
+      <div className="overflow-hidden rounded-2xl">
+        <SettingsRow first title="Import/Export list" onClick={() => router.push("/settings/import-export")} />
+        <SettingsRow title="Backup & Restore" onClick={() => router.push("/settings/backup")} />
+        <SettingsRow title="Connected apps" onClick={() => router.push("/settings/connections")} />
+        <SettingsRow title={t("settings_language")} onClick={() => router.push("/settings/language")} />
+        <SettingsRow title={t("settings_network")} onClick={() => router.push("/settings/network")} />
+        <SettingsRow title="About" onClick={() => router.push("/settings/about")} />
+        <SettingsRow title="Experimental settings" onClick={() => router.push("/settings/experimental")} />
+        <SettingsRow title="Appearance" right={<button onClick={cycleAppearance} className="rounded-full bg-surface2 px-3 py-1.5 text-sm font-medium">{appearanceLabel}</button>} />
+        <SettingsRow
+          last
+          title="Check for Updates"
+          onClick={() => showToast("You're up to date!")}
+        />
+      </div>
+
+      {/* Preferences section */}
+      <SectionLabel>Preferences</SectionLabel>
+      <div className="overflow-hidden rounded-2xl">
+        <SettingsRow first title="Content settings" onClick={() => router.push("/settings/content")} />
+        <SettingsRow title="Playback settings" onClick={() => router.push("/settings/player")} />
+        <SettingsRow title="Notification settings" onClick={() => router.push("/settings/notifications")} />
+        <SettingsRow title="Subtitle settings" onClick={() => router.push("/settings/subtitles")} />
+        <SettingsRow title="Download settings" onClick={() => router.push("/settings/downloads")} />
+        <SettingsRow title="Haptics" right={<Toggle checked={settings.haptics} onChange={(v) => update({ haptics: v })} label="Haptics" />} />
+        <SettingsRow last danger title="Clear data" onClick={() => setClearOpen(true)} />
+      </div>
+
+      <p className="mt-6 px-1 text-xs leading-relaxed text-txt2">
+        ARCANE works fully without an account. Your lists, progress, and settings stay on this device unless you connect an external service
+        like AniList or MyAnimeList.
+      </p>
+
+      <ConfirmDialog
+        open={clearOpen}
+        title="Clear data"
+        body="You'll lose your anime list, watch history, search history, and cached files. Are you sure you want to start fresh?"
+        confirmLabel="Clear"
+        onCancel={() => setClearOpen(false)}
+        onConfirm={async () => {
+          await resetAll();
+          setClearOpen(false);
+          showToast("Whoosh! All data cleared.");
+        }}
+      />
+    </div>
+  );
+}

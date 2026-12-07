@@ -1,0 +1,2902 @@
+
+      :root {
+        color-scheme: dark;
+        --bg: #101114;
+        --surface: #17191f;
+        --surface-2: #20232b;
+        --surface-3: #292d37;
+        --text: #f4f7fb;
+        --muted: #a7afbd;
+        --subtle: #7f8897;
+        --line: #343a46;
+        --line-strong: #4e5668;
+        --accent: #a9c2ff;
+        --accent-2: #c8d6f5;
+        /* r36: accent as TEXT rides this token (see html[data-look] below);
+           outside a look it mirrors --accent byte-for-byte. */
+        --accent-ink: var(--accent);
+        --success: #4cc38a;
+        --danger: #ff6262;
+        --warn: #e0a24a;
+        --shadow: 0 18px 50px rgba(0, 0, 0, 0.34);
+        --radius: 10px;
+        --space-1: 4px;
+        --space-2: 8px;
+        --space-3: 12px;
+        --space-4: 16px;
+        --space-6: 24px;
+        --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f4f6fa;
+        --surface: #ffffff;
+        --surface-2: #edf1f7;
+        --surface-3: #e4eaf3;
+        --text: #151821;
+        --muted: #5d6675;
+        --subtle: #7b8493;
+        --line: #d5dce8;
+        --line-strong: #aeb8ca;
+        --accent: #6f8fd8;
+        --accent-2: #8da4dc;
+        --success: #2f9e66;
+        --danger: #b4232d;
+        --warn: #a06a14;
+        --shadow: 0 18px 44px rgba(38, 50, 76, 0.12);
+      }
+
+      :root[data-theme="light"] .provider-tag-best {
+        color: #1d4ed8;
+      }
+
+      * {
+        box-sizing: border-box;
+        /* Task 547: suppress the mobile default tap flash (translucent blue box that
+           appears on tap and fades) — the persistent .on/.active/.selected states are
+           the site's own tap feedback; matches chip/style.css and the injected dialog
+           rows in configure.js. */
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: var(--bg);
+      }
+
+      /* Task 108: nothing may ever pan the page sideways. On iPhone the
+         Formatter tab slid 137px (Playback 6px) because a tab-head subtitle
+         line measured ~511px against a 358px viewport — sections looked cut
+         off and "too narrow" next to Filtering. Root causes are fixed in
+         .tab-head; this is the hard guard. `clip` (unlike `hidden`) does not
+         create a scroll container, so sticky/positioned children keep working. */
+      html, body {
+        overflow-x: clip;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button {
+        color: inherit;
+      }
+
+
+      /* iOS Safari auto-zooms the page when a focused field's font-size is
+         under 16px. Coarse pointers (phones/tablets) get a flat 16px; fine
+         pointers keep the per-field sizes. */
+      @media (pointer: coarse) {
+        input,
+        textarea,
+        select {
+          font-size: 16px !important;
+        }
+      }
+
+      .app-shell {
+        width: min(1180px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: var(--space-6) 0 var(--space-6);
+      }
+
+      /* ── topbar ──────────────────────────────────────────── */
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-4);
+        margin-bottom: var(--space-4);
+      }
+
+      /* Task 516 (owner: "Also remove this small gap above of stream badge, badge and regex
+         options"): the topbar's 16px bottom margin reads as a floating dead strip above the
+         Stream Badge pane's FULL-BLEED embed box (the pane's .content has padding 0 there).
+         The flush class zeroes the margin ONLY while that pane is active — configure.js adds
+         it conditionally — so every other tab renders the topbar byte-identically. */
+      .topbar.topbar-flush { margin-bottom: 0; }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-3);
+        color: var(--text);
+        text-decoration: none;
+      }
+
+      .brand img {
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius);
+        background: var(--surface-2);
+      }
+
+      .brand-mark {
+        display: grid;
+        gap: 1px;
+      }
+
+      .brand-name {
+        color: var(--text);
+        font-size: 0.98rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+
+      .brand-subtitle {
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 500;
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+      }
+
+      .icon-button,
+      .button {
+        min-height: 38px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        color: var(--text);
+        background: color-mix(in srgb, var(--surface) 90%, transparent);
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+          border-color 140ms var(--ease),
+          background 140ms var(--ease),
+          transform 140ms var(--ease),
+          box-shadow 200ms var(--ease);
+      }
+
+      .icon-button {
+        width: 38px;
+        padding: 0;
+        color: var(--muted);
+      }
+
+      .button {
+        padding: 0 14px;
+      }
+
+      .button.primary {
+        border-color: transparent;
+        color: #111827;
+        background: var(--accent);
+        font-weight: 700;
+        min-height: 44px;
+      }
+
+      .button.primary:not(:disabled):hover {
+        box-shadow: var(--shadow);
+        transform: translateY(-1px);
+      }
+
+      .button.ghost {
+        color: var(--muted);
+      }
+
+      .button:disabled,
+      .icon-button:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+
+      /* Refresh-status button while a status fetch is in flight */
+      .icon-button.is-spinning svg {
+        animation: icon-spin 0.9s linear infinite;
+      }
+      @keyframes icon-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      .button:not(:disabled):hover,
+      .icon-button:not(:disabled):hover {
+        border-color: var(--line-strong);
+        transform: translateY(-1px);
+      }
+
+      
+      .section {
+        padding: var(--space-4);
+        min-width: 0;
+        border-radius: var(--radius);
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        box-shadow: var(--shadow);
+      }
+
+      .summary-panel {
+        padding: var(--space-4);
+        border-radius: var(--radius);
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        box-shadow: var(--shadow);
+      }
+
+      /* single-row section header */
+      .section-header {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        margin-bottom: var(--space-3);
+      }
+
+      .section-title {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        margin: 0;
+        font-size: 0.86rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+
+      .section-title svg {
+        color: var(--subtle);
+      }
+
+      .section-meta {
+        color: var(--subtle);
+        font-size: 0.8rem;
+        font-weight: 500;
+        margin-left: auto;
+      }
+      .clear-button {
+        min-height: 26px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 0.76rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease), background 120ms var(--ease);
+      }
+
+      .clear-button:hover:not(:disabled) {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+      }
+
+      .clear-button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      /* Task 103: toggled state for preview-toolbar buttons (Used only) */
+      .clear-button.is-active {
+        color: var(--accent-ink);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+
+      /* Task 150: formatter editor toolbar — the four actions (Import /
+         Export / Save / Reset) share ONE horizontal line: nowrap + tightened
+         padding, per user report (flexWrap let them drop to two lines when
+         the Modified pill or a narrow viewport crowded the row). The dirty
+         pill owns its own line under the actions so it can never wrap them. */
+      .editor-toolbar {
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .editor-toolbar-actions {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        /* Task 169: "Save modified" widens the primary action — tiny phones
+           may overflow the nowrap row, so scroll horizontally instead of
+           clipping (Task 150's never-wraps contract holds; the scrollbar is
+           hidden, touch/wheel scrolling still reaches every action). */
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .editor-toolbar-actions::-webkit-scrollbar { display: none; }
+
+      .editor-toolbar-actions .tool-button {
+        flex: 0 0 auto;
+        min-width: 0;
+        white-space: nowrap;
+        padding: 0 10px;
+      }
+
+      .editor-toolbar-status {
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      @media (max-width: 420px) {
+        .editor-toolbar-actions { gap: 4px; }
+        .editor-toolbar-actions .tool-button { padding: 0 8px; font-size: 0.72rem; }
+      }
+
+      /* Task 149: formatter editor toolbar actions. Ghost buttons with a
+         NEUTRAL hover — the danger-red hover of .clear-button reads as
+         destructive, which Import/Export/Save/Reset are not. Save is the
+         row's primary action and carries the accent tint. */
+      .tool-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-height: 28px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease), background 120ms var(--ease), transform 120ms var(--ease);
+      }
+
+      .tool-button:hover:not(:disabled) {
+        border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+        background: var(--surface-3);
+        color: var(--text);
+      }
+
+      .tool-button:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+
+      .tool-button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .tool-button svg {
+        flex-shrink: 0;
+      }
+
+      .tool-button.is-primary {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+        background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+        color: var(--accent-ink);
+      }
+
+      .tool-button.is-primary:hover:not(:disabled) {
+        border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+        background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
+        color: var(--accent-ink);
+      }
+
+      /* Task 149: inline "Modified — Save to keep" indicator, shown at the
+         end of the toolbar row while the editor diverges from the applied
+         template. Accent-tinted, subtle, non-blocking. */
+      .dirty-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-left: auto;
+        min-height: 24px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        color: var(--accent-ink);
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+        /* Task 169: the pill is a real BUTTON — tapping it saves the modified
+           templates into the saved format the editor is editing. Buttons do
+           not inherit the font family and ship a default cursor, so both are
+           explicit here. */
+        cursor: pointer;
+        font-family: inherit;
+      }
+
+      .dirty-pill:hover {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+
+      /* presets,  muted pill row */
+      .preset-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+        margin-bottom: var(--space-3);
+      }
+
+      .preset-chip {
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        padding: 4px 10px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color 120ms var(--ease), background 120ms var(--ease);
+        white-space: nowrap;
+      }
+
+      .preset-chip:hover {
+        color: var(--text);
+        background: var(--surface-2);
+      }
+
+      .preset-chip.is-active {
+        color: var(--accent-ink);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+
+      /* formatter preview cards */
+      .formatter-preview {
+        display: grid;
+        gap: 10px;
+        margin-top: 10px;
+      }
+
+      /* Task 101: scenario configuration grid (formatter Preview tab) */
+      .scenario-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 12px;
+      }
+
+      .scenario-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .scenario-field-label {
+        font-size: 0.72rem;
+        color: var(--subtle);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      .scenario-field input,
+      .scenario-field select {
+        width: 100%;
+        /* Task 520: a flex item's min-width:auto is the item's min-content — the Tracks
+           input's long unbreakable value ("en:TrueHD:7.1:default, …") measured 432px of
+           min-content on a 326px card and blew the box open even with the grid clamped.
+           min-width:0 lets the input shrink to its field; the value scrolls INSIDE. */
+        min-width: 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.86rem;
+      }
+
+      .scenario-field input:focus,
+      .scenario-field select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+
+      .scenario-field-hint {
+        font-size: 0.7rem;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+
+      @media (max-width: 720px) {
+        .scenario-grid {
+          /* Task 520 (owner, IMG_5504/5505: the formatter preview Tracks tab
+             "going out of boxes"): the bare 1fr is minmax(auto, 1fr) — the
+             track's MIN is the items' min-content contribution, and a tracks
+             input's long unbreakable value ("en:TrueHD:7.1:default, …")
+             measured min-content 432px on a 326px card, blowing the grid
+             (and the input) past the box edge. minmax(0, 1fr) = the desktop
+             rule's own clamp — the track can never exceed its container. */
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .stream-card {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface-2);
+        padding: 10px 12px;
+        overflow: hidden;
+      }
+
+      .stream-card-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .stream-card-badge {
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--accent-ink);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        border-radius: 999px;
+        padding: 2px 8px;
+      }
+
+      .stream-card-error {
+        font-size: 0.74rem;
+        color: var(--danger);
+      }
+
+      .stream-card-name {
+        font-size: 0.88rem;
+        font-weight: 700;
+        color: var(--text);
+        line-height: 1.45;
+        margin-bottom: 4px;
+        overflow-wrap: anywhere;
+      }
+
+      .stream-card-desc {
+        font-size: 0.78rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--muted);
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      /* ── provider matrix ─────────────────────────────────── */
+      .provider-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: var(--space-2);
+      }
+
+      .provider-card {
+        position: relative;
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-left: 2px solid transparent;
+        border-radius: 9px;
+        background: var(--surface-2);
+        cursor: pointer;
+        padding: 10px 12px;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        transition:
+          border-color 140ms var(--ease),
+          box-shadow 200ms var(--ease),
+          transform 140ms var(--ease);
+      }
+
+      .provider-card.is-selected {
+        border-left-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
+      }
+
+      .provider-card:hover {
+        border-color: var(--line-strong);
+        box-shadow: var(--shadow);
+        transform: translateY(-1px);
+      }
+      .quality-pill {
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--surface-2);
+        cursor: pointer;
+        padding: 9px 12px;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        transition:
+          border-color 140ms var(--ease),
+          background 140ms var(--ease),
+          box-shadow 200ms var(--ease),
+          transform 140ms var(--ease);
+      }
+
+      .quality-pill.is-selected {
+        border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+        background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+      }
+
+      .quality-pill:hover {
+        border-color: var(--line-strong);
+        box-shadow: var(--shadow);
+        transform: translateY(-1px);
+      }
+
+      .quality-pill .provider-name {
+        font-size: 0.86rem;
+      }
+
+      .provider-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+      }
+
+      .provider-name {
+        color: var(--text);
+        font-weight: 600;
+        font-size: 0.9rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .check-dot {
+        width: 18px;
+        height: 18px;
+        border: 1px solid var(--line-strong);
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: transparent;
+        flex-shrink: 0;
+        transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+      }
+
+      .is-selected .check-dot {
+        border-color: var(--accent);
+        color: #111827;
+        background: var(--accent);
+      }
+
+      .provider-tags {
+        display: block;
+        max-height: 4.48em;
+        overflow: hidden;
+        color: var(--subtle);
+        font-size: 0.72rem;
+        line-height: 1.4;
+        word-break: break-word;
+      }
+
+      .provider-tag-lead {
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+
+      .provider-tag-best {
+        color: #60a5fa;
+        font-weight: 800;
+      }
+
+      .provider-tag-rest {
+        min-width: 0;
+      }
+
+      /* ── per-source quality-limit drawer ─────────────────── */
+      .quality-drawer-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: var(--space-3) 0 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 6px 12px;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease), background 120ms var(--ease);
+      }
+
+      .quality-drawer-toggle:hover {
+        color: var(--text);
+        border-color: var(--line-strong);
+        background: var(--surface-3);
+      }
+
+      .quality-drawer-toggle .count {
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+
+      .quality-drawer {
+        margin-top: var(--space-2);
+        padding: var(--space-3);
+        border-radius: var(--radius);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        display: grid;
+        gap: var(--space-3);
+      }
+
+      /* Task 522 (owner: "when pressing per source cap its opening too slow"): the
+         drawer is KEEP-MOUNTED after its first open and hides through [hidden] —
+         this rule is REQUIRED because the class's display:grid above would beat
+         the UA's [hidden] { display: none }. Every reopen after the first is a
+         pure visibility flip with zero mounting. */
+      .quality-drawer[hidden] {
+        display: none;
+      }
+
+      /* Task 522 (owner: "add search option for sources in per source cap … same
+         like search in sources sections"): the drawer's own search row, styled
+         like the Sources wall's search row. */
+      .quality-drawer-search {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .quality-drawer-search input {
+        flex: 1 1 170px;
+        min-width: 130px;
+      }
+
+      .quality-drawer-hint {
+        margin: -6px 0 0;
+        color: var(--subtle);
+        font-size: 0.74rem;
+      }
+
+      .quality-drawer-empty {
+        margin: 0;
+        color: var(--subtle);
+        font-size: 0.84rem;
+      }
+
+      /* Task 522: offscreen source sections skip layout/paint (content-visibility)
+         so scrolling the ~82-section drawer stays smooth; contain-intrinsic-size
+         keeps a stable placeholder height before first render (auto keeps the
+         last-rendered size afterwards). Unsupported engines ignore both. */
+      .quality-drawer-section {
+        display: grid;
+        gap: var(--space-2);
+        content-visibility: auto;
+        contain-intrinsic-size: auto 240px;
+      }
+
+      .quality-drawer-heading {
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .quality-limits-grid {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .quality-limit-item {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: center;
+        gap: var(--space-2);
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-3);
+      }
+
+      .quality-limit-item .cap-label {
+        color: var(--muted);
+        font-size: 0.74rem;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      /* 1440p tier: the per-source caps grid is six cells now — wrap to 3-up
+         on narrow main columns so label + input + toggle never squeeze. */
+      @media (max-width: 1100px) {
+        .quality-limits-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+
+      .quality-limit-field {
+        position: relative;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .quality-limit-field input {
+        width: 100%;
+        padding: 5px 4px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.8rem;
+        font-weight: 700;
+        text-align: center;
+        -moz-appearance: textfield;
+        -webkit-appearance: textfield;
+        appearance: textfield;
+      }
+
+      .quality-limit-field input::-webkit-outer-spin-button,
+      .quality-limit-field input::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+
+      .quality-limit-field input::placeholder {
+        color: transparent;
+      }
+
+      .quality-limit-field input:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px rgba(169, 194, 255, 0.3);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+      }
+
+      .quality-limit-field input:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .quality-limit-field .inf-badge {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--subtle);
+        font-size: 0.85rem;
+        pointer-events: none;
+        opacity: 0;
+      }
+
+      .quality-limit-field input:placeholder-shown ~ .inf-badge {
+        opacity: 1;
+      }
+
+      /* Task 436 (user, uiverse reference): the switch upgraded to the
+         raised-thumb pill look — SAME theme colors as before (off = danger
+         mix, on = accent, white thumb), SAME markup (button.toggle-switch
+         .is-on) and click/aria behavior. The new look: hard outline ink
+         (rides --text so it inverts cleanly per theme), circular thumb
+         resting on a hard shadow that raises further on hover.
+         Task 437 (user, "make the width little more … make little smaller
+         its too big … make it look same to same"): the footprint rescaled
+         to the reference's true 2:1 pill geometry — 34×20 → 36×18 (a
+         little wider, a little shorter), thumb/lift/shadow all ride the
+         vars so the raised-thumb look is untouched. */
+      .toggle-switch {
+        --switch_width: 36px;
+        --switch_height: 18px;
+        --outline_color: var(--text);
+        --thumb_color: #fff;
+        --track_color: #a45055;
+        --track_color: color-mix(in srgb, var(--danger) 55%, var(--line));
+        --track_active_color: var(--accent);
+        flex: none;
+        width: var(--switch_width);
+        height: var(--switch_height);
+        padding: 0;
+        border: 2px solid var(--outline_color);
+        border-radius: var(--switch_height);
+        background-color: var(--track_color);
+        cursor: pointer;
+        position: relative;
+        transition: background-color 0.15s var(--ease);
+      }
+
+      .toggle-switch:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .toggle-switch::after {
+        content: "";
+        box-sizing: border-box;
+        position: absolute;
+        height: var(--switch_height);
+        width: var(--switch_height);
+        border: 2px solid var(--outline_color);
+        border-radius: 100%;
+        left: -2px;
+        bottom: -2px;
+        background-color: var(--thumb_color);
+        transform: translateY(-3px);
+        box-shadow: 0 3px 0 var(--outline_color);
+        transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
+      }
+
+      /* Raise thumb when hovered */
+      .toggle-switch:hover::after {
+        transform: translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      .toggle-switch.is-on {
+        background-color: var(--track_active_color);
+      }
+
+      .toggle-switch.is-on::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-3px);
+      }
+
+      /* Raise thumb when hovered & on */
+      .toggle-switch.is-on:hover::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      /* ── summary / install panel ─────────────────────────── */
+      .summary-title {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        margin: 0 0 var(--space-3);
+        font-size: 0.86rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .option-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: var(--surface-2);
+        font-size: 0.86rem;
+        font-weight: 600;
+      }
+
+      .option-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--text);
+      }
+
+      /* Task 436: the .switch variant gets the same raised-thumb look at
+         its own footprint (off = muted mix, on = accent — the same colors
+         it always had, still theme-driven). Task 437: rescaled to the
+         reference's 2:1 pill geometry — 38×22 → 40×19 (a little wider,
+         clearly smaller), same vars-driven thumb/lift/shadow. */
+      .switch {
+        --switch_width: 40px;
+        --switch_height: 19px;
+        --outline_color: var(--text);
+        --thumb_color: #fff;
+        --track_color: color-mix(in srgb, var(--muted) 40%, transparent);
+        --track_active_color: var(--accent);
+        flex: none;
+        width: var(--switch_width);
+        height: var(--switch_height);
+        padding: 0;
+        border: 2px solid var(--outline_color);
+        border-radius: var(--switch_height);
+        background-color: var(--track_color);
+        cursor: pointer;
+        position: relative;
+        transition: background-color 0.15s var(--ease);
+      }
+
+      .switch:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .switch::after {
+        content: "";
+        box-sizing: border-box;
+        position: absolute;
+        height: var(--switch_height);
+        width: var(--switch_height);
+        border: 2px solid var(--outline_color);
+        border-radius: 100%;
+        left: -2px;
+        bottom: -2px;
+        background-color: var(--thumb_color);
+        transform: translateY(-3px);
+        box-shadow: 0 3px 0 var(--outline_color);
+        transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
+      }
+
+      .switch:hover::after {
+        transform: translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      .switch.is-on {
+        background-color: var(--track_active_color);
+      }
+
+      .switch.is-on::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-3px);
+      }
+
+      .switch.is-on:hover::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      .option-block {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: var(--surface-2);
+      }
+
+      .option-block .option-label {
+        font-size: 0.86rem;
+        font-weight: 600;
+      }
+
+      .segmented {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 8px;
+        background: var(--surface-3);
+      }
+
+      .segmented-btn {
+        flex: 1;
+        min-height: 32px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.14s var(--ease), color 0.14s var(--ease);
+      }
+
+      .segmented-btn:hover {
+        color: var(--text);
+      }
+
+      .segmented-btn.is-active {
+        background: var(--accent);
+        color: #111827;
+        font-weight: 700;
+      }
+
+      /* Task 306 (user img 5226): the formatter section tabs grow into a real
+         tool box — the control stretches beside the section title instead of
+         hugging its labels, the buttons got taller touch targets, and
+         Preview (the read-mostly tab) owns the widest share. Editor stays
+         first, Saved stays in the middle. Scoped to .formatter-tabs so the
+         scenario/group/sort/timeout segmented controls keep their compact
+         size. */
+      .formatter-tabs {
+        flex: 1 1 300px;
+        max-width: 540px;
+        gap: 5px;
+        padding: 5px;
+        border-radius: 9px;
+      }
+
+      /* Task 307 (user img 5227): 42px read as chunky — dialed to the
+         in-between: a little bigger than the original 32px, smaller than
+         Task 306's 42px. */
+      .formatter-tabs .segmented-btn {
+        min-height: 36px;
+        padding: 0 14px;
+        font-size: 0.84rem;
+        letter-spacing: 0.01em;
+      }
+
+      /* User order: Editor (1fr) → Saved (1fr, middle) → Preview (1.5fr). */
+      .formatter-tabs .segmented-btn[data-tab="preview"] {
+        flex: 1.5;
+      }
+
+      .size-fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: var(--space-2);
+      }
+
+      .size-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .size-field label {
+        font-size: 0.72rem;
+        color: var(--subtle);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+
+      .size-field input {
+        width: 100%;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.86rem;
+        -moz-appearance: textfield;
+        appearance: textfield;
+      }
+
+      .size-field input::-webkit-outer-spin-button,
+      .size-field input::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+
+      .size-field input:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+      }
+
+      .size-field select {
+        width: 100%;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.86rem;
+      }
+
+      .size-field select:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+      }
+
+      
+      .option-row > .option-label {
+        white-space: nowrap;
+      }
+      .status-line {
+        min-height: 32px;
+        margin: var(--space-3) 0;
+        color: var(--muted);
+        font-size: 0.84rem;
+        line-height: 1.45;
+      }
+
+      .status-line.is-warning {
+        color: var(--danger);
+      }
+      .action-row {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--space-2);
+      }
+
+      .install-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        place-items: center;
+        padding: var(--space-4);
+        background: rgba(7, 8, 11, 0.72);
+        backdrop-filter: blur(8px);
+        animation: modal-backdrop-in 160ms var(--ease) both;
+      }
+
+      .install-modal {
+        width: min(100%, 480px);
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+        padding: var(--space-4);
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius);
+        outline: none;
+        background: var(--surface);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+        animation: modal-panel-in 180ms var(--ease) both;
+      }
+
+      .install-modal:focus-visible {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent), 0 24px 80px rgba(0, 0, 0, 0.42);
+      }
+
+      .install-modal-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-3);
+        margin-bottom: var(--space-4);
+      }
+
+      .install-modal-title {
+        margin: 0;
+        font-size: 1.2rem;
+        line-height: 1.2;
+      }
+
+      .install-modal-close {
+        min-height: 36px;
+        padding: 0 10px;
+        color: var(--muted);
+      }
+
+      .install-modal-state {
+        display: grid;
+        gap: var(--space-3);
+      }
+
+      .install-modal-state h3 {
+        margin: 0;
+        font-size: 1rem;
+      }
+
+      .install-modal-copy {
+        margin: 0;
+        color: var(--subtle);
+        font-size: 0.84rem;
+        line-height: 1.55;
+      }
+
+      .install-modal-actions {
+        /* Task 209: the actions row sat flush against the last form field
+           (user screenshot img_5063 — password box touching Cancel in the
+           Load Saved Configuration dialog). Give every modal a real gap. */
+        margin-top: var(--space-4);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-2);
+      }
+
+      @keyframes modal-backdrop-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+
+      @keyframes modal-panel-in {
+        from { opacity: 0; transform: translateY(8px) scale(0.985); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+
+      
+      @media (max-width: 980px) {        .summary-panel .status-line {
+          display: none;
+        }
+
+        .summary-panel .button.primary {
+          display: none;
+        }
+        .provider-grid {
+          grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        }
+      }
+
+      @media (max-width: 720px) {
+        .app-shell {
+          width: min(100% - 20px, 1180px);
+          padding-top: var(--space-3);
+          padding-bottom: 0;
+        }
+
+        .topbar {
+          align-items: flex-start;
+          flex-wrap: wrap;
+          gap: 10px;
+        }
+
+        .brand-subtitle {
+          display: none;
+        }
+
+        .section-header {
+          flex-wrap: wrap;
+          row-gap: 8px;
+        }
+
+        .preset-bar {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          scroll-snap-type: x proximity;
+          -webkit-overflow-scrolling: touch;
+          scrollbar-width: none;
+        }
+
+        .preset-bar::-webkit-scrollbar {
+          display: none;
+        }
+
+        .preset-chip {
+          flex: 0 0 auto;
+          scroll-snap-align: start;
+        }
+
+        .provider-grid {
+          grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        }
+
+        .top-actions {
+          flex-wrap: wrap;
+        }
+      }
+
+      @media (max-width: 560px) {
+        .install-modal-actions {
+          grid-template-columns: 1fr;
+        }
+
+        .quality-limits-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: var(--space-2);
+        }
+
+        .quality-limit-item {
+          grid-template-columns: 1fr auto;
+          grid-template-areas:
+            "label label"
+            "field switch";
+          gap: 4px 8px;
+          padding: 8px;
+        }
+
+        .quality-limit-item .cap-label {
+          grid-area: label;
+        }
+
+        .quality-limit-field {
+          grid-area: field;
+        }
+
+        .quality-limit-item .toggle-switch {
+          grid-area: switch;
+          align-self: center;
+        }
+
+        .quality-limit-field input {
+          padding: 6px 4px;
+        }
+
+        .quality-drawer-toggle {
+          width: 100%;
+          justify-content: center;
+        }
+
+        /* Task 307 (user img 5227): the scenario-fields tab strip (6 tabs)
+           overflowed its card on phones — "Release" landed outside the box
+           (flex items refuse to shrink below their label's min-content).
+           Task 515 (owner: "Fix this not fitting properly in formatter
+           section for this, its showing our of box, fix properly to fit"):
+           the edge-to-edge SCROLL still read as broken — the nowrap row's
+           min-content forced the whole card wider than the phone, so the
+           strip, the track inputs and their hints ALL bled past the screen
+           edge (IMG_5481). Segmented rows now WRAP into full-width toolbar
+           rows that fit inside the card edge-to-end: buttons keep natural
+           width and fill their row (8 field tabs wrap to 2 rows of 4 on a
+           390px phone), the card never grows past the viewport again. */
+        .segmented {
+          flex-wrap: wrap;
+        }
+
+        .segmented-btn {
+          flex: 1 1 auto;
+          min-height: 36px;
+          font-size: 0.8rem;
+          white-space: nowrap;
+        }
+
+        /* Task 306: on phones the formatter tool box takes the full row
+           under the section title — Preview still the widest of the three.
+           Task 307 (user img 5227): 48px was too tall — in-between sizing,
+           a little bigger than the original 36px, smaller than Task 306. */
+        .formatter-tabs {
+          flex-basis: 100%;
+          max-width: none;
+        }
+
+        .formatter-tabs .segmented-btn {
+          flex: 1;
+          min-height: 40px;
+          font-size: 0.85rem;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .install-modal-backdrop,
+        .install-modal {
+          animation: none;
+        }
+      }
+
+      .help-icon {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        /* Task 537: the glyph rode fixed white rgba tones — invisible in the light tone
+           (Glacier/Snow paint near-white option rows); the mixes flip with --text. */
+        background: color-mix(in srgb, var(--text) 12%, transparent);
+        color: color-mix(in srgb, var(--text) 62%, transparent);
+        font-size: 10px;
+        font-weight: 700;
+        cursor: help;
+        margin-left: 5px;
+        user-select: none;
+        flex-shrink: 0;
+        line-height: 1;
+      }
+
+      /* Pure-CSS tooltip: survives React re-renders since nothing is injected into the DOM */
+      .help-icon::after {
+        content: attr(data-tooltip);
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 8px);
+        transform: translateX(-50%);
+        background: #181a1f;
+        color: #e4e6ea;
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 12px;
+        font-weight: 400;
+        white-space: normal;
+        width: 240px;
+        max-width: min(280px, 90vw);
+        text-align: left;
+        line-height: 1.5;
+        z-index: 100;
+        pointer-events: none;
+        box-shadow: 0 6px 24px rgba(0,0,0,0.5);
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 140ms var(--ease);
+      }
+
+      .help-icon:hover::after,
+      .help-icon:focus-visible::after {
+        opacity: 1;
+        visibility: visible;
+      }
+
+    
+
+      /* ── dashboard shell ──
+         Task 578: the sidebar is a three-state slide bar. --sidebar-w 272 →
+         268 (the demo's --lantern-w; owner: "shrink the large size of
+         extended slide bar size to little small size its too big. Shrink
+         little bit of space from the right side") and --sidebar-collapsed
+         72 → 76 (the demo's --lantern-collapsed-w, the small logo bar). */
+      :root { --radius-lg: 14px; --ease-spring: cubic-bezier(0.34,1.56,0.64,1); --sidebar-w: 268px; --sidebar-collapsed: 76px; }
+      .app-layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0,1fr); min-height: 100vh; transition: grid-template-columns 280ms var(--ease); }
+      .app-layout.is-collapsed { grid-template-columns: var(--sidebar-collapsed) minmax(0,1fr); }
+      /* Task 578: hidden state — any display press slides the bar shut. The
+         visibility flip is delayed so the 280ms width collapse stays visible. */
+      .app-layout.is-hidden { grid-template-columns: 0px minmax(0,1fr); }
+      .app-layout.is-hidden .sidebar { border-right-color: transparent; visibility: hidden; transition: visibility 0s 300ms; }
+      .app-layout.is-hidden .topbar-hamburger { display: grid; }
+      .sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--line); overflow: hidden; z-index: 40; contain: layout; }
+      .sidebar-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); min-height: 64px; }
+      .sidebar-brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; color: var(--text); text-decoration: none; overflow: hidden; }
+      .sidebar-brand img { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); flex-shrink: 0; }
+      .sidebar-brand-text { display: grid; gap: 1px; min-width: 0; white-space: nowrap; overflow: hidden; transition: opacity 150ms var(--ease); }
+      .is-collapsed .sidebar-head { justify-content: space-between; padding: 0 6px; gap: 4px; }
+      /* Task 578: the mini bar keeps the LOGO (owner: "small logo slide bar")
+         — only the text hides; the three-dot stays to extend it. */
+      .is-collapsed .sidebar-brand { display: flex; flex: 1; justify-content: center; }
+      .is-collapsed .sidebar-brand-text { display: none; }
+      .is-collapsed .sidebar-brand img { width: 30px; height: 30px; }
+      .is-collapsed .collapse-btn { width: 30px; height: 30px; }
+      .collapse-btn { width: 36px; height: 36px; flex-shrink: 0; display: grid; place-items: center; border: none; background: transparent; cursor: pointer; color: var(--muted); transition: color 160ms var(--ease), transform 160ms var(--ease); }
+      .collapse-btn:hover { color: var(--text); }
+      .collapse-btn:active { transform: scale(0.94); }
+      .sidebar-nav { flex: 1; padding: 14px 10px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; scrollbar-width: thin; }
+      .nav-label { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--subtle); padding: 10px 10px 4px; white-space: nowrap; overflow: hidden; transition: opacity 150ms var(--ease); }
+      .is-collapsed .nav-label { opacity: 0; height: 0; padding: 0; overflow: hidden; }
+      .nav-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 0 12px 0 14px; border: none; border-radius: 10px; background: transparent; color: var(--muted); font-size: 0.88rem; font-weight: 600; cursor: pointer; text-align: left; white-space: nowrap; position: relative; transition: background 160ms var(--ease), color 160ms var(--ease); }
+      .nav-item:hover { background: var(--surface-2); color: var(--text); }
+      .nav-item.is-active { background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); color: var(--text); }
+      .nav-item.is-active::before { content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 22px; border-radius: 999px; background: var(--accent); }
+      .nav-item:disabled { opacity: 0.45; cursor: not-allowed; }
+      .nav-item svg { flex-shrink: 0; width: 18px; height: 18px; }
+      .nav-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: opacity 150ms var(--ease); }
+      .is-collapsed .nav-item span { opacity: 0; pointer-events: none; width: 0; overflow: hidden; transition-delay: 0ms; }
+      .app-layout:not(.is-collapsed) .nav-item span { transition-delay: 180ms; }
+      .app-layout:not(.is-collapsed) .nav-label { transition-delay: 180ms; }
+      .app-layout:not(.is-collapsed) .sidebar-brand-text { transition-delay: 180ms; }
+      .is-collapsed .nav-item { justify-content: center; padding: 0; align-items: center; gap: 0; transition: none; }
+      .is-collapsed .nav-item.is-active::before { display: none; }
+      .nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 999px; background: var(--surface-3); color: var(--subtle); font-size: 0.72rem; font-weight: 700; transition: opacity 180ms var(--ease); }
+      .is-collapsed .nav-badge { display: none; }
+      .nav-item.is-active .nav-badge { background: var(--accent); color: #111827; }
+      .sidebar-foot { padding: 12px 10px 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+      .account-chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; transition: opacity 180ms var(--ease); }
+      /* Task 198 (img 5052): the chip is a real <button> (Save Configuration
+         shortcut) — reset the UA button chrome so it renders identically to
+         the old div, plus honest hover/disabled affordances. */
+      button.account-chip { font: inherit; color: inherit; text-align: left; cursor: pointer; appearance: none; -webkit-appearance: none; }
+      button.account-chip:hover:not(:disabled) { opacity: 0.85; }
+      button.account-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      button.account-chip:disabled { cursor: default; opacity: 0.7; }
+      .is-collapsed .account-chip { justify-content: center; padding: 10px; }
+      .is-collapsed .account-chip > div { display: none; }
+      .account-avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, var(--surface-3)); color: var(--accent-ink); flex-shrink: 0; }
+      .account-meta { min-width: 0; display: grid; gap: 1px; }
+      .account-name { font-size: 0.84rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .account-sub { font-size: 0.72rem; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .main-col { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+      .topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; padding: 0 24px; min-height: 64px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(16px) saturate(1.2); border-bottom: 1px solid var(--line); }
+      .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+      .topbar-hamburger { display: none; width: 40px; height: 40px; place-items: center; border: none; background: transparent; cursor: pointer; color: var(--muted); transition: color 160ms var(--ease); }
+      .topbar-hamburger:hover { color: var(--text); }
+      .topbar-title { display: grid; gap: 1px; min-width: 0; }
+      .topbar-title h1 { margin: 0; font-size: 1rem; font-weight: 800; letter-spacing: -0.015em; line-height: 1.1; }
+      .topbar-title p { margin: 0; font-size: 0.78rem; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }      /* Task 107: 1100px kept every tab (Formatter's Editor/Saved/Preview
+         included) squeezed on wide screens — the content column now opens up
+         to 1680px, so the Formatter sections span the same full width as
+         Filtering and both breathe on large monitors. */
+      .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
+      /* Task 471: persistent Status embed host — a sibling of .content (the
+         pane remounts per tab switch by design, the embed must not). Mirrors
+         .content's geometry so .status-embed-box's negative side margins land
+         full-bleed identically; takes the remaining column height on the
+         Status tab (.content shrinks to its header there). */
+      .status-embed-host { flex: 1 1 auto; padding: 0 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; min-width: 0; }
+      /* Task 510: persistent Stream Badges embed host — the same sibling law
+         as .status-embed-host (the pane remounts per tab switch by design,
+         the Chip editor must keep its in-progress pack design alive). Same
+         geometry so the box's negative side margins land full-bleed. */
+      .badges-embed-host { flex: 1 1 auto; padding: 0 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; min-width: 0; }
+      /* r26 (user: "fix all other sections gaps too close and too far gaps"):
+         stacked section cards inside a tab pane had NO gap at all — two
+         neighbouring cards' padding merged into one lighter band and the
+         cards visually fused (the Themes pane was the worst case; the other
+         panes space via .stack grids, which this rule never touches — it
+         only matches DIRECT children of a pane wrapper). One honest 16px
+         page-background gap between every stacked card. */
+      .content > div > .section:not(:first-child) { margin-top: 16px; }
+      .tab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+      /* Task 108: the title cell must be allowed to shrink — without
+         min-width:0 the subtitle's 60ch cap (~511px) widened the cell past
+         narrow viewports and panned the whole page sideways. */
+      .tab-head > div:first-child { min-width: 0; max-width: 100%; }
+      .tab-head h2 { margin: 0; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+      /* Task 417b polish: the old nowrap+ellipsis cut tab subtitles mid-word
+         ("…instantly and sy…" at 1440px). The cell already carries
+         min-width:0 (Task 108) so natural wrapping cannot pan the page —
+         wrap instead of truncating; the 60ch cap keeps the measure. */
+      .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: min(60ch, 100%); }
+      .tab-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+      .kpi-card { padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: grid; gap: 6px; }
+      .kpi-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--subtle); }
+      .kpi-value { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+      .kpi-hint { font-size: 0.78rem; color: var(--muted); }
+      .overview-grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 16px; }
+      .stack { display: grid; gap: 16px; min-width: 0; }
+      .drawer-backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,0.45); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease); display: none; }
+      /* Task 578: the backdrop is the mobile display-press surface only —
+         the desktop bar lives in the grid, never under an overlay. */
+      @media (max-width: 980px) { .drawer-backdrop { display: block; } }
+      .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
+      @media (max-width: 980px) {
+        .app-layout, .app-layout.is-collapsed, .app-layout.is-hidden { grid-template-columns: 1fr; }
+        .sidebar { position: fixed; inset: 0 auto 0 0; width: min(84vw, 268px); transform: translateX(-100%); transition: transform 280ms var(--ease); box-shadow: 20px 0 60px rgba(0,0,0,0.4); }
+        .sidebar.is-open { transform: translateX(0); }
+        /* Task 578: the mini bar is the mini bar on mobile too (demo-faithful
+           76px logo rail) — the old reset that un-collapsed the drawer is
+           gone, and the head three-dot must exist to extend it to full. */
+        .app-layout.is-collapsed .sidebar { width: 76px; }
+        .topbar-hamburger { display: grid; }
+        .topbar { padding: 10px 16px; }
+        .content { padding: 16px; }
+        .status-embed-host { padding: 0 16px 16px; }
+        .badges-embed-host { padding: 0 16px 16px; }
+        .overview-grid { grid-template-columns: 1fr; }
+        /* A phone shows one column, so the tab header and the top bar would say
+           the same thing twice and every card pays for padding it cannot spare. */
+        .topbar-title p { display: none; }
+        .section { padding: 12px; }
+        .section-title { font-size: 0.8rem; }        .kpi-grid { grid-template-columns: 1fr; }
+      }
+
+    
+
+      /* ── Task 98: per-source real-time status dot on provider cards ── */
+      .provider-status-dot {
+        width: 8px;
+        height: 8px;
+        flex-shrink: 0;
+        border-radius: 999px;
+        background: var(--subtle);
+        opacity: 0.55;
+      }
+      .provider-status-dot.is-up { background: var(--success); opacity: 1; }
+      .provider-status-dot.is-down { background: var(--danger); opacity: 1; }
+      .provider-status-dot.is-unknown { background: var(--warn); opacity: 0.75; } /* Task 537: the token is --warn — --warning never existed, so the "Not checked yet" dot computed to transparent on every fresh load */      /* Task 98: generic inline error box (used by config-version errors) */
+      .auth-error {
+        border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+        background: color-mix(in srgb, var(--danger) 8%, transparent);
+        color: var(--danger);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        line-height: 1.5;
+      }
+
+      /* ── Task 266: Subtitles tab (official providers, languages, dual) ── */
+      /* Master switch off: the whole tab greys out and nothing is
+         configurable — exact same disabled language as .button:disabled. */
+      .subtitles-disabled {
+        opacity: 0.45;
+        filter: grayscale(0.7);
+        pointer-events: none;
+        user-select: none;
+      }
+      .subtitles-enabled {
+        opacity: 1;
+      }
+
+      /* Provider key rows */
+      .subkey-link {
+        color: var(--accent-ink);
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .subkey-link:hover {
+        text-decoration: underline;
+      }
+      .subkey-chip {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 6px;
+        padding: 1px 8px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .subkey-chip.is-ok {
+        color: var(--accent-ink);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      .subkey-chip.is-bad {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+      }
+      /* Task 450: verdict classes — Quota / Busy / Restricted mean the KEY is
+         valid and the upstream side is the problem; amber, not red. */
+      .subkey-chip.is-warn {
+        color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 14%, transparent);
+      }
+      /* Task 474: "Retry" — the test could not COMPLETE (network drop, shared
+         burst guard, waking instance). Muted grey like Testing…/Untested: an
+         honest non-verdict, never a red lie about the key. */
+      .subkey-chip.is-muted {
+        color: var(--muted);
+        background: color-mix(in srgb, var(--muted) 12%, transparent);
+      }
+
+      /* Task 466: per-provider AI model select — the same field look as the
+         key inputs it sits beside (the scenario-field vocabulary), with a
+         native dark dropdown (color-scheme handles the popup). */
+      .tr-model-select {
+        width: 100%;
+        min-width: 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.86rem;
+      }
+      .tr-model-select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+
+      /* Task 267: language dropdown (Select language + Secondary preferred
+         language) — closed box shows the chosen country languages; the open
+         panel lists every language alphabetically with an accent tick beside
+         the chosen rows. The tick lives in a reserved 24px slot so it never
+         covers or squeezes the label ("without covering the spaces"). */
+      /* Task 446 (owner img_5372: the target-languages dropdown went OUTSIDE
+         the box after several country picks). The closed box's nowrap value
+         line owns a large INTRINSIC min-content (661px at 6 Arabic picks —
+         overflow:hidden only zeroes the flex automatic minimum, not the
+         intrinsic contribution), and any grid/flex ancestor with an auto
+         track used that contribution as the track minimum, stretching the
+         whole card past the phone screen (measured 730px track in a 390px
+         viewport). contain:inline-size makes this wrapper's intrinsic inline
+         size content-independent (zero contribution) while normal-flow
+         rendering is unchanged: the wrapper still stretches to its container
+         and the value still ellipsizes inside the box. inline-size does NOT
+         create a containing block, so the absolute panel keeps anchoring to
+         the relative wrapper. */
+      .sub-dd-wrap {
+        position: relative;
+        min-width: 0;
+        contain: inline-size;
+      }
+      .sub-dd-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        padding: 10px 12px;
+        font-size: 0.88rem;
+        cursor: pointer;
+        text-align: left;
+      }
+      .sub-dd-box:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-dd-value {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text);
+      }
+      .sub-dd-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        background: transparent;
+      }
+      .sub-dd-panel {
+        position: absolute;
+        z-index: 71;
+        left: 0;
+        right: 0;
+        top: calc(100% + 6px);
+        max-height: 300px;
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        overscroll-behavior: contain;
+      }
+      .sub-dd-filterrow {
+        /* Task 285 r6 (img_5167): the filter input and the Clear-all button
+           share ONE sticky row — the row (not the input) sticks to the panel
+           top while the language list scrolls under it. */
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--line);
+        border-radius: 10px 10px 0 0;
+        padding-right: 8px;
+      }
+      .sub-dd-filterrow .sub-dd-filter {
+        position: static;
+        flex: 1;
+        min-width: 0;
+        border-bottom: none;
+        background: transparent;
+      }
+      .sub-dd-clear {
+        flex: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 6px 10px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .sub-dd-clear:hover:not(:disabled) {
+        border-color: var(--line-strong);
+        color: var(--accent-ink);
+      }
+      .sub-dd-clear:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .sub-dd-filter {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        width: 100%;
+        border: none;
+        border-bottom: 1px solid var(--line);
+        border-radius: 10px 10px 0 0;
+        background: var(--surface-2);
+        color: var(--text);
+        padding: 9px 12px;
+        font-size: 0.84rem;
+        outline: none;
+      }
+      .sub-dd-filter:focus-visible { border-bottom-color: var(--accent); } /* Task 537: the language filter was the only outline:none input with no focus swap — keyboard users saw nothing */
+      .sub-dd-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        color: var(--text);
+      }
+      .sub-dd-row:hover {
+        background: var(--surface-2);
+      }
+      .sub-dd-row.is-active .sub-dd-name {
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+      .sub-dd-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sub-dd-native {
+        color: var(--subtle);
+        font-size: 0.76rem;
+        margin-left: 7px;
+      }
+      .sub-dd-tick {
+        flex: none;
+        width: 22px;
+        display: flex;
+        justify-content: center;
+        color: var(--accent-ink);
+      }
+      .sub-dd-empty {
+        padding: 12px;
+        color: var(--subtle);
+        font-size: 0.8rem;
+      }
+
+      /* Task 445 (owner: the target-languages list opened BEHIND the settings
+         below — screenshots img_5368/5369/5370). ROOT CAUSE measured live on
+         prod: the glass/liquid surfaces give every .section a
+         backdrop-filter, and backdrop-filter creates a STACKING CONTEXT — so
+         the open .sub-dd-panel (z-index 71, absolute) was trapped INSIDE its
+         section's context and the LATER sibling section cards painted on top
+         of it. Any section holding an open panel is lifted above its static
+         siblings for as long as the panel is rendered (the panel only mounts
+         while open). z-index 5 stays under the topbar (30), the nav drawer
+         backdrop (35) and every modal; the panel itself stays z-71 INSIDE
+         the section so within-card stacking is unchanged. */
+      .section:has(.sub-dd-panel) {
+        position: relative;
+        z-index: 5;
+      }
+
+      /* Task 267: Subtitle Type pill cards (subsource same-to-same — a check
+         square + label per type, all four on by default). */
+      /* Task 444: minmax(0, 1fr) — plain 1fr tracks carry an auto minimum, so
+         a long label ("Custom (OpenAI-compatible)") inflated its track and
+         every OTHER pill shrank; now both tracks are exactly equal. */
+      .sub-type-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      /* Task 285: dual-subtitles live preview — the stremio-dual-subtitles
+         repo's landing-page preview-box, same-to-same (bg panel, uppercase
+         label, bold primary line, '› ' italic muted secondary line), shown
+         only while the Dual subtitles toggle is on. */
+      .dual-preview-box {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px;
+        margin: 14px 0 0;
+        text-align: center;
+      }
+      .dual-preview-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--subtle);
+        margin-bottom: 12px;
+      }
+      .dual-preview-primary {
+        font-size: 16px;
+        font-weight: 700;
+        margin-bottom: 4px;
+        color: var(--text);
+      }
+      .dual-preview-secondary {
+        font-size: 14px;
+        font-style: italic;
+        color: var(--subtle);
+      }
+      .dual-preview-secondary::before {
+        content: '› ';
+      }
+      .sub-type-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 13px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.86rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        min-width: 0;
+        transition: border-color 120ms var(--ease), background 120ms var(--ease);
+      }
+      /* Task 444 (owner: "provider 3, 4 other box are too big — make it same
+         size like other boxes"): two-line label wrap made the Anthropic
+         Claude / DeepL / Cloudflare / Google Translate pills 58px tall while
+         the rest sat at 46px (measured live on prod at 390px). One-line
+         labels with ellipsis pin every pill to one uniform height; the full
+         label still rides the pill's title tooltip and the key box below. */
+      .sub-type-label {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sub-type-card:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-type-card.is-active {
+        border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      }
+      .sub-type-check {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1.5px solid var(--line-strong);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: transparent;
+        background: transparent;
+      }
+      .sub-type-card.is-active .sub-type-check {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--bg);
+      }
+
+      /* Task 267: Hearing Impairment + Platform segmented cards (subsource
+         same-to-same — icon over an uppercase label; active card gets the
+         text-colored border like the reference's white outline). */
+      .sub-seg-row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .sub-seg-card {
+        flex: 1 1 0;
+        min-width: 92px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 12px 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--subtle);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease);
+      }
+      .sub-seg-card:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-seg-card.is-active {
+        border-color: var(--text);
+        color: var(--text);
+      }
+
+      /* ══════════════ r24 THEMES — the look layer ══════════════
+         Ported from the reference page's Look section (same-to-same) and
+         keyed on html[data-look] + the --lk-* custom properties that
+         configure.js applyLookToDom() sets. At OUR defaults every var equals
+         the stock palette (PHOENIX_PALETTE mirrors :root/[data-theme=light]
+         byte-for-byte), so look-at-defaults renders the current design
+         exactly — Reset restores it (user rule). No snow, no cursor. */
+      /* r36 cascade fix (user img_5276…5278): this remap used to ride
+         html[data-look] — specificity (0,1,1) — which :root[data-theme=
+         "light"] (0,2,0) OUT-RANKS, so on every LIGHT-tone canvas the whole
+         look variable set was dead (stock light palette leaked through:
+         the pale selected .on card, uncorrected inks). :root[data-look]
+         ties (0,2,0) and wins on file order; dark states were already
+         flowing and stay byte-identical. */
+      :root[data-look] {
+        --bg: var(--lk-bg);
+        --surface: var(--lk-surface);
+        --surface-2: var(--lk-surface-2);
+        --surface-3: var(--lk-surface-3);
+        --text: var(--lk-text);
+        --muted: var(--lk-muted);
+        --subtle: var(--lk-subtle);
+        --line: var(--lk-line);
+        --line-strong: var(--lk-line-strong);
+        --accent: var(--lk-accent);
+        --accent-2: var(--lk-accent-2);
+        /* r36 (user img_5276…5278: dim text on applied themes/backgrounds):
+           accent used as TEXT follows the contrast-corrected ink (published
+           only when a bg override is live; else it mirrors the chosen
+           accent) — borders, glows, chips and tint fills keep --accent. */
+        --accent-ink: var(--lk-accent-ink, var(--lk-accent));
+        --radius: var(--lk-radius, 10px);
+        font-size: calc(16px * var(--lk-fs, 100) / 100);
+      }
+      /* r34 (user img_5215: "custom gradient angle is not working properly"):
+         the gradient used to paint on the BODY BOX — a background that
+         propagates to the canvas stretches over the WHOLE DOCUMENT, so the
+         viewport only ever saw a thin slice near one end and dragging the
+         Angle slider barely changed anything on screen (measured: 180° over
+         a ~7k-px document moved the visible colour ~7%). The reference paints
+         the image on a position:fixed inset:0 layer (#bg, z-index:-3) with
+         the body carrying only the SOLID colour — the gradient is always
+         viewport-sized and the angle reads instantly. Byte-to-byte now. */
+      html[data-look] body { background: var(--lk-bgc); }
+      /* r35 (user img_5265…5273: theme texts/options invisible on applied
+         themes + custom gradients): the canvas layer now paints the r35
+         readability veil ON TOP of the gradient — same geometry (angle +
+         stop positions), only present when a gradient stop would wash the
+         chosen ink (contrast under ~3:1). The scrim var is "none" at every
+         stock/solid state, so the layer renders byte-identically there. */
+      .look-bg { position: fixed; inset: 0; z-index: -3; background: var(--lk-bgscrim, none), var(--lk-bgimg, var(--lk-bgc)); transition: opacity .6s; pointer-events: none; }
+      /* r35: while the veil is active, text carries a soft ink-contrast halo
+         (the over-image technique) so body copy and muted labels keep ≥4.5:1
+         effective contrast at the gradient's hot end. No chosen theme,
+         surface or colour is altered — only legibility is added. */
+      html[data-look-scrim="on"] body { text-shadow: 0 1px 3px rgba(8, 12, 20, 0.35), 0 0 2px rgba(8, 12, 20, 0.22); }
+      html[data-look-scrim="on"][data-theme="light"] body { text-shadow: 0 1px 3px rgba(255, 255, 255, 0.42), 0 0 2px rgba(255, 255, 255, 0.28); }
+
+      /* aurora glow (three drifting radial blobs behind the app) — z-index -2:
+         ABOVE the fixed gradient layer (-3), BELOW the content, exactly the
+         reference stack (#bg -3 → .aur -2 → content).
+         Task 472 (fast-scroll glitch hardening): the layer renders
+         unconditionally, but its orbs carry will-change:transform + an
+         infinite compositor animation — permanent compositor work and layer
+         memory even at the default --lk-aur:0, competing with content-tile
+         rasterization on iOS during fast flings (the owner's img_5403/5405/
+         5407 blank-pane reports). The layer is DISPLAY-GATED on the setting
+         actually being on (data-look-aur, set by applyLookToDom): aurora-on
+         rendering is byte-identical, aurora-off users carry zero orb layers. */
+      .look-aur { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; display: none; }
+      html[data-look-aur="on"] .look-aur { display: block; }
+      .look-aur i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; animation: lookDrift 22s ease-in-out infinite alternate; }
+      .look-aur i:nth-child(1) { background: radial-gradient(circle, var(--accent), transparent 62%); top: -28vmax; left: -18vmax; }
+      .look-aur i:nth-child(2) { background: radial-gradient(circle, var(--accent-2), transparent 62%); bottom: -34vmax; right: -18vmax; animation-delay: -7s; }
+      .look-aur i:nth-child(3) { background: radial-gradient(circle, var(--accent), transparent 62%); top: 30%; left: 45%; width: 34vmax; height: 34vmax; opacity: .5; animation-delay: -12s; }
+      @keyframes lookDrift { to { transform: translate(9vmax, 7vmax) scale(1.22); } }
+
+      /* fonts (headings + body) */
+      html[data-look] body { font-family: var(--lk-font-body, inherit); }
+      html[data-look] h1, html[data-look] h2, html[data-look] h3,
+      html[data-look] .section-title, html[data-look] .summary-title,
+      html[data-look] .topbar-title h1, html[data-look] .brand-name {
+        font-family: var(--lk-font-head, inherit);
+      }
+
+      /* surfaces: glass / solid (stock) / outline / liquid
+         r33: each surface also publishes --lk-card-bg — the tint the
+         reference's INNER cards share (reference .thm/.lk/.fnt/.curo/.chip
+         all paint background:var(--card-bg), so theme/preset/font cards
+         follow the chosen surface exactly like the outer cards do; our
+         opaque surface-2 islands were a visible divergence — the Themes
+         pane stayed dark while the reference's drenched in the gradient). */
+      html[data-look][data-look-surf="solid"] { --lk-card-bg: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%); }
+      html[data-look][data-look-surf="glass"] { --lk-card-bg: color-mix(in srgb, var(--text) 6%, transparent); }
+      html[data-look][data-look-surf="outline"] { --lk-card-bg: transparent; }
+      html[data-look][data-look-surf="liquid"] { --lk-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent)); }
+      /* r31: explicit solid rule — before this, "solid" fell through to the
+         stock base rule by accident. It stays byte-identical to the stock
+         card (the r24 doctrine: look-at-defaults renders the stock design
+         exactly), but now it is an intentional, documented surface. */
+      html[data-look][data-look-surf="solid"] .section,
+      html[data-look][data-look-surf="solid"] .summary-panel,
+      html[data-look][data-look-surf="solid"] .kpi-card {
+        /* r33 same-to-same: reference solid = OPAQUE background-colour mix
+           (--solid: color-mix(in srgb,var(--bgc) 90%,var(--tx) 9%)) with no
+           card shadow — solid follows the user's BACKGROUND colour, not the
+           stock surface, so it harmonises with custom gradients. */
+        background: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%);
+        box-shadow: none;
+      }
+      html[data-look][data-look-surf="glass"] .section,
+      html[data-look][data-look-surf="glass"] .summary-panel,
+      html[data-look][data-look-surf="glass"] .kpi-card {
+        /* r33 same-to-same fix: the reference glass card is a 6% TEXT tint
+           (body[data-surface default] --card-bg: color-mix(in srgb,var(--tx)
+           6%,transparent)) — nearly transparent, so the page background
+           floods through every card. Our 55% surface tint kept the cards
+           almost opaque, which is exactly why the custom-gradient angle and
+           the aurora blobs looked dead on our build while they read
+           instantly on the reference. blur(20px) saturate(1.5) + no shadow
+           match the reference .card values. */
+        background: color-mix(in srgb, var(--text) 6%, transparent);
+        backdrop-filter: blur(20px) saturate(1.5);
+        -webkit-backdrop-filter: blur(20px) saturate(1.5);
+        box-shadow: none;
+        /* Task 445 (owner: "options … close and shrinking the size … check
+           all the configuration ui options and settings box and tools box"):
+           on OLED-black backgrounds the 6% tint MELTS into the page — cards
+           lost every visible boundary and the layout read as broken. Every
+           translucent surface now keeps a faint but visible card line, so
+           boxes read as boxes on every background while the glass/liquid
+           identity (translucency + blur) is untouched. */
+        border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+      }
+      html[data-look][data-look-surf="outline"] .section,
+      html[data-look][data-look-surf="outline"] .summary-panel,
+      html[data-look][data-look-surf="outline"] .kpi-card {
+        background: transparent;
+        border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+        box-shadow: none;
+      }
+      html[data-look][data-look-surf="liquid"] .section,
+      html[data-look][data-look-surf="liquid"] .summary-panel,
+      html[data-look][data-look-surf="liquid"] .kpi-card {
+        /* r33 same-to-same: reference liquid tint is 13%/3% of text. */
+        background: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
+        backdrop-filter: blur(30px) saturate(2);
+        -webkit-backdrop-filter: blur(30px) saturate(2);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 50px rgba(0,0,0,.22);
+        /* Task 445: same visible-card-boundary floor as glass (see above). */
+        border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+      }
+
+      /* r33: inner theme-pane cards + chips follow the surface tint
+         (reference: background var(--card-bg), no backdrop of their own).
+         r36 (user img_5276: the SELECTED option card's text went invisible):
+         .thm/.fnt/.lk .on states swap borders only, so they now follow the
+         canvas tint too — their old fallback (opaque stock var(--surface-2))
+         could sit on the opposite side of the canvas from the ink. The
+         .lk-chip guard STAYS: its .on state owns a solid accent background
+         that the (0,2,1) tint rule would otherwise out-rank. */
+      html[data-look] .lk,
+      html[data-look] .thm,
+      html[data-look] .fnt,
+      html[data-look] .lk-chip:not(.on) {
+        background: var(--lk-card-bg, var(--surface-2));
+      }
+      /* the segmented track uses the reference's --bd (13% text) */
+      html[data-look] .look-seg {
+        background: color-mix(in srgb, var(--text) 13%, transparent);
+        border-color: color-mix(in srgb, var(--text) 13%, transparent);
+      }
+
+      /* r31 (user, img_5209): small light glow whenever the user SELECTS a
+         tab box / chip / toggle — the reference's selected affordance. The
+         glow is the accent at low alpha (ring) plus a soft outer bloom. */
+      .look-seg button.on,
+      .lk-chip.on,
+      .bgo.on,
+      .fnt.on,
+      .toggle-switch.is-on {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+      }
+      /* r33 (user, img_5213: "its showing the box while sliding while real
+         websites doesn't shows the box while sliding"): the r31 :active ring
+         wrapped the whole bar in a glowing box mid-drag — GONE. The reference
+         keeps its sliders fully native (accent-color only, nothing appears
+         while sliding); the only focus affordance it ships is the global
+         keyboard-only :focus-visible outline (2px solid accent, offset 2,
+         no shadow) — mirrored here byte-for-byte. */
+      .lk-rg input[type="range"]:focus-visible {
+        outline: 2px solid var(--accent, #a9c2ff);
+        outline-offset: 2px;
+      }
+      /* r33: the touch-sensation soft glow. Nothing shows while merely
+         sliding; the halo appears only while the slider is HELD (pressed)
+         and follows the thumb, then fades away on release. The thumb is
+         custom-drawn because a box-shadow on the UA's native thumb paints
+         as a square — the drawn thumb is sized/coloured to read exactly
+         like the native accent thumb it replaces. The track keeps the
+         accent fill (Chrome-style progress up to the thumb; --rg-fill is
+         driven by LookRange on every input, and by the external sync on
+         preset/Random/Reset/save-load). */
+      .lk-rg input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        --rg-fill: 50%;
+      }
+      .lk-rg input[type="range"]::-webkit-slider-runnable-track {
+        height: 5px;
+        border-radius: 99px;
+        background: linear-gradient(90deg,
+          var(--accent, #a9c2ff) var(--rg-fill, 50%),
+          color-mix(in srgb, var(--text, #eef5ff) 20%, transparent) var(--rg-fill, 50%));
+      }
+      .lk-rg input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 17px;
+        height: 17px;
+        margin-top: -6px;
+        border-radius: 50%;
+        border: 0;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-webkit-slider-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
+      }
+      .lk-rg input[type="range"]::-moz-range-track {
+        height: 5px;
+        border-radius: 99px;
+        background: color-mix(in srgb, var(--text, #eef5ff) 20%, transparent);
+      }
+      .lk-rg input[type="range"]::-moz-range-progress {
+        height: 5px;
+        border-radius: 99px;
+        background: var(--accent, #a9c2ff);
+      }
+      .lk-rg input[type="range"]::-moz-range-thumb {
+        width: 17px;
+        height: 17px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-moz-range-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
+      }
+
+      /* r32: the r31 Snow/Cursor engine styles are GONE with their sections
+         (the r24 "no snow, no cursor" exclusion stands — user-ordered). */
+
+      /* corner roundness + spacing (density) — r33 (user, img_5213: "corner
+         roundness its not changing the inside of boxes options/tool boxes"):
+         the radius now REACHES the inner boxes using the reference's own
+         scale vocabulary — cards full (--r), nested cards *0.8, buttons
+         *0.72, segmented control *0.65, inputs/rows/colour swatches *0.6,
+         segmented buttons and theme swatches *0.5 — so "Corner roundness"
+         visibly shapes every option/tool box, not just the outer panels. */
+      html[data-look] .section, html[data-look] .summary-panel,
+      html[data-look] .kpi-card {
+        border-radius: var(--lk-radius, 10px);
+      }
+      html[data-look] .button,
+      html[data-look] .tool-button {
+        border-radius: calc(var(--lk-radius, 10px) * .72);
+      }
+      html[data-look] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+      html[data-look] textarea, html[data-look] select,
+      html[data-look] .cr input[type="color"] {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .option-block, html[data-look] .provider-card,
+      html[data-look] .stream-card, html[data-look] .sub-dd-box,
+      html[data-look] .sub-seg-card, html[data-look] .sub-type-card,
+      html[data-look] .status-embed-box, html[data-look] .quality-drawer,
+      html[data-look] .badges-embed-box,
+      html[data-look] .thm, html[data-look] .fnt, html[data-look] .lk {
+        border-radius: calc(var(--lk-radius, 10px) * .8);
+      }
+      html[data-look] .option-row {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg {
+        border-radius: calc(var(--lk-radius, 10px) * .65);
+      }
+      html[data-look] .bgo {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg button,
+      html[data-look] .thm .pv2 {
+        border-radius: calc(var(--lk-radius, 10px) * .5);
+      }
+      /* chips are pills in the reference (and our .lk-chip already is one) */
+      html[data-look] .preset-chip {
+        border-radius: 99px;
+      }
+      html[data-look] .section, html[data-look] .summary-panel { padding: var(--lk-pad, 16px); }
+      html[data-look] .overview-grid, html[data-look] .stack { gap: var(--lk-gap, 12px); }
+      html[data-look] .kpi-grid { gap: var(--lk-gap, 12px); }
+
+      /* hover glow — the radial follows --mx/--my (set by the glow runtime:
+         one passive pointermove listener in configure.js). Strictly gated on
+         data-look-glow="on": position:relative must never change the layout
+         context of sections while the feature is off. */
+      html[data-look-glow="on"] .section,
+      html[data-look-glow="on"] .summary-panel,
+      html[data-look-glow="on"] .kpi-card { position: relative; }
+      html[data-look-glow="on"] .section::before,
+      html[data-look-glow="on"] .summary-panel::before,
+      html[data-look-glow="on"] .kpi-card::before {
+        content: "";
+        position: absolute; inset: 0;
+        background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%);
+        opacity: 0; transition: opacity .3s; pointer-events: none;
+        border-radius: inherit;
+      }
+      /* r34 (user img_5216: "hover glow is not working"): the old
+         @media (hover:hover) wrapper made the glow literally unreachable on
+         touch-primary devices (iPhone reports hover:none) — the toggle was
+         on and nothing ever glowed. The reference has NO such gate:
+         body:not(.noglow) .card:hover::before{opacity:1} — iOS Safari
+         applies :hover on tap, so a tap lights the card exactly like the
+         reference behaves on a phone. Gate stays strictly on
+         data-look-glow="on" (position:relative must never change the layout
+         context of sections while the feature is off). */
+      html[data-look-glow="on"] .section:hover::before,
+      html[data-look-glow="on"] .summary-panel:hover::before,
+      html[data-look-glow="on"] .kpi-card:hover::before { opacity: 1; }
+      html[data-look-glow="on"] .section:active::before,
+      html[data-look-glow="on"] .summary-panel:active::before,
+      html[data-look-glow="on"] .kpi-card:active::before { opacity: 1; }
+
+      /* page animations (reference a-breathe/a-slide/a-pop/a-blur/a-fade) */
+      @keyframes lookBreathe { 0% { opacity: 0; transform: translateY(28px) scale(.94); } 55% { opacity: 1; transform: translateY(-4px) scale(1.012); } 78% { transform: translateY(1px) scale(.998); } 100% { opacity: 1; transform: none; } }
+      @keyframes lookSlide { from { opacity: 0; transform: translateX(-34px); } to { opacity: 1; transform: none; } }
+      @keyframes lookPop { 0% { opacity: 0; transform: scale(.72); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
+      @keyframes lookBlur { from { opacity: 0; filter: blur(14px); transform: translateY(16px); } to { opacity: 1; filter: none; transform: none; } }
+      @keyframes lookFade { from { opacity: 0; } to { opacity: 1; } }
+      html[data-look-anim="breathe"] .content > div > * { animation: lookBreathe calc(.85s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="slide"] .content > div > * { animation: lookSlide calc(.6s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="pop"] .content > div > * { animation: lookPop calc(.55s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="blur"] .content > div > * { animation: lookBlur calc(.6s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="fade"] .content > div > * { animation: lookFade calc(.5s * var(--lk-anim-spd, 1)) ease backwards; }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(2),
+      html[data-look-anim="slide"] .content > div > *:nth-child(2),
+      html[data-look-anim="pop"] .content > div > *:nth-child(2),
+      html[data-look-anim="blur"] .content > div > *:nth-child(2),
+      html[data-look-anim="fade"] .content > div > *:nth-child(2) { animation-delay: calc(55ms * var(--lk-anim-spd, 1)); }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(3),
+      html[data-look-anim="slide"] .content > div > *:nth-child(3),
+      html[data-look-anim="pop"] .content > div > *:nth-child(3),
+      html[data-look-anim="blur"] .content > div > *:nth-child(3),
+      html[data-look-anim="fade"] .content > div > *:nth-child(3) { animation-delay: calc(110ms * var(--lk-anim-spd, 1)); }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="slide"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="pop"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="blur"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="fade"] .content > div > *:nth-child(n+4) { animation-delay: calc(165ms * var(--lk-anim-spd, 1)); }
+      @media (prefers-reduced-motion: reduce) {
+        html[data-look-anim] .content > div > *, .look-aur i { animation: none !important; }
+      }
+
+      /* r26: navigation position/labels CSS hooks are REMOVED with their
+         options (user order) — the sidebar nav renders stock: top rail,
+         labels on, permanently. */
+
+      /* ══════════ Themes pane controls (ported from the reference) ══════════ */
+      .lk-h3 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
+      .lk-sub { margin: 3px 0 14px; color: var(--muted); font-size: 0.82rem; }
+      .lk-grid { display: grid; gap: 12px; margin-bottom: 4px; }
+      .lk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+      /* Task 520: the 160px min measured +7px past the 326px card on a 390px
+         phone (2 tracks × 160px + 12px gap = 332 > 326) — 150px keeps the
+         same 2-up mobile shape inside the box edge. Desktop unchanged. */
+      .lk-grid-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+      .lk { padding: 14px; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; display: flex; flex-direction: column; gap: 3px; }
+      .lk:hover { transform: translateY(-3px); border-color: var(--accent); }
+      .lk.on { border-color: var(--accent); } /* Task 485: Looks preset selected state — mirrors .thm.on exactly (owner img_5434/5435) */
+      .lk .sw3 { height: 10px; border-radius: 99px; margin-bottom: 6px; }
+      .lk small { color: var(--muted); font-size: 0.72rem; }
+      .lk b { font-size: 0.84rem; }
+      .thm { display: flex; flex-direction: column; gap: 8px; padding: 10px; cursor: pointer; border-radius: 12px; border: 2px solid transparent; background: var(--surface-2); color: var(--text); transition: transform .25s var(--ease), border-color .2s; text-align: left; }
+      .thm:hover { transform: translateY(-3px); }
+      .thm.on { border-color: var(--accent); }
+      .thm .pv2 { height: 54px; border-radius: 8px; border: 1px solid var(--line); position: relative; overflow: hidden; }
+      .thm .pv2::after { content: ""; position: absolute; left: 8px; right: 40%; top: 8px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+      .thm .pv2::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 8px; height: 20px; border-radius: 7px; background: rgba(128,128,128,.22); }
+      .thm b { font-size: 0.82rem; }
+      .thm small { color: var(--muted); font-size: 0.68rem; margin-top: -6px; }
+      /* r26: .wheelbox/.wwrap/.wheel/.wthumb/.wc (Accent colour wheel) and
+         .sws (accent presets) are removed with their sections (user order). */
+      .fnt { cursor: pointer; padding: 14px; border: 2px solid transparent; text-align: left; background: var(--surface-2); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; }
+      .fnt.on { border-color: var(--accent); }
+      .fnt:hover { transform: translateY(-3px); }
+      .fnt .fh { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+      .fnt .fbd { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+      .fnt .nm { font-size: 0.68rem; color: var(--accent-ink); font-weight: 700; margin-top: 8px; }
+      .bgo { height: 64px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; display: flex; align-items: flex-end; padding: 7px 9px; font-size: 0.72rem; font-weight: 800; color: #fff; transition: transform .25s var(--ease), border-color .2s; box-shadow: inset 0 0 0 1px rgba(128,128,128,.3); text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+      .bgo.on { border-color: var(--accent); transform: scale(1.04); }
+      .cr { display: flex; gap: 10px; align-items: center; }
+      .cr .mut { color: var(--muted); font-size: 0.78rem; }
+      .cr input[type="color"] { width: 44px; height: 36px; border: 0; background: none; padding: 0; border-radius: 10px; cursor: pointer; }
+      /* ── r26 SPACING RHYTHM (user: "fix page animation and animations
+         speeds gaps its too close to each other. Fix all other sections
+         gaps too close and too far gaps") ──
+         The Themes pane's control labels (.lab) had NO stylesheet at all —
+         bare inline spans, so "Animation speed" hugged the chip row and
+         every label floated at random distances. One rhythm for the whole
+         pane: labels breathe above their control, controls keep a small
+         tail margin, stacked section cards get a real page-background gap. */
+      .lab {
+        display: block;
+        margin: 12px 0 6px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1.35;
+      }
+      .lk-h3 + .lab { margin-top: 0; }           /* label opens its section (Style) */
+      .lk-sub + .lab { margin-top: 2px; }        /* right after a section sub-line */
+      .lab + .row { margin: 2px 0 10px; }        /* Motion chip row */
+      .lk-rg-wrap { display: block; margin: 0 0 10px; }
+      .lk-rg { display: flex; gap: 12px; align-items: center; }
+      .lk-rg input[type="range"] { flex: 1; accent-color: var(--accent); height: 28px; }
+      .lk-rg output { min-width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.82rem; }
+      .look-seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; flex-wrap: wrap; margin: 2px 0 12px; max-width: 480px; }
+      .look-seg button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 8px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: .2s; }
+      .look-seg button.on { background: var(--accent); color: var(--lk-on, #111827); }
+      .look-sw { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .look-sw:last-child { border-bottom: 0; }
+      .look-sw .l b { display: block; font-size: 0.88rem; }
+      .look-sw .l small { color: var(--muted); font-size: 0.74rem; }
+      /* Task 472: the .tilt-status row styles are GONE with the r28 row (the
+         3D tilt feature was removed end to end — no tilt surface remains). */
+      .lk-chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 7px 14px; border-radius: 99px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; transition: .2s; }
+      .lk-chip:hover { color: var(--text); transform: translateY(-1px); }
+      .lk-chip.on { background: var(--accent); color: var(--lk-on, #111827); border-color: transparent; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+      .mut { color: var(--muted); }
+      /* r27 → Task 472: the 3D-tilt engine that wrote per-frame transforms
+         is REMOVED (user order) — no inline transform/will-change is ever
+         written on cards anymore, so nothing fights a transition. The rule
+         keeps animating the surface changes only (border/background): the
+         look-at-defaults byte-parity contract. */
+      html[data-look] .section, html[data-look] .kpi-card, html[data-look] .summary-panel {
+        transition: border-color .3s, background .4s;
+      }
+      /* r29 (user: "Fix this status box to full size", img_5192/5193): the
+         Status tab's embed box escapes the .content column padding (24px
+         desktop / 16px mobile) and runs edge-to-edge; the statusEmbedFit
+         effect sizes it from its top edge to the viewport bottom — no side
+         gutters, no dead strip under the box. Side borders go (the viewport
+         edge is the border); top/bottom keep the panel line. */
+      .status-embed-box {
+        margin-left: -24px;
+        margin-right: -24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        height: calc(100dvh - 170px); /* first-paint fallback; the fit effect owns the final height */
+      }
+      @media (max-width: 980px) {
+        .status-embed-box { margin-left: -16px; margin-right: -16px; }
+      } /* Task 537: the pull-out now tracks the host's own 16px padding breakpoint — between 901 and 980px the old -24px sat 8px outside the viewport, clipping both borders */
+      /* Task 510+512: the Stream Badge box — same full-bleed negative margins.
+         Task 513 (owner: "not fully fitted — showing this black blank box"):
+         CONTENT-SIZING, the Task-297 Status law — chip/embed-bridge.js measures
+         the document's <body> and posts {type:"phoenix-badge-height"}; the fit
+         effect owns the final height (box = content + borders + slack) and the
+         OUTER page scrolls. The per-breakpoint viewport constants are GONE: a
+         constant can never equal the real content height on every device — the
+         leftover strip inside the too-tall box was the owner's black blank
+         box. max-height goes with them (the box must be free to hug the full
+         document). The calc below is only the first-paint fallback until the
+         first height post lands. */
+      .badges-embed-box {
+        margin-left: -24px;
+        margin-right: -24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        height: calc(100dvh - 80px); /* first-paint fallback; the fit effect owns the final height (box top measured 80px, Task 513) */
+        overflow: hidden;
+      }
+      @media (max-width: 980px) {
+        .badges-embed-box { margin-left: -16px; margin-right: -16px; height: calc(100dvh - 80px); }
+      } /* Task 537: same 980px tracking as the status box */
+
+      /* ── Task 392 (reworked Task 393; gate removed Task 627): Privacy
+         Policy + Disclaimer FOOTER NOTICES ── the every-load consent gate
+         and its 404 landing page are GONE (owner: the disclaimer must not
+         block the configuration UI any more). The body typography
+         (.legal-gate-body / .legal-doc-*) is shared by the footer's Privacy
+         Policy and Disclaimer modals so both read identically. */
+      .legal-notice-modal {
+        width: min(100%, 560px);
+      }
+
+      .legal-gate-body {
+        display: grid;
+        gap: 10px;
+        color: var(--subtle);
+        font-size: 0.84rem;
+        line-height: 1.6;
+      }
+
+      .legal-doc { display: grid; gap: 10px; }
+      .legal-doc-p { margin: 0; }
+      .legal-doc-h {
+        margin: 6px 0 0;
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: 0.02em;
+      }
+      .legal-doc-ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 6px;
+      }
+      .legal-doc-ul li { margin: 0; }
+
+      /* ── Task 393: the 404 landing page CSS is GONE with the gate (Task
+         627: the consent gate + declined 404 page were removed together). */
+
+      /* Task 395: the footer notices are TWO SEPARATE modals (privacy-only /
+         disclaimer-only) — the combined two-section divider layout is gone. */
+      .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
+
+      /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
+         links side by side at the bottom; Task 430: the no-hosting notice
+         is removed — the footer is exactly the two legal links).
+         Task 473 (owner: "fix this the footer to use same background without
+         the black dark box, remove the box just keep the privacy and policy
+         and disclaimer option as it is, just remove the box and use same main
+         page"): the --surface background slab + the border-top are GONE —
+         the footer is now transparent and rides the page canvas (the same
+         main-page background as everything above it). The two links, the
+         spacing and the type are unchanged. */
+      .app-footer {
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        color: var(--subtle);
+        font-size: 0.78rem;
+        line-height: 1.5;
+      }
+      .app-footer-link {
+        background: none;
+        border: none;
+        padding: 2px 0;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+      }
+      .app-footer-link:hover { color: var(--text); }
+      .app-footer-link:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      @media (max-width: 900px) {
+        .app-footer { padding: 12px 16px; justify-content: flex-start; }
+      }
+
+      /* ────────────── Task 576/578: lantern sidebar nav ──────────────
+         Task 578 re-grounds the geometry in the reference demo's exact
+         measured constants (owner: "do copy exactly for all logo sizes, lamb
+         sizes, lamb flames/glass and the everything"): --nl-size 2.7 full /
+         1.45 mini (lamp 28×44 viewBox scaled), rail column --nl-hook-x 31 /
+         17, icon column --nl-icon-x 98 / 52, icon 22 / 20, row 62 / 56,
+         gap 10 / 6, inset 8 / 4 — identical to the demo's --lantern-* block
+         and its [data-collapsed] block. The list padding formulas (the hang
+         headroom over the first row, the lamp tail under the last) are the
+         demo's own calc()s renamed to --nl-*. The JS module derives the
+         hook/pivot/lamp relationship from these same numbers. */
+      .sidebar-nav { position: relative; }
+      .sidebar-nav.nl-on { touch-action: pan-x; }
+      /* the reference bar has no scrollbar; ours overlays the rail strip and
+         squeezed the labels into ellipsis — wheel/touch scrolling still works */
+      .sidebar-nav.nl-on { scrollbar-width: none; }
+      .sidebar-nav.nl-on > .nav-item {
+        z-index: 1;
+        flex: none; /* demo rows never flex-shrink — overflow scrolls instead */
+        height: var(--nl-row);
+        /* Task 580: the pre-lantern base .nav-item min-height 42 would defeat
+           the mini bar's 40px rows — the row height is --nl-row, exactly. */
+        min-height: 0;
+        padding: 0 12px 0 calc(var(--nl-icon-x) - var(--nl-inset));
+        border-radius: 10px;
+        font-size: .88rem;
+        font-weight: 600;
+        letter-spacing: -.01em;
+        gap: 12px;
+        transform-origin: 0 50%;
+        transition: background-color 160ms ease, scale 160ms var(--nl-ease), color 160ms var(--ease);
+      }
+      .sidebar-nav.nl-on > .nav-item > svg { width: var(--nl-icon); height: var(--nl-icon); stroke-width: 1.75; }
+      .sidebar-nav.nl-on {
+        /* palette lives on the NAV (not the layer) so the nav-items' glow/dot
+           rules can resolve the vars too — the layer and the lamp inherit. */
+        --nl-ease: cubic-bezier(.23,1,.32,1);
+        /* Task 580 (owner: "make the full extended slide bar logos and settings
+           same smaller like previous our slider bars. this new is too big fix
+           it"): the FULL extended bar drops off the demo's desktop scale onto
+           the previous slider-bar metrics measured from git (pre-lantern
+           sidebar: rows 42, icons 18, font .88rem/600, gap 6) — the demo's own
+           compact scale drives the lantern (size 1.45 = the demo's
+           [data-collapsed] block, lamp 40.6px, its columns hook-x 17 / icon-x
+           52 / inset 4). Same-to-same demo geometry, previous-compact sizes:
+           the 10-row bar + head + foot now fits the phone drawer AND a 800px
+           desktop window with ZERO vertical scroll (was 123/167/300px of
+           overflow at 2.7/62/22). */
+        --nl-size: 1.45;
+        --nl-hook: calc(var(--nl-size) * .45);
+        --nl-hook-x: 17px;
+        --nl-icon-x: 52px;
+        --nl-icon: 18px;
+        --nl-row: 42px;
+        --nl-gap: 6px;
+        --nl-pad: 8px;
+        --nl-inset: 4px;
+        --nl-hang: calc(53.1px * var(--nl-hook));
+        --nl-hover: rgb(255 255 255 / .04);
+        --nl-press: rgb(255 255 255 / .07);
+        --nl-focus: #ffac4a;
+        --nl-reach: 2.6;
+        --nl-far: .26;
+        --nl-pool-core: rgb(255 196 120 / .62);
+        --nl-pool: rgb(255 150 60 / .32);
+        --nl-pool-far: rgb(255 130 50 / 0);
+        --nl-flame: #ff9a2a;
+        --nl-flame-core: #fff3cf;
+        --nl-flame-edge: #e2501a;
+        --nl-dot-c: #ffa63c;
+        --nl-lit-glow: rgb(255 160 70 / .45);
+        --nl-metal: #3e3f47;
+        --nl-metal-hi: #aeb0ba;
+        --nl-metal-lo: #121318;
+        --nl-shadow: drop-shadow(0 8px 8px rgb(0 0 0 / .65));
+        /* the demo's list padding: hang headroom above row 1 (the lamp + its
+           hook live there), lamp tail below the last row. */
+        padding: max(var(--nl-pad), calc(var(--nl-hang) + 8px - var(--nl-row) / 2 + var(--nl-pad)))
+                 var(--nl-inset)
+                 max(var(--nl-pad), calc(17px * var(--nl-size) - var(--nl-row) / 2 + var(--nl-pad)));
+        gap: var(--nl-gap);
+      }
+      html[data-theme="light"] .sidebar-nav.nl-on {
+        --nl-hover: rgb(70 45 20 / .05);
+        --nl-press: rgb(70 45 20 / .09);
+        --nl-focus: #d8731a;
+        --nl-far: .3;
+        --nl-pool-core: rgb(255 200 120 / .6);
+        --nl-pool: rgb(255 160 70 / .3);
+        --nl-pool-far: rgb(255 140 60 / 0);
+        --nl-dot-c: #ee8a22;
+        --nl-lit-glow: rgb(255 160 70 / .35);
+        --nl-metal: #4c4d55;
+        --nl-metal-hi: #c0c2cb;
+        --nl-metal-lo: #1f2026;
+        --nl-shadow: drop-shadow(0 7px 7px rgb(60 30 0 / .3));
+      }
+      /* the mini bar. Base geometry = the demo's [data-collapsed] block
+         (columns hook-x 17 / icon-x 52, bar 76). Task 579 (owner: "fix the
+         logo and text sizes to be like before its too big and doesnot looks
+         good. and also fix make it fit for mini slide bar"): the mini
+         CONTENT is on the compact pre-578 metrics — lamp --nl-size 1
+         (28px, the 576/577 mini lantern), icons 18 — and Task 580 drops the
+         rows 42 → 40 so the 10-logo bar + head fits even the iPhone SE's
+         smallest Safari dynamic viewport with ZERO scroll after the foot
+         moved to the extended bar only. The extended bar keeps its own
+         (still compact, 1.45) scale so the extend animation grows the
+         lantern. */
+      .app-layout.is-collapsed .sidebar-nav.nl-on {
+        --nl-size: 1;
+        --nl-row: 40px;
+        /* Task 581 (owner: "For mini scroll bar only show the icons not vertical
+           slide able"): the mini logo bar must NEVER slide vertically — the
+           10-logo bar + head fits every measured phone with margin (overflow 0
+           at 390x844 and 375x667); overflow hidden makes vertical sliding
+           impossible even on an outlier viewport, exactly like the demo whose
+           .lantern carries overflow: hidden. */
+        overflow: hidden;
+      }
+      /* Task 580 (owner: "only show other option when uses full extended
+         slider bar"): the mini logo bar carries NOTHING but the section
+         logos — the save chip ("Default configuration …") is an other-option
+         and only shows once the bar is extended. Also frees ~83px so the
+         mini bar can never scroll vertically on any phone. */
+      .app-layout.is-collapsed .sidebar-foot { display: none; }
+      .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-right: 0; border-radius: 10px; }
+      @media (hover: hover) and (pointer: fine) {
+        .sidebar-nav.nl-on > .nav-item:hover { background: var(--nl-hover); }
+      }
+      /* Task 579 (owner: "remove this black box when pressing or choosing any
+         section"): touch devices keep the painted :hover surface applied
+         AFTER a tap (iOS sticky hover) — the dark surface-2 box stuck on the
+         last-tapped row in the screenshots. On touch the lantern nav has no
+         painted hover box at all: press feedback is the :active tint, the
+         selection is the lantern's own light. */
+      @media (hover: none), (pointer: coarse) {
+        .sidebar-nav.nl-on > .nav-item:hover { background: transparent; }
+      }
+      .sidebar-nav.nl-on > .nav-item:active { background: var(--nl-press); scale: .98; transition-duration: 100ms; }
+      .sidebar-nav.nl-on > .nav-item:focus-visible { outline: 2px solid var(--nl-focus); outline-offset: -2px; }
+      .nl-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .nl-rail {
+        position: absolute; top: 4px; bottom: 10px; width: 2.5px; z-index: 0;
+        border-radius: 2px;
+        background: linear-gradient(90deg, var(--nl-metal-lo), var(--nl-metal-hi) 45%, var(--nl-metal));
+      }
+      .nl-hook {
+        position: absolute; z-index: 0;
+        width: calc(20px * var(--nl-hook)); height: calc(60px * var(--nl-hook));
+        overflow: visible;
+        /* Task 582: fallback raised with the JS floor (.42 → .60, owner:
+           "make the hook little more visible") — dimAll always overwrites. */
+        opacity: var(--nl-lit-dot, .6);
+        /* Task 584 (owner: "smoother movement … 120fps"): dimAll writes
+           --nl-lit-dot on every hook each frame while the lantern moves —
+           promoting the hooks keeps those opacity updates compositor-only
+           (no per-frame raster of the rail strip). Tiny layers, permanent. */
+        will-change: opacity;
+      }
+      .nl-pool {
+        position: absolute; z-index: 0;
+        left: calc(-145px * var(--nl-size)); top: calc(-145px * var(--nl-size));
+        width: calc(290px * var(--nl-size)); height: calc(290px * var(--nl-size));
+        will-change: transform;
+        backface-visibility: hidden; /* Task 584: WebKit promotion belt */
+      }
+      .nl-pool-light {
+        width: 100%; height: 100%; border-radius: 50%;
+        background: radial-gradient(circle closest-side,
+          var(--nl-pool-core), var(--nl-pool) 12%,
+          color-mix(in srgb, var(--nl-pool) 45%, var(--nl-pool-far)) 34%,
+          var(--nl-pool-far) 70%);
+      }
+      .nl-lamp {
+        position: absolute; left: 0; top: 0; z-index: 2;
+        width: calc(28px * var(--nl-size)); height: calc(44px * var(--nl-size));
+        overflow: visible;
+        transform-origin: 50% 11.36%;
+        filter: var(--nl-shadow);
+        pointer-events: none;
+        will-change: transform;
+        backface-visibility: hidden; /* Task 584: WebKit promotion belt */
+        transition: filter 100ms ease;
+      }
+      .sidebar-nav.nl-drag, .sidebar-nav.nl-drag .nav-item { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+      .sidebar-nav.nl-drag .nl-lamp { filter: drop-shadow(0 14px 14px rgb(0 0 0 / .7)); }
+      .nl-lamp .nl-halo { transform-box: fill-box; transform-origin: 50% 50%; }
+      .nl-lamp .nl-flame-outer { transform-box: fill-box; transform-origin: 50% 100%; animation: nl-flicker 2.6s ease-in-out infinite; }
+      @keyframes nl-flicker {
+        0%, 100% { transform: scale(1, 1); opacity: 1; }
+        23% { transform: scale(.96, 1.05) translateX(.2px); opacity: .92; }
+        47% { transform: scale(1.03, .97); opacity: 1; }
+        71% { transform: scale(.98, 1.03) translateX(-.2px); opacity: .95; }
+      }
+      /* per-item lit dot — visible only while the lantern hooks this item */
+      .nl-dot {
+        flex: none; width: 6px; height: 6px; margin-left: auto;
+        border-radius: 50%;
+        background: var(--nl-dot-c, #ffa63c);
+        box-shadow: 0 0 8px 1px var(--nl-dot-c, #ffa63c);
+        opacity: 0; transform: scale(.4);
+        transition: opacity 120ms ease, transform 120ms ease;
+      }
+      .nav-item .nav-badge ~ .nl-dot { margin-left: 0; }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] .nl-dot {
+        opacity: 1; transform: none;
+        transition: opacity 180ms var(--nl-ease, ease), transform 220ms var(--nl-ease, ease);
+      }
+      /* the lantern's own light replaces the painted active state */
+      .sidebar-nav.nl-on .nav-item.is-active { background: transparent; }
+      .sidebar-nav.nl-on .nav-item.is-active::before { display: none; }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > span:not(.nav-badge) { text-shadow: 0 0 14px var(--nl-lit-glow); }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > svg { stroke-width: 2; filter: drop-shadow(0 0 5px var(--nl-lit-glow)); }
+      /* light falloff — the lantern paints per-item --nl-lit each frame */
+      .sidebar-nav.nl-on .nav-item > svg { opacity: var(--nl-lit, 1); transition: opacity 150ms var(--ease); }
+      .sidebar-nav.nl-on .nav-item > span:not(.nav-badge) { opacity: var(--nl-lit, 1); }
+      .sidebar-nav.nl-on .nav-item > .nav-badge { opacity: var(--nl-lit, 1); }
+      /* Task 584 (owner: "make the lantern movement smoother same like the real
+         web site with 120fps without triggering glitching"): while the lantern's
+         rAF loop runs (.nl-moving, set by kick()/dropped at every rest site)
+         the lit-consumers ride compositor layers — per-frame --nl-lit opacity
+         updates stop rastering the rows and the 150ms opacity transitions
+         become compositor-driven. Idle (loop stopped) keeps ZERO extra layers. */
+      .sidebar-nav.nl-moving .nav-item > svg,
+      .sidebar-nav.nl-moving .nav-item > span:not(.nav-badge),
+      .sidebar-nav.nl-moving .nav-item > .nav-badge { will-change: opacity; }
+      .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > span:not(.nav-badge),
+      .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > .nav-badge { opacity: 0; }
+      .app-layout.is-collapsed .sidebar-nav .nl-dot { display: none; }
+      /* Task 578 bar animations. Extend = fade-open from the logo (left) edge
+         sweeping to the full width (owner: "make it open like animation …
+         from logo to until the full extended"). Shrink = right-to-left wipe
+         + label fade down to the mini bar (owner: "shrink and faded animation
+         from right to left until to same small mini slide bar with logo").
+         No fill: the final keyframe equals no clip, so the layer (pool glow
+         included) is unclipped the moment the animation ends. */
+      .app-layout.is-expanding .sidebar-nav { animation: nl-reveal 420ms var(--nl-ease, ease); }
+      @keyframes nl-reveal {
+        0% { clip-path: inset(0 100% 0 0); opacity: .35; }
+        100% { clip-path: inset(0 0 0 0); opacity: 1; }
+      }
+      .app-layout.is-shrinking .sidebar-nav { animation: nl-shrink 320ms var(--nl-ease, ease); }
+      @keyframes nl-shrink {
+        0% { clip-path: inset(0 0 0 0); }
+        100% { clip-path: inset(0 calc(100% - 76px) 0 0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .nl-lamp .nl-flame-outer { animation: none; }
+        .sidebar-nav.nl-on .nav-item > svg { transition: opacity 200ms ease; }
+        .app-layout.is-expanding .sidebar-nav,
+        .app-layout.is-shrinking .sidebar-nav { animation: none; }
+      }
