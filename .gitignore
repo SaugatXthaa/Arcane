@@ -11,3 +11,8 @@ phoenix-repo/
 .env
 .arcane-token
 *.keystore
+
+# build toolchains (never commit)
+/jdk21/
+/android-sdk/
+/android-sdk/

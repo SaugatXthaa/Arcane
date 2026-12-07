@@ -147,7 +147,10 @@ function WatchPageInner() {
   const [showTop, setShowTop] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
-  const [dlStorage, setDlStorage] = useState<"internal" | "external">("external");
+  // INTERNAL STORAGE IS THE DEFAULT — an offline copy must always just work
+  // (plays with zero network); saving to the public external folder
+  // (system Downloads/Movies) is the explicit opt-in.
+  const [dlStorage, setDlStorage] = useState<"internal" | "external">("internal");
   const [dlQuality, setDlQuality] = useState<string>(settings.dlDefaultQuality || "1080p");
   const [dlQueue, setDlQueue] = useState<"1" | "5" | "season">("1");
   const [dlAudio, setDlAudio] = useState<string>(settings.audioLang || "sub");
@@ -227,8 +230,9 @@ function WatchPageInner() {
       setCommentCount(cmts?.length || 0);
       const dl = await getDownload(mediaId, ep);
       setDownloaded(dl || null);
-      // offline playback: internal downloads live in OPFS and play with zero
-      // network (the episode page works fully offline when downloaded)
+      // offline playback: internal downloads live in OPFS (Android/web) or
+      // IndexedDB blobs (iOS shell) and play with zero network — the episode
+      // page works fully offline when downloaded
       if (dl?.storage === "internal" && dl.url.startsWith("opfs://")) {
         try {
           const root = await navigator.storage.getDirectory();
@@ -237,6 +241,14 @@ function WatchPageInner() {
           if (file.size > 0) setOfflineSrc({ quality: dl.quality || "auto", url: URL.createObjectURL(file), type: "mp4", label: "Offline" });
         } catch {
           /* download file missing — stream instead */
+        }
+      } else if (dl?.storage === "internal" && dl.url.startsWith("idb://")) {
+        try {
+          const { getDownloadBlob } = await import("@/lib/db");
+          const blob = await getDownloadBlob(`${mediaId}:${ep}`);
+          if (blob && blob.size > 0) setOfflineSrc({ quality: dl.quality || "auto", url: URL.createObjectURL(blob), type: "mp4", label: "Offline" });
+        } catch {
+          /* blob missing — stream instead */
         }
       } else {
         setOfflineSrc(null);

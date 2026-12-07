@@ -44,6 +44,15 @@ export default function HistoryPage() {
 
   useEffect(() => {
     refresh();
+    // coming back from the player / switching tabs refreshes the list —
+    // the very first read after a cold open can race the DB open
+    const onShow = () => refresh();
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, []);
 
   const filtered = useMemo(() => entries.filter((e) => e.title.toLowerCase().includes(q.toLowerCase())), [entries, q]);

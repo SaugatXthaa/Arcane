@@ -274,9 +274,13 @@ export function memoryTight(): boolean {
 export function downloadGateOpen(): boolean {
   try {
     const m = process.memoryUsage();
-    // a job adds ~40MB (lane buffers + remux pipe); refuse only when the
-    // container is already at the very edge (the 1GB cgroup limit)
-    return m.heapUsed <= 190 * 1024 * 1024 && m.external <= 300 * 1024 * 1024 && m.rss <= 780 * 1024 * 1024;
+    // a job adds ~40MB (lane buffers + remux pipe). The old 190MB heapUsed
+    // threshold sat BELOW the heap level after normal browsing/resolution
+    // waves on the 320MB production cap — users got "Download failed (503)"
+    // for simply having used the app before pressing Download. 240MB keeps
+    // genuine OOM protection (80MB of headroom on the 320MB cap) while
+    // letting real downloads through after normal use.
+    return m.heapUsed <= 240 * 1024 * 1024 && m.external <= 320 * 1024 * 1024 && m.rss <= 880 * 1024 * 1024;
   } catch {
     return true;
   }

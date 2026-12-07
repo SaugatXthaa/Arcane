@@ -3,10 +3,12 @@ import type { DownloadRecord, HistoryEntry, ListEntry, Settings } from "./types"
 import { DEFAULT_SETTINGS } from "./types";
 
 const DB_NAME = "anime-app";
-// v3: manga library + manga history (MangaDex reader) stores.
-const DB_VERSION = 3;
+// v4: downloadBlobs — video blobs for shells without the File System Access
+// API (the iOS WKWebView shell has no OPFS; downloads saved there land in
+// IndexedDB instead and play from object URLs).
+const DB_VERSION = 4;
 
-const EXPECTED_STORES = ["list", "history", "kv", "cache", "likes", "follows", "notifs", "downloads", "mangaLib", "mangaHistory"] as const;
+const EXPECTED_STORES = ["list", "history", "kv", "cache", "likes", "follows", "notifs", "downloads", "mangaLib", "mangaHistory", "downloadBlobs"] as const;
 
 let dbp: Promise<IDBPDatabase> | null = null;
 
@@ -46,6 +48,9 @@ function openSchema(): Promise<IDBPDatabase> {
       }
       if (!db.objectStoreNames.contains("mangaHistory")) {
         db.createObjectStore("mangaHistory", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("downloadBlobs")) {
+        db.createObjectStore("downloadBlobs");
       }
     },
   });
@@ -194,24 +199,14 @@ export async function setLikeState(mediaId: number, ep: number, state: "like" | 
   else await d.put("likes", state, `${mediaId}:${ep}`);
 }
 
-/** Count every liked episode — powers the You-tab "Liked episodes" row. */
+/** Count every liked episode — powers the You-tab "Liked episodes" row.
+ *  Uses the same idb-wrapped getAll path as every other store read: the raw
+ *  openCursor() transaction hung forever on cold page loads (the "You" tab
+ *  never got its liked-episodes count and the whole shelf loader stalled). */
 export async function countLikes(): Promise<number> {
   try {
-    const d = await getDB();
-    return await new Promise<number>((resolve) => {
-      let n = 0;
-      const req = d.transaction("likes").objectStore("likes").openCursor() as unknown as IDBRequest<IDBCursorWithValue | null>;
-      req.onsuccess = () => {
-        const cur = req.result;
-        if (!cur) {
-          resolve(n);
-          return;
-        }
-        if (cur.value === "like") n++;
-        cur.continue();
-      };
-      req.onerror = () => resolve(n);
-    });
+    const all = (await (await getDB()).getAll("likes")) as unknown as string[];
+    return all.filter((v) => v === "like").length;
   } catch {
     return 0;
   }
@@ -267,6 +262,20 @@ export async function putDownload(r: DownloadRecord): Promise<void> {
 
 export async function removeDownload(key: string): Promise<void> {
   await (await getDB()).delete("downloads", key);
+  await (await getDB()).delete("downloadBlobs", key);
+}
+
+// ---------- download blobs (offline playback without OPFS — iOS shell) ----------
+export async function putDownloadBlob(key: string, blob: Blob): Promise<void> {
+  await (await getDB()).put("downloadBlobs", blob, key);
+}
+
+export async function getDownloadBlob(key: string): Promise<Blob | undefined> {
+  try {
+    return (await (await getDB()).get("downloadBlobs", key)) as Blob | undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // ---------- search history ----------
@@ -333,7 +342,7 @@ export async function clearList(): Promise<void> {
 
 export async function resetAll(): Promise<void> {
   const d = await getDB();
-  await Promise.all([d.clear("list"), d.clear("history"), d.clear("likes"), d.clear("follows"), d.clear("cache"), d.clear("notifs"), d.clear("downloads"), d.clear("kv")]);
+  await Promise.all([d.clear("list"), d.clear("history"), d.clear("likes"), d.clear("follows"), d.clear("cache"), d.clear("notifs"), d.clear("downloads"), d.clear("downloadBlobs"), d.clear("kv")]);
 }
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number }> {

@@ -33,7 +33,7 @@ import { getHistoryEntry, upsertHistory, getListEntry, putListEntry } from "@/li
 import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
 import { DesukaRenderer, ANIME4K_MODES } from "@/lib/desuka/engine";
-import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { toggleFullscreen as toggleFs, isFullscreenActive, subscribeFullscreen, ensureExited } from "./fs";
 import { tapProps } from "./tap";
 
 interface DesukaPlayerProps {
@@ -733,8 +733,15 @@ export default function DesukaPlayer({
     // WebView doesn't implement the Fullscreen API (Android/iOS)
     const next = toggleFs(containerRef.current, () => showToast("Fullscreen is not available"));
     setFullscreen(next);
+    // fullscreen must show the OSD/controls immediately (no empty black box)
+    if (next) setControlsVisible(true);
     showOsd(next ? "Fullscreen" : "Windowed");
   }, [showToast, showOsd]);
+
+  // fullscreen sync (see Player.tsx): the class is rendered from state —
+  // imperative classList changes were being wiped by re-renders
+  useEffect(() => subscribeFullscreen((active) => setFullscreen(active)), []);
+  useEffect(() => () => ensureExited(), []);
 
   const enterMini = useCallback(() => {
     const v = playbackBridge.getVideo();
@@ -1222,7 +1229,7 @@ export default function DesukaPlayer({
   return (
     <div
       ref={containerRef}
-      className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen || theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
+      className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen ? "player-cssfs rounded-none" : theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {

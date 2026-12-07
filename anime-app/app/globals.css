@@ -128,7 +128,8 @@ body.topbar-hidden .chipbar {
 
 /* ---------- CSS-native fullscreen (Android/iOS WebView fallback) ----------
    requestFullscreen() is a no-op inside the shells — the fullscreen button
-   pins the player container over the whole screen instead. */
+   pins the player container over the whole screen instead. dvh + safe-area
+   keep it correct under notches and dynamic bars on every device. */
 .player-cssfs {
   position: fixed !important;
   inset: 0 !important;
@@ -139,11 +140,20 @@ body.topbar-hidden .chipbar {
   max-width: none !important;
   max-height: none !important;
   border-radius: 0 !important;
+  /* break out of any ancestor stacking/clipping context */
+  transform: none !important;
+  contain: none !important;
 }
 html.has-cssfs-player,
 html.has-cssfs-player body {
   overflow: hidden;
   background: #000;
+}
+/* the video itself always fills the pinned container */
+.player-cssfs video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
 }
 
 /* ---------- player animations ---------- */

@@ -1,5 +1,5 @@
 import type { Media, DownloadRecord, StreamSource } from "./types";
-import { getDownload, putDownload, removeDownload } from "./db";
+import { getDownload, putDownload, removeDownload, putDownloadBlob } from "./db";
 import { useSettings } from "./stores";
 import { streamsBase } from "./shell";
 import { SITE_ORIGIN } from "./streams";
@@ -167,7 +167,9 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
         /* fall back to the wrapped URL as-is */
       }
 
-      // start the server job
+      // start the server job — 503 means the server's memory gate was
+      // momentarily closed (resolving/warming in parallel). That is a RETRY,
+      // not a failure: back off and try again before giving up.
       const body: Record<string, string> = {
         u: b64u(targetUrl),
         t: source.type,
@@ -176,11 +178,26 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
       };
       if (Object.keys(targetHeaders).length) body.h = b64u(JSON.stringify(targetHeaders));
       if (antiBlockDoh()) body.doh = "1";
-      const res = await fetch(`${streamsBase()}/api/download-job`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const postJob = async (): Promise<Response> => {
+        const payload = JSON.stringify(body);
+        let lastRes: Response | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 5000));
+          const res = await fetch(`${streamsBase()}/api/download-job`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+          });
+          if (res.status !== 503) return res;
+          lastRes = res;
+          if (t.status === "canceled") return res;
+          t.status = "queued";
+          t.message = "Server busy — retrying";
+          emit();
+        }
+        return lastRes!;
+      };
+      const res = await postJob();
       if (!res.ok) throw new Error(`Download failed (${res.status})`);
       const { id } = (await res.json()) as { id: string };
       t.jobId = id;
@@ -286,6 +303,10 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
       }
 
       // internal storage: fetch the finished MP4 with byte progress into OPFS
+      // (Chromium/Android). Shells WITHOUT the File System Access API — the
+      // iOS WKWebView shell, private-mode browsers — threw right here and
+      // every download ended "failed". Those now stream into IndexedDB and
+      // play offline from an object URL.
       t.status = "downloading";
       t.message = "Saving offline";
       t.bytesReceived = 0;
@@ -295,33 +316,8 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
       const total = Number(fres.headers.get("content-length") || t.bytesTotal || 0);
       t.bytesTotal = total;
       emit();
-      const root = await navigator.storage.getDirectory();
-      const fh = await root.getFileHandle(`${media.id}-${ep}.mp4`, { create: true });
-      const w = await fh.createWritable();
-      const reader = fres.body?.getReader();
-      let received = 0;
-      if (reader) {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            await w.write(value);
-            received += value.byteLength;
-            t.bytesReceived = received;
-            t.bytesTotal = total || received;
-            if (total > 0) t.progress = Math.min(99, Math.round((received / total) * 100));
-            emit();
-          }
-        }
-      }
-      await w.close();
-      t.progress = 100;
-      t.bytesReceived = received;
-      t.bytesTotal = total || received;
-      t.status = "done";
-      t.message = undefined;
-      emit();
-      await putDownload({
+
+      const recordBase = {
         key: `${media.id}:${ep}`,
         mediaId: media.id,
         idMal: media.idMal ?? null,
@@ -329,17 +325,106 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
         cover: media.cover,
         ep,
         quality,
-        storage: "internal",
-        url: `opfs://${media.id}-${ep}.mp4`,
-        size: received || null,
+        storage: "internal" as const,
+        size: null as number | null,
         at: Date.now(),
         fileName: `${finalName}.mp4`,
         dlUrl: fileUrl,
-        status: "done",
+        status: "done" as const,
         kind: source.type,
         audio: audio || undefined,
         subs: subs || undefined,
-      });
+      };
+
+      let opfsOk = false;
+      let received = 0;
+      // Probe OPFS FIRST — if the handle can't even be created there is no
+      // point consuming the network stream; a fresh fetch can feed IDB.
+      let opfsWriter: FileSystemWritableFileStream | null = null;
+      try {
+        if (typeof navigator.storage?.getDirectory !== "function") throw new Error("opfs-unavailable");
+        const root = await navigator.storage.getDirectory();
+        const fh = await root.getFileHandle(`${media.id}-${ep}.mp4`, { create: true });
+        opfsWriter = await fh.createWritable();
+      } catch {
+        opfsWriter = null;
+      }
+
+      const readInto = async (res: Response, sink: (chunk: Uint8Array) => Promise<void>): Promise<number> => {
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error("no-stream");
+        let n = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            await sink(value);
+            n += value.byteLength;
+            t.bytesReceived = n;
+            t.bytesTotal = total || n;
+            if (total > 0) t.progress = Math.min(99, Math.round((n / total) * 100));
+            emit();
+          }
+        }
+        return n;
+      };
+
+      if (opfsWriter) {
+        try {
+          received = await readInto(fres, async (chunk) => {
+            await opfsWriter!.write(chunk as Uint8Array<ArrayBuffer>);
+          });
+          await opfsWriter.close();
+          opfsWriter = null;
+          opfsOk = true;
+        } catch {
+          // OPFS died MID-STREAM (quota, eviction): the response body is
+          // consumed — re-fetch the finished file from the server job and
+          // finish the save through IndexedDB below.
+          opfsOk = false;
+          try {
+            await opfsWriter?.abort?.();
+          } catch {
+            /* already closed */
+          }
+          opfsWriter = null;
+        }
+      }
+
+      if (opfsOk) {
+        t.progress = 100;
+        t.bytesReceived = received;
+        t.bytesTotal = total || received;
+        t.status = "done";
+        t.message = undefined;
+        emit();
+        await putDownload({
+          ...recordBase,
+          url: `opfs://${media.id}-${ep}.mp4`,
+          size: received || null,
+        });
+      } else {
+        // IndexedDB fallback: accumulate the MP4 as a Blob (iOS shell path)
+        const idbRes = opfsWriter === null && received === 0 && !opfsOk && fres.body && !fres.bodyUsed ? fres : await fetch(fileUrl);
+        if (!idbRes.ok) throw new Error(`Download failed (${idbRes.status})`);
+        const chunks: Uint8Array[] = [];
+        received = await readInto(idbRes, async (chunk) => {
+          chunks.push(chunk);
+        });
+        const blob = new Blob(chunks as BlobPart[], { type: "video/mp4" });
+        await putDownloadBlob(`${media.id}:${ep}`, blob);
+        t.progress = 100;
+        t.bytesReceived = received;
+        t.bytesTotal = total || received;
+        t.status = "done";
+        t.message = undefined;
+        emit();
+        await putDownload({
+          ...recordBase,
+          url: `idb://${media.id}-${ep}.mp4`,
+          size: received || null,
+        });
+      }
     } catch (err) {
       t.status = "error";
       t.message = (err as Error).message || "Download failed";
@@ -478,6 +563,12 @@ export function cancelDownload(mediaId: number, ep: number): void {
     t.status = "canceled";
     emit();
   }
+}
+
+/** Drop a finished/failed task card from the Downloads screen (session view). */
+export function dismissDownloadTask(key: string): void {
+  tasks.delete(key);
+  emit();
 }
 
 export async function deleteDownloadRecord(key: string): Promise<void> {

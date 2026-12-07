@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { avatarBackground, avatarEmoji, tFor } from "@/lib/i18n";
 import { SettingsRow, SectionLabel, Toggle, ConfirmDialog } from "@/components/ui";
 import { useSettings, useUI } from "@/lib/stores";
-import { resetAll } from "@/lib/db";
-import { haptic } from "@/lib/format";
+import { resetAll, getHistory, getDownloads, countLikes, getList } from "@/lib/db";
+import { haptic, dateAgoLabel } from "@/lib/format";
+import type { HistoryEntry, ListEntry } from "@/lib/types";
 
 const APPEARANCE_OPTIONS = [
   { value: "system", label: "System" },
@@ -45,9 +47,55 @@ export default function SettingsHub() {
   const t = tFor(settings.language);
   const [name, setName] = useState("");
 
+  // YouTube "You" page data: history shelf + playlist counters
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [lists, setLists] = useState<ListEntry[]>([]);
+  const [dlCount, setDlCount] = useState(0);
+  const [likeCount, setLikeCount] = useState(0);
+
   useEffect(() => {
     setName(settings.loginName || settings.anilistUserName || settings.malUserName || "");
   }, [settings.loginName, settings.anilistUserName, settings.malUserName]);
+
+  // YouTube "You" page data loader. Runs once settings are hydrated, again on
+  // focus/visibility (coming back from the player updates the shelf), and
+  // once more shortly after a cold open — the very first IndexedDB read after
+  // a full page load can race the database open and come back empty.
+  const loadYouData = useCallback(async () => {
+    try {
+      const [h, l, d, likes] = await Promise.all([getHistory(), getList(), getDownloads(), countLikes()]);
+      setHistory(h);
+      setLists(l);
+      setDlCount(d.length);
+      setLikeCount(likes);
+    } catch {
+      /* storage unavailable — the page still works without the shelf */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    loadYouData().then(() => {
+      // cold-open safety net: re-read once if the first pass saw nothing
+      setTimeout(() => {
+        if (cancelled) return;
+        getHistory().then((h) => {
+          if (!cancelled && h.length) setHistory((prev) => (prev.length === h.length ? prev : h));
+        });
+      }, 1200);
+    });
+    const onShow = () => {
+      if (!cancelled) loadYouData();
+    };
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [hydrated, loadYouData]);
 
   if (!hydrated) return <div className="py-16 text-center text-sm text-txt2">Loading…</div>;
 
@@ -111,6 +159,77 @@ export default function SettingsHub() {
         </div>
         <ChevronRight size={18} className="shrink-0 text-txt2" />
       </button>
+
+      {/* History shelf — YouTube "You" page parity: horizontal thumbnails
+          with EP badge + red watched progress, See-all chevron */}
+      {history.length > 0 && (
+        <section className="mt-5">
+          <div className="mb-1 flex items-center justify-between">
+            <h2 className="text-[17px] font-bold">History</h2>
+            <Link
+              href="/history"
+              onClick={() => haptic()}
+              className="flex items-center gap-0.5 text-sm text-txt2 hover:text-txt"
+            >
+              See all <ChevronRight size={18} />
+            </Link>
+          </div>
+          <div className="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 pb-2 sm:mx-0 sm:px-0">
+            {history.slice(0, 12).map((h) => (
+              <button
+                key={h.key}
+                onClick={() => {
+                  haptic();
+                  router.push(`/watch?v=${h.mediaId}&ep=${h.ep}`);
+                }}
+                className="w-[150px] shrink-0 text-left sm:w-[168px]"
+              >
+                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-surface2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={h.cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                  <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">EP {h.ep}</span>
+                  <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/25">
+                    <div className="h-full bg-red-600" style={{ width: `${Math.min(100, (h.position / (h.duration || 1)) * 100)}%` }} />
+                  </div>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug">{h.title}</p>
+                <p className="mt-0.5 text-[11px] text-txt2">{dateAgoLabel(h.watchedAt)}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Playlists — YouTube library rows (Liked / Watch later / Downloads) */}
+      <section className="mt-4">
+        <h2 className="mb-1 text-[17px] font-bold">Playlists</h2>
+        <div className="overflow-hidden rounded-2xl bg-surface">
+          <button onClick={() => router.push("/my-list")} className="flex w-full items-center gap-3 border-b border-line px-4 py-3 text-left hover:bg-surface2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-lg">❤️</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">Liked episodes</span>
+              <span className="block text-xs text-txt2">{likeCount > 0 ? `${likeCount} ${likeCount === 1 ? "episode" : "episodes"} · Private` : "Empty · Private"}</span>
+            </span>
+            <ChevronRight size={16} className="text-txt2" />
+          </button>
+          <button onClick={() => router.push("/my-list")} className="flex w-full items-center gap-3 border-b border-line px-4 py-3 text-left hover:bg-surface2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-lg">🕒</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">Watch later</span>
+              <span className="block text-xs text-txt2">{lists.filter((l) => l.status === "plan").length > 0 ? `${lists.filter((l) => l.status === "plan").length} items · Private` : "Empty · Private"}</span>
+            </span>
+            <ChevronRight size={16} className="text-txt2" />
+          </button>
+          <button onClick={() => router.push("/downloads")} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface2 text-lg">⬇️</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-medium">Downloads</span>
+              <span className="block text-xs text-txt2">{dlCount > 0 ? `${dlCount} ${dlCount === 1 ? "item" : "items"} · Private` : "Empty · Private"}</span>
+            </span>
+            <ChevronRight size={16} className="text-txt2" />
+          </button>
+        </div>
+      </section>
 
       {/* searchable settings (YTKACE parity) */}
       <div className="mb-4">

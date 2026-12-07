@@ -29,7 +29,7 @@ import { playbackBridge, useUI, useSettings } from "@/lib/stores";
 import { getHistoryEntry, upsertHistory, getListEntry, putListEntry, getLikeState } from "@/lib/db";
 import { pushEntryChange } from "@/lib/sync";
 import { formatSeconds } from "@/lib/format";
-import { toggleFullscreen as toggleFs, isFullscreenActive } from "./fs";
+import { toggleFullscreen as toggleFs, isFullscreenActive, subscribeFullscreen, ensureExited } from "./fs";
 import { tapProps } from "./tap";
 
 interface PlayerProps {
@@ -497,7 +497,17 @@ export default function Player({
     // there — that is why the button previously did nothing)
     const next = toggleFs(containerRef.current, () => showToast("Fullscreen is not available"));
     setFullscreen(next);
+    // entering fullscreen must SHOW the controls (title, buttons, progress):
+    // a black box with nothing on it is the "fullscreen without any texts" bug
+    if (next) setControlsVisible(true);
   }, [showToast]);
+
+  // fullscreen sync: the container's `player-cssfs` class is rendered FROM
+  // this state (never imperatively added — React re-renders wiped it within
+  // one frame and fullscreen looked dead). External exits (Esc, native exit)
+  // stay in sync through the fs module's events.
+  useEffect(() => subscribeFullscreen((active) => setFullscreen(active)), []);
+  useEffect(() => () => ensureExited(), []);
 
   const enterMini = useCallback(() => {
     const v = playbackBridge.getVideo();
@@ -887,7 +897,7 @@ export default function Player({
   return (
     <div
       ref={containerRef}
-      className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen || theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
+      className={`group/player relative w-full select-none overflow-hidden bg-black ${fullscreen ? "player-cssfs rounded-none" : theater ? "h-full rounded-none" : "aspect-video rounded-xl"}`}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}

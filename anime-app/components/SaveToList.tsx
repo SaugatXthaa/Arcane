@@ -88,10 +88,10 @@ export default function SaveToList({ media, onChange, compact }: { media: Media;
   };
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative shrink-0" ref={ref}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium ${compact ? "px-3.5 py-2 text-[13px]" : ""} ${entry ? "bg-surface2 text-txt" : "bg-surface hover:bg-surface2"}`}
+        className={`flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${compact ? "px-3.5 py-2 text-[13px]" : ""} ${entry ? "bg-surface2 text-txt" : "bg-surface hover:bg-surface2"}`}
       >
         {entry ? <Check size={compact ? 16 : 18} /> : <ListPlus size={compact ? 16 : 18} />}
         {entry ? (compact ? STATUS_LABELS[entry.status] : STATUS_LABELS[entry.status]) : compact ? "Add to list" : "Save"}

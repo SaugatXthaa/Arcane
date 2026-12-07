@@ -10,6 +10,7 @@ import { useSettings } from "@/lib/stores";
 import { tFor } from "@/lib/i18n";
 import { haptic } from "@/lib/format";
 import { useMangaReader } from "@/hooks/useMangaReader";
+import WebCurlReader from "@/components/manga/WebCurlReader";
 
 function ReaderInner() {
   const lang = useSettings((s) => s.settings.language);
@@ -35,6 +36,12 @@ function ReaderInner() {
   const volumeTurn = useSettings((s) => s.settings.mangaVolumeTurn);
   const tapZones = useSettings((s) => s.settings.mangaTapZones);
   const nativeCurl = nativeAvailable && pageTurnStyle === "curl";
+  // iOS shell / desktop web: the native plugin bridge does not exist there —
+  // the page-curl experience runs as an in-page web reader instead (this is
+  // why page flip "did not work" on iOS: the old code silently fell back to
+  // the vertical scroll reader).
+  const webCurl = !nativeAvailable && pageTurnStyle === "curl";
+  const [webCurlOpen, setWebCurlOpen] = useState(false);
   const launchedRef = useRef<string>("");
 
   // locate the chapter index for prev/next navigation
@@ -110,6 +117,14 @@ function ReaderInner() {
   const resumePage = resume?.chapterId === chapterId ? resume.page : 0;
   const resumeLoaded = !!resume && resume.chapterId === chapterId;
 
+  // ---------- web page-curl reader (iOS shell / desktop) ----------
+  // opens once the chapter pages + resume point are ready
+  useEffect(() => {
+    if (!webCurl || !pages.length || !resumeLoaded || launchedRef.current === chapterId) return;
+    launchedRef.current = chapterId;
+    setWebCurlOpen(true);
+  }, [webCurl, pages.length, resumeLoaded, chapterId]);
+
   // ---------- launch the native page-curl reader ----------
   useEffect(() => {
     if (!nativeCurl || !pages.length || !resumeLoaded || launchedRef.current === chapterId) return;
@@ -181,12 +196,18 @@ function ReaderInner() {
         </span>
       </div>
 
-      {nativeCurl && !error ? (
-        /* the native page-curl reader is open full screen above this shell */
-        <div className="flex flex-col items-center justify-center gap-3 py-32 text-white">
-          <Loader2 size={26} className="animate-spin text-txt2" />
-          <p className="text-sm text-txt2">{t("manga_loading")}</p>
-        </div>
+      {webCurlOpen && !error ? (
+        /* the in-page page-curl reader (iOS shell / desktop web) */
+        <WebCurlReader
+          pages={pages}
+          startIndex={resumePage > 0 ? Math.min(resumePage, pages.length - 1) : 0}
+          isRTL={readingDirection === "rtl"}
+          title={manga?.title ? `${manga.title}${ch ? ` — Ch. ${ch.chapter}` : ""}` : ch ? `Ch. ${ch.chapter}` : ""}
+          onClose={(lastPage) => {
+            markProgress(lastPage);
+            setWebCurlOpen(false);
+          }}
+        />
       ) : loading ? (
         <div className="flex flex-col items-center justify-center gap-3 py-32">
           <Loader2 size={26} className="animate-spin text-txt2" />

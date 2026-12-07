@@ -5,7 +5,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui";
 import { getDownloads, removeDownload } from "@/lib/db";
 import { getDeviceStorage } from "@/lib/device";
-import { subscribeDownloads, cancelDownload, deleteDownloadRecord, type DownloadTask } from "@/lib/downloads";
+import { subscribeDownloads, cancelDownload, deleteDownloadRecord, dismissDownloadTask, type DownloadTask } from "@/lib/downloads";
 import { useUI } from "@/lib/stores";
 import { Trash2, Play, Settings2, HardDrive, Download as DownloadIcon, CheckCircle2, AlertCircle } from "lucide-react";
 import type { DownloadRecord } from "@/lib/types";
@@ -26,7 +26,7 @@ export default function DownloadsPage() {
   const showToast = useUI((s) => s.showToast);
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [records, setRecords] = useState<DownloadRecord[]>([]);
-  const [usage, setUsage] = useState<{ used: number; free: number; total: number } | null>(null);
+  const [usage, setUsage] = useState<{ used: number; free: number; total: number; realDevice: boolean } | null>(null);
 
   useEffect(() => subscribeDownloads(setTasks), []);
   useEffect(() => {
@@ -47,6 +47,7 @@ export default function DownloadsPage() {
   const activeTasks = tasks.filter((t) => t.status === "queued" || t.status === "preparing" || t.status === "downloading");
   const doneTasks = tasks.filter((t) => t.status === "done");
   const errorTasks = tasks.filter((t) => t.status === "error");
+  const remuxTasks = tasks.filter((t) => t.status === "remuxing");
 
   // group finished records per series (Download All shows every series here)
   const series = useMemo(() => {
@@ -83,8 +84,15 @@ export default function DownloadsPage() {
               <div className="h-full rounded-full bg-txt" style={{ width: `${Math.min(100, (usage.used / Math.max(1, usage.used + usage.free)) * 100)}%` }} />
             </div>
             <p className="mt-1.5 text-xs text-txt2">
-              {mb(usage.used)} used • {mb(usage.free)} available on this device
+              {usage.realDevice
+                ? `${mb(usage.used)} used • ${mb(usage.free)} of ${mb(usage.total)} available on this device`
+                : `${mb(usage.used)} used • ${mb(usage.free)} available to ARCANE`}
             </p>
+            {!usage.realDevice && (
+              <p className="mt-1 text-[11px] leading-relaxed text-txt2">
+                Exact device capacity is not exposed by this shell — the figure above is ARCANE's own app storage budget.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -144,15 +152,36 @@ export default function DownloadsPage() {
       )}
 
       {/* just-finished this session */}
+      {remuxTasks.length > 0 && (
+        <p className="mt-5 flex items-center gap-1.5 px-1 text-[13px] text-txt2">
+          <CheckCircle2 size={14} /> Converting to MP4…
+        </p>
+      )}
       {doneTasks.length > 0 && (
         <p className="mt-5 flex items-center gap-1.5 px-1 text-[13px] text-txt2">
           <CheckCircle2 size={14} /> {doneTasks.length} just finished — saving…
         </p>
       )}
       {errorTasks.length > 0 && (
-        <p className="mt-3 flex items-center gap-1.5 px-1 text-[13px] text-red-500">
-          <AlertCircle size={14} /> {errorTasks.length} failed — try again from the episode
-        </p>
+        <div className="mt-3 flex flex-col gap-1.5 px-1">
+          {errorTasks.map((t) => (
+            <div key={t.key} className="flex items-center gap-2 text-[13px] text-red-500">
+              <AlertCircle size={14} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">
+                {t.title} • EP{t.ep} failed{t.message && t.message !== "Download failed" ? ` — ${t.message}` : ""}
+              </span>
+              <button
+                onClick={() => {
+                  dismissDownloadTask(t.key);
+                  showToast("Removed from the download list");
+                }}
+                className="shrink-0 rounded-full px-2 py-1 text-[12px] text-txt2 hover:bg-surface2 hover:text-txt"
+              >
+                Dismiss
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* library grouped per series */}

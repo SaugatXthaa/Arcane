@@ -1,83 +1,200 @@
 /**
- * Fullscreen that actually works on BOTH players and BOTH mobile shells.
+ * Fullscreen that actually works on BOTH players and ALL shells:
+ * desktop web, Android Capacitor WebView and the iOS WKWebView shell.
  *
- * `Element.requestFullscreen()` is a no-op inside the Android WebView and is
- * not implemented for arbitrary elements in iOS WKWebView — that is why the
- * fullscreen button "did nothing" before. Strategy:
- *   1. native Fullscreen API when available (desktop web);
- *   2. CSS-native fullscreen fallback: the player container is pinned
- *      position:fixed inset:0 above everything, body scroll is locked and
- *      the device is rotated to landscape (best-effort orientation lock);
- *      on iOS the video element also gets webkitEnterFullscreen() offered
- *      via a long-press? — no, kept simple: CSS fullscreen is used.
+ * Two root causes of the "fullscreen does nothing / same box" reports:
+ *
+ *   1. `Element.requestFullscreen()` inside WKWebView / Android WebView either
+ *      does not exist, returns a promise that NEVER SETTLES, or "succeeds"
+ *      with the native custom-view takeover that hides ARCANE's own controls.
+ *      → The old code awaited that promise forever and never fell back.
+ *
+ *   2. The CSS fallback painted the fullscreen state onto the player
+ *      container with an imperative `classList.add("player-cssfs")`. React
+ *      re-renders the container many times per second while a video plays
+ *      (timeupdate → setTime), and EVERY re-render resets className to the
+ *      JSX-computed value — wiping the imperative class off again within one
+ *      frame. Fullscreen "turned on" and was instantly undone: the user saw
+ *      the same small box.
+ *
+ * The fix for #2: fullscreen is PURE REACT STATE. This module only tracks the
+ * flag, locks page scroll, fires the `arcane-fschange` event and toggles the
+ * Android immersive mode. The players render the `player-cssfs` class from
+ * their own `fullscreen` state, so re-renders preserve it.
  */
 
+import { packagedShell } from "@/lib/shell";
+
+let cssFsActive = false;
 let restoreScrollY = 0;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function isFullscreenActive(container: HTMLElement | null): boolean {
-  if (!container) return !!document.fullscreenElement;
-  if (document.fullscreenElement) return true;
-  return container.classList.contains("player-cssfs");
-}
+type ImmersivePlugin = { setImmersive: (o: { enabled: boolean }) => Promise<unknown> };
 
-export function enterFullscreen(container: HTMLElement | null, onFail?: () => void): void {
-  if (!container) return;
-  // 1) try the native Fullscreen API (desktop browsers, some WebViews)
+function immersive(): ImmersivePlugin | null {
   try {
-    const anyRfs = container.requestFullscreen?.();
-    if (anyRfs && typeof anyRfs.then === "function") {
-      anyRfs
-        .then(() => {
-          try { (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape"); } catch { /* not lockable */ }
-        })
-        .catch(() => cssFullscreen(container, onFail));
-      return;
-    }
+    const cap = (window as unknown as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
+    const p = cap?.Plugins?.AnimeNative;
+    return p && typeof (p as ImmersivePlugin).setImmersive === "function" ? (p as ImmersivePlugin) : null;
   } catch {
-    /* fall through to CSS mode */
+    return null;
   }
-  // no API at all (Android WebView / iOS WKWebView)
-  if (document.fullscreenElement === null && typeof container.requestFullscreen !== "function") {
-    cssFullscreen(container, onFail);
-    return;
-  }
-  // API exists but rejected/unsupported → CSS fallback
-  cssFullscreen(container, onFail);
 }
 
-function cssFullscreen(container: HTMLElement, onFail?: () => void): void {
+function nativeImmersive(enabled: boolean): void {
+  const p = immersive();
+  if (!p) return;
+  Promise.resolve(p.setImmersive({ enabled })).catch(() => {
+    /* orientation lock is best-effort — CSS fullscreen still applies */
+  });
+}
+
+function dispatch(active: boolean): void {
   try {
-    container.classList.add("player-cssfs");
-    document.documentElement.classList.add("has-cssfs-player");
-    restoreScrollY = window.scrollY || 0;
-    document.body.style.overflow = "hidden";
-    try { (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape"); } catch { /* best effort */ }
+    document.dispatchEvent(new CustomEvent("arcane-fschange", { detail: { active } }));
+  } catch {
+    /* events are belt-and-braces only */
+  }
+}
+
+function lockCss(onFail?: () => void): void {
+  try {
+    if (!cssFsActive) {
+      cssFsActive = true;
+      restoreScrollY = window.scrollY || 0;
+      document.documentElement.classList.add("has-cssfs-player");
+      document.body.style.overflow = "hidden";
+      nativeImmersive(true);
+      dispatch(true);
+    }
   } catch {
     onFail?.();
   }
 }
 
-export function exitFullscreen(container: HTMLElement | null): void {
-  if (document.fullscreenElement) {
-    document.exitFullscreen?.().catch(() => {});
-    try { (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).unlock?.(); } catch { /* best effort */ }
+function unlockCss(): void {
+  if (!cssFsActive) return;
+  cssFsActive = false;
+  document.documentElement.classList.remove("has-cssfs-player");
+  document.body.style.overflow = "";
+  window.scrollTo({ top: restoreScrollY });
+  nativeImmersive(false);
+  dispatch(false);
+}
+
+export function isFullscreenActive(_container?: HTMLElement | null): boolean {
+  if (typeof document !== "undefined" && document.fullscreenElement) return true;
+  return cssFsActive;
+}
+
+export function enterFullscreen(_container?: HTMLElement | null, onFail?: () => void): void {
+  if (cssFsActive) return;
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+
+  // Packaged shells: deterministic CSS fullscreen + native immersive.
+  // requestFullscreen is NEVER called there — the WebView "custom view"
+  // takeover hides ARCANE's controls and half of the shells ignore it.
+  if (packagedShell()) {
+    lockCss(onFail);
     return;
   }
-  if (container?.classList.contains("player-cssfs")) {
-    container.classList.remove("player-cssfs");
-    document.documentElement.classList.remove("has-cssfs-player");
-    document.body.style.overflow = "";
-    try { (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).unlock?.(); } catch { /* best effort */ }
-    window.scrollTo({ top: restoreScrollY });
+
+  // Desktop/mobile web: real Fullscreen API with a guaranteed CSS fallback.
+  if (document.fullscreenEnabled && typeof _container?.requestFullscreen === "function") {
+    let settled = false;
+    try {
+      const p = _container.requestFullscreen() as unknown as Promise<void> | undefined;
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          settled = true;
+          if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            pendingTimer = null;
+          }
+          dispatch(true);
+          try {
+            (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape");
+          } catch {
+            /* not lockable */
+          }
+        }).catch(() => {
+          settled = true;
+          if (pendingTimer) {
+            clearTimeout(pendingTimer);
+            pendingTimer = null;
+          }
+          if (!cssFsActive) lockCss(onFail);
+        });
+      }
+    } catch {
+      /* fall through to the CSS path */
+    }
+    // if the promise never settles (WKWebView quirk), go CSS anyway
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null;
+      if (!settled && !cssFsActive && !document.fullscreenElement) lockCss(onFail);
+    }, 350);
+    return;
   }
+
+  lockCss(onFail);
+}
+
+export function exitFullscreen(_container?: HTMLElement | null): void {
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+    try {
+      (screen.orientation as ScreenOrientation & { unlock?: () => Promise<void> }).unlock?.();
+    } catch {
+      /* best effort */
+    }
+    dispatch(false);
+    return;
+  }
+  unlockCss();
 }
 
 /** Toggle helper returning the new fullscreen state. */
-export function toggleFullscreen(container: HTMLElement | null, onFail?: () => void): boolean {
+export function toggleFullscreen(container?: HTMLElement | null, onFail?: () => void): boolean {
   if (isFullscreenActive(container)) {
     exitFullscreen(container);
     return false;
   }
   enterFullscreen(container, onFail);
   return true;
+}
+
+/**
+ * React-side sync: subscribe to fullscreen changes that happen OUTSIDE the
+ * toggle (Esc key on desktop, native exits). Returns an unsubscribe fn.
+ */
+export function subscribeFullscreen(cb: (active: boolean) => void): () => void {
+  const onFsChange = () => {
+    if (document.fullscreenElement) cb(true);
+    else if (!cssFsActive) cb(false);
+  };
+  const onArcane = (e: Event) => {
+    cb(!!(e as CustomEvent<{ active: boolean }>).detail?.active);
+  };
+  document.addEventListener("fullscreenchange", onFsChange);
+  document.addEventListener("arcane-fschange", onArcane);
+  return () => {
+    document.removeEventListener("fullscreenchange", onFsChange);
+    document.removeEventListener("arcane-fschange", onArcane);
+  };
+}
+
+/** Leave fullscreen on page unmount so the next screen never inherits it. */
+export function ensureExited(): void {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  }
+  unlockCss();
 }

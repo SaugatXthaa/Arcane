@@ -76,4 +76,38 @@ public class AnimeNativePlugin extends Plugin {
             call.reject("download enqueue failed: " + e.getMessage());
         }
     }
+
+    /**
+     * True video fullscreen for the CSS-fullscreen player: hides the status
+     * bar + navigation bar (immersive-sticky, so swipe-in is transient) and
+     * rotates to landscape while the player is fullscreen. Called by the
+     * shared fullscreen engine when a player enters/exits fullscreen mode.
+     */
+    @PluginMethod
+    public void setImmersive(PluginCall call) {
+        boolean enabled = call.getBoolean("enabled", true);
+        getActivity().runOnUiThread(() -> {
+            try {
+                android.view.View decor = getActivity().getWindow().getDecorView();
+                if (enabled) {
+                    decor.setSystemUiVisibility(
+                        android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+                    getActivity().setRequestedOrientation(
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                } else {
+                    decor.setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+                    getActivity().setRequestedOrientation(
+                        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("immersive failed: " + e.getMessage());
+            }
+        });
+    }
 }
