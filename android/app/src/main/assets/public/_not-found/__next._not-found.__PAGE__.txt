@@ -1,0 +1,32 @@
+1:"$Sreact.fragment"
+2:"$Sreact.suspense"
+3:"/_next/static/chunks/26t__e_vc8g-6.js"
+4:"/_next/static/chunks/1b98m2784ubc6.js"
+5:"/_next/static/chunks/3snshpx_sqs2q.js"
+6:"/_next/static/chunks/0i54e1vw8v6hr.js"
+7:I[77672,["$3","$4","$5","$6"],"default"]
+8:I[96579,["$3","$4","$5","$6"],"default"]
+9:"/_next/static/chunks/2d3fxb0ea5fyd.js"
+a:I[55674,["$3","$4","$5","$6","$9"],"default"]
+b:I[113,["$3","$4","$5","$6"],"default"]
+12:I[590,["$3","$4","$5","$6"],"OutletBoundary"]
+15:"ViewportBoundary"
+16:I[590,["$3","$4","$5","$6"],"$15"]
+17:"MetadataBoundary"
+18:I[590,["$3","$4","$5","$6"],"$17"]
+19:I[45326,["$3","$4","$5","$6"],"IconMark"]
+:HL["/_next/static/chunks/12jmdwb78k9ue.css","style"]
+d:X
+10:X
+10:C
+11:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":"$0:t:t:d:r:props:children:1:props:children:1:props:children:props:children:props:children:props:notFound:0:1:props:style","children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":"$0:t:t:d:r:props:children:1:props:children:1:props:children:props:children:props:children:props:notFound:0:1:props:children:props:children:1:props:style","children":404}],["$","div",null,{"style":"$0:t:t:d:r:props:children:1:props:children:1:props:children:props:children:props:children:props:notFound:0:1:props:children:props:children:2:props:style","children":["$","h2",null,{"style":"$0:t:t:d:r:props:children:1:props:children:1:props:children:props:children:props:children:props:notFound:0:1:props:children:props:children:2:props:children:props:style","children":"This page could not be found."}]}]]}]}]],null,["$","$L12",null,{"children":["$","$2",null,{"name":"Next.MetadataOutlet","children":"$@13"}]}]]}],"p":"$@14","v":null,"s":"$d"}}]]
+e:[["children",{"s":"/_not-found","h":96,"d":{"r":["$","$1","c",{"children":[null,["$","$L8",null,{"parallelRouterKey":"children","template":["$","$Lb",null,{}]}]]}],"p":"$@f","v":"$10","s":"$d"},"c":"$Q11"}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/_next/static/chunks/12jmdwb78k9ue.css","precedence":"next"}],["$","script","script-0",{"src":"/_next/static/chunks/26t__e_vc8g-6.js","async":true}],["$","script","script-1",{"src":"/_next/static/chunks/1b98m2784ubc6.js","async":true}],["$","script","script-2",{"src":"/_next/static/chunks/3snshpx_sqs2q.js","async":true}],["$","script","script-3",{"src":"/_next/static/chunks/0i54e1vw8v6hr.js","async":true}]],["$","html",null,{"lang":"en","className":"_3cB2Da_variable h-full","suppressHydrationWarning":true,"children":[["$","head",null,{"children":["$","script",null,{"dangerouslySetInnerHTML":{"__html":"(function(){try{var o=location.origin;var shell=o.indexOf('capacitor:')===0||o.indexOf('ionic:')===0||o.indexOf('anime:')===0;var t=localStorage.getItem('anime-theme-cache');var d=shell?true:(t?t==='dark':true);if(d){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark'}}catch(e){document.documentElement.classList.add('dark')}})()"}}]}],["$","body",null,{"className":"min-h-full bg-bg text-txt","children":["$","$2",null,{"fallback":["$","div",null,{"className":"flex min-h-screen items-center justify-center bg-bg text-txt2","children":"Loading ARCANE…"}],"children":["$","$L7",null,{"children":["$","$L8",null,{"parallelRouterKey":"children","error":"$a","errorStyles":[],"errorScripts":[["$","script","script-0",{"src":"/_next/static/chunks/2d3fxb0ea5fyd.js","async":true}]],"template":["$","$Lb",null,{}],"notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]]}]}]}]}]]}]]}],"p":"$@c","v":null,"s":"$d"},"c":"$Qe"},"h":{"r":["$","$1","h",{"children":[["$","meta",null,{"name":"robots","content":"noindex"}],["$","$L16",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#000000"}]]}],["$","$L18",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$2",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"ARCANE"}],["$","meta","1",{"name":"description","content":"ARCANE — your anime, your way. A YouTube-style anime experience powered by AniList and MyAnimeList catalogs."}],["$","link","2",{"rel":"icon","href":"/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","3",{"rel":"icon","href":"/icon.svg?icon.1nqi8v_qdqgnp.svg","sizes":"any","type":"image/svg+xml"}],["$","$L19","4",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1a","v":null,"s":"$d"}},"u":"$@1b","b":"GyU2o532bCa2ECM-DSVIw"}
+13:null
+d:300
+1b:true
+d:C
+f:"$undefined"
+c:"$undefined"
+1a:"$undefined"
+14:"$undefined"
