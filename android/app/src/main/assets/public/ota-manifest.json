@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.11.0",
+  "latestVersionCode": 18,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.11.0-signed.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.11.0-unsigned.ipa",
+  "notes": "3.11.0 - THE FULLSCREEN + DOWNLOADS + MANGA-FLIP ROUND, verified end-to-end: (1) FULLSCREEN actually works on BOTH players now - the old CSS class was being wiped by React re-renders every frame; fullscreen is real React state now, covers the whole screen with controls visible, swipe-down exits, Esc exits. Android adds true immersive fullscreen + landscape lock natively. (2) DOWNLOADS FIXED - the server-side download gate sat below normal browsing memory and 503'd every download; gate resized + auto-retry with backoff ('Server busy - retrying' status). iOS downloads that failed on OPFS now save to IndexedDB and play offline from there. (3) INTERNAL STORAGE IS THE DEFAULT download destination (external opt-in). (4) MANGA PAGE FLIP works everywhere - a real touch page-curl reader (finger-draggable 3D curl, tap zones, RTL default, HUD, scrubber, two-page spread in landscape) for iOS/web in addition to the Android native reader. (5) YOU tab shows the YouTube-style watch-history shelf (thumbnails, EP badge, red progress) + Playlists rows + See-all. (6) Watch-history fix: a raw IndexedDB cursor hung the history loader forever - history now loads reliably on You and History pages. (7) Add to list chip no longer squeezed - fits the action row like every other chip. (8) Storage: Android reads REAL device total/free via StatFs; iOS labels app-quota honestly instead of inventing device numbers; native DeviceStorage plugin ships for the next Xcode-built shell. (9) Failed downloads show a Dismiss action with the reason. Production resolver + download gate redeployed and verified live.",
+  "updatedAt": 1796686000000
+}
