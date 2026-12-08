@@ -27,6 +27,8 @@ export interface MangaChapterRow {
   language?: string;
   scanlator?: string;
   date?: string;
+  /** external chapters (e.g. official-publisher links) — not readable in-app */
+  external?: string;
 }
 
 export interface MangaDetails extends MangaCard {
@@ -143,6 +145,61 @@ export function cleanTitle(s: string): string {
     .replace(/\s*(manga|manhwa|manhua)\s*$/i, "")
     .replace(/[|【】《》]/g, "")
     .trim();
+}
+
+/** Next.js cards hide their markup inside <noscript> — .text() on the card
+ *  serializes that markup into the "title". Strip tags and reject anything
+ *  that still smells like markup so card titles are always clean words. */
+export function stripTags(s: string): string {
+  return cleanText(
+    (s || "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&[a-z#0-9]+;/gi, " ")
+  );
+}
+
+export function looksLikeMarkup(s: string): boolean {
+  const t = (s || "").trim();
+  return !t || /^</.test(t) || /<img|<div|<span|style=|src=/i.test(t);
+}
+
+/** Best-effort card title: anchor title attr → first <img> WITH a real alt
+ *  (lazy placeholders ship alt="") → heading text → stripped text. */
+export function cardTitle($: import("cheerio").CheerioAPI, el: unknown): string {
+  const a = $(el as never);
+  const cand: Array<string | undefined> = [
+    a.attr("title"),
+    ...a
+      .find("img")
+      .map((_i, im) => $(im).attr("alt"))
+      .get(),
+    a.find("h2, h3, h4, .title, .series-title, figcaption").first().text(),
+    a.text(),
+  ];
+  for (const c of cand) {
+    const t = cleanTitle(stripTags(String(c ?? "")));
+    if (t && !looksLikeMarkup(t) && t.length >= 2) return t;
+  }
+  return "";
+}
+
+/** First real cover url on a card: skip lazy data:/svg placeholders, then the
+ *  <noscript> fallback img which carries the true src. */
+export function cardCover($: import("cheerio").CheerioAPI, el: unknown, base: string): string {
+  const a = $(el as never);
+  const srcs: Array<string | undefined> = [
+    ...a
+      .find("img")
+      .map((_i, im) => ($(im).attr("src") || "").trim())
+      .get(),
+  ];
+  for (const s of srcs) {
+    if (s && /^https?:/.test(s) && !/^data:/i.test(s)) return abs(base, s);
+  }
+  const noscriptHtml = a.find("noscript").first().html() || "";
+  const m = noscriptHtml.match(/src=["']([^"']+)["']/i);
+  if (m && /^https?:/.test(m[1])) return abs(base, m[1]);
+  return "";
 }
 
 /* --------------------------- engine interface ---------------------------- */

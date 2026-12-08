@@ -141,6 +141,19 @@ export function isSourceEnabled(state: MangaSourceState, id: string): boolean {
 
 /* ------------------------------- operations ------------------------------- */
 
+/** Covers/pages come back as relative /api/manga-img urls — the deployed site
+ *  serves them. Inside the packaged shells a relative path 404s (the shells
+ *  have no api/), so every relay url is absolutized against the site origin. */
+export function absolutize(url: string): string {
+  if (!url || !url.startsWith("/")) return url;
+  const base = typeof window === "undefined" ? FALLBACK_ORIGIN : siteOrigin();
+  return `${base}${url}`;
+}
+
+function absolutizeRows(rows: MangaCard[]): MangaCard[] {
+  return rows.map((r) => (r.cover && r.cover.startsWith("/") ? { ...r, cover: absolutize(r.cover) } : r));
+}
+
 export async function fetchCatalog(adult: boolean): Promise<MangaSourceRow[]> {
   const res = await mangaApi<{ sources: MangaSourceRow[] }>("catalog", { adult: adult ? "1" : "0" });
   return res.sources;
@@ -153,12 +166,12 @@ export async function browseSource(source: string, order: "popular" | "latest" |
     page: String(page),
     adult: adult ? "1" : "0",
   });
-  return res.rows;
+  return absolutizeRows(res.rows);
 }
 
 export async function searchSource(source: string, q: string, page: number, adult: boolean): Promise<MangaCard[]> {
   const res = await mangaApi<{ rows: MangaCard[] }>("search", { source, q, page: String(page), adult: adult ? "1" : "0" });
-  return res.rows;
+  return absolutizeRows(res.rows);
 }
 
 export async function fetchDetails(source: string, mangaId: string, adult: boolean): Promise<MangaDetails> {
@@ -167,7 +180,8 @@ export async function fetchDetails(source: string, mangaId: string, adult: boole
     manga: mangaId,
     adult: adult ? "1" : "0",
   });
-  return res.detail;
+  const detail = res.detail;
+  return detail.cover && detail.cover.startsWith("/") ? { ...detail, cover: absolutize(detail.cover) } : detail;
 }
 
 export async function fetchChapters(source: string, mangaId: string, adult: boolean): Promise<MangaChapterRow[]> {
@@ -185,7 +199,7 @@ export async function fetchPages(source: string, chapterId: string, adult: boole
     chapter: chapterId,
     adult: adult ? "1" : "0",
   });
-  return res.pages;
+  return res.pages.map(absolutize);
 }
 
 export async function sourceHealth(source: string, adult: boolean): Promise<{ ok: boolean; ms: number }> {

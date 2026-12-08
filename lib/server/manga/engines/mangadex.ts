@@ -4,7 +4,7 @@
  * through /api/manga-img).
  */
 import {
-  imgWrap, type EngineContext, type MangaCard, type MangaChapterRow, type MangaDetails, type MangaEngine,
+  imgWrap, EngineError, type EngineContext, type MangaCard, type MangaChapterRow, type MangaDetails, type MangaEngine,
 } from "./base";
 
 const API = "https://api.mangadex.org";
@@ -40,6 +40,28 @@ async function mdGet<T>(path: string): Promise<T | null> {
     console.error("mdGet failed:", e);
     return null;
   }
+}
+
+/** mdGet + status so the reader can tell a rotated chapter (404) apart from
+ *  a hiccup (429/5xx/network). Chapter pages retry once on transient errors. */
+async function mdGetStatus<T>(path: string): Promise<{ status: number; data: T | null }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const full = path.startsWith("http") ? path : `${API}${path}`;
+      const res = await fetch(full, {
+        headers: { Accept: "application/json", "User-Agent": "ARCANE/3.12 (web)" },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok) return { status: 200, data: (await res.json()) as T };
+      // 404 = the report says the chapter is really gone — do not retry it;
+      // 429/5xx = transient — wait briefly and try once more
+      if (res.status === 404) return { status: 404, data: null };
+    } catch {
+      /* network race — retry once below */
+    }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+  }
+  return { status: 0, data: null };
 }
 
 function titleOf(m: MdManga): string {
@@ -105,12 +127,21 @@ export const mangadexEngine: MangaEngine = {
     };
   },
   async chapters(ctx, mangaId) {
-    const data = await mdGet<{ data: Array<Record<string, unknown>> }>(`${API}/manga/${mangaId}/feed?limit=500&order[chapter]=desc&translatedLanguage[]=en&translatedLanguage[]=ja&translatedLanguage[]=es&translatedLanguage[]=fr&translatedLanguage[]=pt&translatedLanguage[]=pt-br&translatedLanguage[]=ru&translatedLanguage[]=ar&translatedLanguage[]=id&translatedLanguage[]=vi&translatedLanguage[]=ko&translatedLanguage[]=zh&translatedLanguage[]=zh-hk&translatedLanguage[]=th&translatedLanguage[]=de&translatedLanguage[]=it&translatedLanguage[]=tr&translatedLanguage[]=pl&translatedLanguage[]=hu&translatedLanguage[]=nl&translatedLanguage[]=hi&translatedLanguage[]=fa&translatedLanguage[]=ms&translatedLanguage[]=tl&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`);
+    // No translatedLanguage filter — ANY scanlation language counts (the
+    // fixed list used to hide 25+ readable chapters, e.g. ka/he uploads).
+    const data = await mdGet<{ data: Array<Record<string, unknown>> }>(`${API}/manga/${mangaId}/feed?limit=500&order[chapter]=desc&includes[]=scanlation_group&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`);
     const rows: MangaChapterRow[] = [];
     for (const c of data?.data || []) {
       const at = c.attributes as Record<string, unknown>;
       const chapter = String(at.chapter ?? "");
       const title = (at.title as string) || "";
+      // The manga-404 fix: publisher-external chapters (official links) and
+      // page-less rows are NOT readable in-app — listing them produced
+      // "chapter unavailable / 404" taps in the reader. Only chapters that
+      // actually carry pages reach the list.
+      const external = (at.externalUrl as string) || "";
+      const pages = (at.pages as number) || 0;
+      if (external || pages <= 0) continue;
       rows.push({
         id: String(c.id),
         chapter: chapter || title,
@@ -123,12 +154,28 @@ export const mangadexEngine: MangaEngine = {
     return rows;
   },
   async pages(ctx, chapterId) {
-    const data = await mdGet<{ chapter?: { hash: string; data: string[]; dataSaver: string[] } }>(`${API}/at-home/server/${chapterId}`);
+    // The MangaDex 404 fix, engine side: at-home answers 404 for chapters
+    // rotated off the CDN and 429/5xx under load — those behave differently.
+    const { status, data } = await mdGetStatus<{ chapter?: { hash: string; data: string[]; dataSaver: string[] } }>(
+      `${API}/at-home/server/${encodeURIComponent(chapterId)}`
+    );
     const ch = data?.chapter;
     const base = ch?.hash;
-    if (!base || !ch) throw new Error("MangaDex: chapter pages unavailable");
-    const files = ch.data.length ? ch.data : ch.dataSaver;
-    return (files || []).map((f) => imgWrap(`https://uploads.mangadex.org/data/${base}/${f}`));
+    const files0 = ch ? (ch.data.length ? ch.data : ch.dataSaver) : [];
+    if (!ch || !base || !files0.length) {
+      if (status === 404) {
+        throw new EngineError("This chapter was removed or rotated off the MangaDex CDN — try another chapter or scanlation", ctx.src.id);
+      }
+      if (ch && !files0.length) {
+        // 200 but empty files — the report exists yet storage holds nothing
+        throw new EngineError("This chapter's files were rotated off the MangaDex CDN — try another chapter or scanlation", ctx.src.id);
+      }
+      throw new EngineError("MangaDex is unreachable right now — check the network and retry", ctx.src.id);
+    }
+    const files = files0;
+    // uploads.mangadex.org serves /data/<hash>/<file> for every chapter that
+    // still has files in storage (verified 200) and never hotlinks wrong.
+    return files.map((f) => imgWrap(`https://uploads.mangadex.org/data/${base}/${f}`));
   },
 };
 

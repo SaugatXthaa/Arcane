@@ -149,11 +149,13 @@ html.has-cssfs-player body {
   overflow: hidden;
   background: #000;
 }
-/* the video itself always fills the pinned container */
+/* the video itself always fills the pinned container.
+   NOTE: object-fit is NOT forced here — the Fit/Zoom/Fill picker in the
+   fullscreen control bar sets it inline on the video (fit→contain,
+   zoom→cover, fill→fill) and a CSS !important would override that picker. */
 .player-cssfs video {
   width: 100% !important;
   height: 100% !important;
-  object-fit: contain !important;
 }
 
 /* ---------- player animations ---------- */

@@ -23,6 +23,8 @@ export interface CurlReaderProps {
   title: string;
   eInk?: boolean;
   tapZones?: boolean;
+  /** hands-free page turn interval in seconds; 0/undefined = off */
+  autoTurnSec?: number;
   onClose: (lastPageIndex: number) => void;
 }
 
@@ -30,7 +32,7 @@ type Phase = "idle" | "drag" | "anim";
 
 const DUR = 320;
 
-export default function CurlReader({ pages, startIndex, isRTL: rtlInitial, title, eInk, tapZones = true, onClose }: CurlReaderProps) {
+export default function CurlReader({ pages, startIndex, isRTL: rtlInitial, title, eInk, tapZones = true, autoTurnSec = 0, onClose }: CurlReaderProps) {
   const [index, setIndex] = useState(() => Math.max(0, Math.min(startIndex, pages.length - 1)));
   const [isRTL, setIsRTL] = useState(rtlInitial);
   const [spread, setSpread] = useState(false);
@@ -264,13 +266,13 @@ export default function CurlReader({ pages, startIndex, isRTL: rtlInitial, title
     return () => window.removeEventListener("keydown", onKey);
   }, [index, isRTL, onClose, startCurl]);
 
-  // auto turn
+  // auto turn (settings-driven; the interval was previously read from a
+  // window flag nothing ever set — the setting silently did nothing)
   useEffect(() => {
-    const interval = Number((window as unknown as { __arcaneAutoTurn?: number }).__arcaneAutoTurn || 0);
-    if (!interval) return;
-    const t = setInterval(() => startCurl(true), interval * 1000);
+    if (!autoTurnSec || autoTurnSec <= 0) return;
+    const t = setInterval(() => startCurl(true), autoTurnSec * 1000);
     return () => clearInterval(t);
-  }, [startCurl]);
+  }, [autoTurnSec, startCurl]);
 
   useEffect(
     () => () => {

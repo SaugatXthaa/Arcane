@@ -104,17 +104,24 @@ async function parseListing(url: string, ctx: EngineContext, page: number): Prom
   const { text } = await engFetchHTML(url, ctx);
   const $ = dom(text);
   const cards: MangaCard[] = [];
+  const seen = new Set<string>();
   const itemSel = ctx.src.overrides.searchMangaSelector || SEL.item;
   $(itemSel).each((_, el) => {
     const root = $(el);
     const a = root.find(SEL.link).first();
     const href = abs(ctx.src.base, a.attr("href"));
     if (!href || !/^https?:/.test(href) || !/\/(manga|series|komik|project)\//.test(href)) return;
+    // the site's own "Text Mode / List Mode" toggle links live inside .listupd
+    // too — they are UI, not series (the Text-Mode-as-manga bug)
+    if (/list-mode|text-mode|mode=|\/mode\//i.test(href)) return;
     const title = cleanTitle(root.find(SEL.title).first().text() || a.attr("title") || a.text());
     if (!title) return;
+    const id = href.replace(ctx.src.base + "/", "");
+    if (seen.has(id)) return; // hot sliders render the same series twice
+    seen.add(id);
     const cover = abs(ctx.src.base, root.find(SEL.cover).attr("src") || root.find(SEL.cover).attr("data-src"));
     const rating = Number(cleanText(root.find(SEL.rating).first().text())) || undefined;
-    cards.push({ id: href.replace(ctx.src.base + "/", ""), title, cover, sourceId: ctx.src.id, rating });
+    cards.push({ id, title, cover, sourceId: ctx.src.id, rating });
   });
   return cards;
 }

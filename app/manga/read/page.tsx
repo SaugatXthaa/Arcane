@@ -286,6 +286,7 @@ function ReaderInner() {
             title={title2}
             eInk={settings.mangaEInk}
             tapZones={settings.mangaTapZones}
+            autoTurnSec={settings.mangaAutoTurnSec}
             onClose={closeReader}
           />
         )

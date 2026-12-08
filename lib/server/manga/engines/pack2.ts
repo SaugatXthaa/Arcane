@@ -9,7 +9,7 @@
  * Unimplemented platforms fall back to the generic HTML driver.
  */
 import {
-  abs, cleanTitle, cleanText, dom, imgWrap, pageOf,
+  abs, cardCover, cardTitle, cleanTitle, cleanText, dom, imgWrap, pageOf,
   engFetch, engJson, EngineError, type EngineContext, type MangaCard, type MangaChapterRow, type MangaEngine,
 } from "./base";
 
@@ -278,17 +278,18 @@ function gigaHtmlCards(ctx: EngineContext, html: string): MangaCard[] {
   const cards: MangaCard[] = [];
   const seen = new Set<string>();
   // 2026 themes: daily-series / ranking / series shelves, all plain <a> cards
-  $("a[href*='/series/'], a[href*='/episode/']").each((_, el) => {
+  $("[href*='/series/'],[href*='/episode/']").each((_, el) => {
     const a = $(el);
     const href = abs(ctx.src.base, a.attr("href"));
     if (!href || seen.has(href)) return;
-    // series page beats episode page when both point at the same work
-    const title = cleanTitle(a.attr("title") || a.find("img").first().attr("alt") || a.find("h2, h3, .title, .series-title").first().text() || a.text());
+    // cardTitle/cardCover handle the Next.js lazy-noscript cards (comic-action
+    // ships alt="" placeholders and serializes <noscript> markup into .text())
+    const title = cardTitle($, el);
     if (!title || title.length < 2) return;
     if (/^\d+$/.test(title) || /月|日|のランキング/.test(title)) return; // date headers, not titles
-    const cover = abs(ctx.src.base, a.find("img").first().attr("src") || a.find("img").first().attr("data-src"));
+    const cover = cardCover($, el, ctx.src.base);
     seen.add(href);
-    cards.push({ id: href, title, cover, sourceId: ctx.src.id });
+    cards.push({ id: href, title, cover: cover ? imgWrap(cover) : "", sourceId: ctx.src.id });
   });
   return cards.slice(0, 40);
 }
@@ -489,13 +490,16 @@ function chapterNo(s: string): string {
 export const weebcentralEngine: MangaEngine = {
   async browse(ctx, order, page) {
     const p = pageOf(page);
-    const url = p > 1 ? `${ctx.src.base}/series?sort=${order === "latest" ? "update" : "popularity"}&page=${p}` : ctx.src.base;
+    // 2026 endpoint: /search/data?sort=Popularity&page=N — the old /series?sort
+    // and sort=Update combos 307-redirect to /400 (the "Random" wrong-results bug)
+    const url = `${ctx.src.base}/search/data?sort=Popularity&page=${p}`;
     const { text } = await engFetch(url, ctx, { accept: "text/html,*/*" });
     return wcParse(text, ctx);
   },
   async search(ctx, q, page) {
     const p = pageOf(page);
-    const { text } = await engFetch(`${ctx.src.base}/search/data?back=false&keyword=${encodeURIComponent(q)}&sort=Closest&page=${p}`, ctx, { accept: "text/html,*/*" });
+    // keyword+page only: back=false / sort=Closest make the endpoint 307 now
+    const { text } = await engFetch(`${ctx.src.base}/search/data?text=${encodeURIComponent(q)}&page=${p}`, ctx, { accept: "text/html,*/*" });
     return wcParse(text, ctx);
   },
   async details(ctx, mangaId) {
