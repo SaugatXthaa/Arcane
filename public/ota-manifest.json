@@ -1,0 +1,9 @@
+{
+  "latestVersion": "3.13.0",
+  "latestVersionCode": 20,
+  "minVersionCode": 1,
+  "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.13.0.apk",
+  "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.13.0-unsigned.ipa",
+  "notes": "3.13.0 - MANGA 404 FIX + READER SETTINGS + LANDSCAPE FULLSCREEN: (1) Manga source 404s and empty grids fixed at the engine level: Iken (api.<host> query/post/chapters port), Keyoapp (_ajax=search v2 htmx theme + v1 fallback), FoolSlide (modern theme series anchors), MangaPill (trending grid + /chapters), MangaKatana (.item grid + inline image-array reader), MangaCatalog (entries-based browse), ZeistManga (Blogger JSON feed with series/chapter filtering), MangaTown (/hot/ + /latest/ paths); upstream error bodies now fail loudly instead of parsing into empty lists; 14 dead sources pruned from the catalog; client retries transient failures and falls back to MangaDex with a toast. (2) Manga reader settings moved OUT of Player settings and the manga-tab settings into their own Settings > Manga reader entry, directly below Playback settings. (3) Fullscreen now rotates to LANDSCAPE: Android locks sensor-landscape via the AnimeNative plugin; iOS hands the video to the system player (real landscape takeover). (4) Fit / Zoom / Fill video scaling options appear in the fullscreen controls of BOTH players (persisted setting). (5) 3D page-curl reader: native Compose/PageCurl path on Android with absolute page relays; in-page CurlReader (same 3D physics) on iOS and web with resume + preloading. (6) Player hardening: iOS presentation-mode sync, restored DeviceStoragePlugin registration. APK 3.13.0 (code 20) + matching unsigned IPA on GitHub Releases.",
+  "updatedAt": 1796722054567
+}
