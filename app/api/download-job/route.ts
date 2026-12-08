@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { startJob, getJob, type DownloadJobParams } from "@/lib/server/downloadEngine";
+import { startJob, getJob, canAcceptJob, type DownloadJobParams } from "@/lib/server/downloadEngine";
 import { UA } from "@/lib/server/util";
 import { dohEnabled } from "@/lib/server/doh";
 import { downloadGateOpen } from "@/lib/server/resolve";
@@ -68,6 +68,13 @@ export async function POST(req: NextRequest) {
   // every download)
   if (!downloadGateOpen()) {
     return NextResponse.json({ error: "busy", message: "Server is busy — retry in a minute" }, { status: 503, headers: { "Access-Control-Allow-Origin": "*" } });
+  }
+  // DISK + QUEUE GATE: refuse BEFORE burning bandwidth when the disk cannot
+  // hold an episode or the queue is at its concurrency cap — both surface to
+  // the user as a friendly, retryable message instead of a raw ENOSPC death.
+  const diskGate = canAcceptJob();
+  if (!diskGate.ok) {
+    return NextResponse.json({ error: "busy", message: diskGate.message }, { status: diskGate.status, headers: { "Access-Control-Allow-Origin": "*" } });
   }
   const id = startJob(params);
   return NextResponse.json({ id }, { headers: { "Access-Control-Allow-Origin": "*" } });

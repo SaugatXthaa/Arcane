@@ -9,14 +9,28 @@ rm -rf .zcode-site/stage
 DEPLOY_STANDALONE=1 npx next build >/tmp/next-build.log 2>&1 || { tail -30 /tmp/next-build.log; exit 1; }
 
 echo "== 2. copy standalone + static + public =="
+# Next nests the standalone server under the project dir name when the
+# workspace root is inferred above the project — prefer the nested layout
+# when the root server.js is missing, and strip its stray source-dir copies.
+SA=.next/standalone
+[ -f "$SA/server.js" ] || SA=.next/standalone/anime-app
+if [ ! -f "$SA/server.js" ]; then
+  echo "standalone server.js missing in $SA" >&2
+  exit 1
+fi
 mkdir -p .zcode-site/stage
-cp -r .next/standalone/. .zcode-site/stage/
+# The nft trace also sweeps source/build dirs (android/, app/, out-mobile/)
+# into the standalone copy — those balloon the package past the 200 MB
+# contract and are never used at runtime. Drop them after the copy.
+rm -rf "$SA/anime-app" "$SA/android" "$SA/out-mobile" "$SA/ios" "$SA/scripts" "$SA/.next/cache"
+cp -r "$SA"/. .zcode-site/stage/
+rm -rf .zcode-site/stage/android .zcode-site/stage/out-mobile .zcode-site/stage/ios .zcode-site/stage/scripts .zcode-site/stage/.next/cache
 mkdir -p .zcode-site/stage/.next
 cp -r .next/static .zcode-site/stage/.next/static
 cp -r public .zcode-site/stage/public
 
 echo "== 3. keep the generated standalone server as config reference =="
-cp .next/standalone/server.js .zcode-site/stage/_standalone-server.js
+cp "$SA/server.js" .zcode-site/stage/_standalone-server.js
 
 echo "== 4. integrated PhoeniX addon (runtime + deps) =="
 rm -rf .zcode-site/stage/addon

@@ -55,6 +55,93 @@ export interface DownloadJob {
 
 const jobs = new Map<string, DownloadJob>();
 
+/**
+ * DISK GUARD — the #1 killer of downloads was ENOSPC: an episode buffers
+ * ~2x its size on the server disk (segments + remuxed MP4), and after any
+ * server restart the jobs Map is empty so old downloads-tmp/<job> dirs
+ * became ORPHANS that nothing ever cleaned — the disk silently filled up
+ * and EVERY download died "queued → error → disappears".
+ */
+function tmpRoot(): string {
+  return path.join(process.env.DATA_DIR || os.tmpdir(), "downloads-tmp");
+}
+
+function diskFreeBytes(): number {
+  try {
+    const st = fs.statfsSync(tmpRoot());
+    return st.bfree * st.bsize;
+  } catch {
+    try {
+      const st2 = fs.statfsSync(os.tmpdir());
+      return st2.bfree * st2.bsize;
+    } catch {
+      return Number.POSITIVE_INFINITY;
+    }
+  }
+}
+
+/** One episode needs segments (~400 MB worst case) + the remuxed MP4
+ *  (~350 MB) alive at once; refuse the job BEFORE burning any bandwidth
+ *  when the disk cannot hold both. */
+const MIN_FREE_TO_START = 850 * 1024 * 1024;
+/** Mid-job floor — abort with a clear message before raw ENOSPC. */
+const MIN_FREE_TO_CONTINUE = 250 * 1024 * 1024;
+
+function diskTooFull(): boolean {
+  return diskFreeBytes() < MIN_FREE_TO_START;
+}
+
+function diskRoomForJob(): boolean {
+  return diskFreeBytes() >= MIN_FREE_TO_CONTINUE;
+}
+
+function friendlyError(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException)?.code || "";
+  const msg = String((e as Error)?.message || e || "");
+  if (code === "ENOSPC" || /no space left/i.test(msg)) {
+    return "Server storage is full — try a lower quality or external storage, and retry in a few minutes (space frees automatically).";
+  }
+  if (code === "ENOENT") return "Temporary file was cleaned mid-job — retry";
+  return msg.slice(0, 160);
+}
+
+// BOOT SWEEP: at module load no jobs exist yet — every downloads-tmp child
+// is an orphan from a previous process; remove it immediately.
+try {
+  const root = tmpRoot();
+  fs.mkdirSync(root, { recursive: true });
+  for (const child of fs.readdirSync(root)) {
+    try {
+      fs.rmSync(path.join(root, child), { recursive: true, force: true });
+    } catch {
+      /* in use — the TTL sweeper retries */
+    }
+  }
+} catch {
+  /* DATA_DIR not writable — jobs surface their own error */
+}
+
+/** Max simultaneous heavy jobs — each holds ~800 MB of disk and 7 network
+ *  lanes; more than 2 starve both the disk and the CDN token window. */
+const MAX_CONCURRENT_JOBS = 2;
+export function activeJobCount(): number {
+  let n = 0;
+  for (const j of jobs.values()) if (j.status === "queued" || j.status === "downloading" || j.status === "remuxing") n++;
+  return n;
+}
+
+/** Pre-flight gate for POST /api/download-job — disk + concurrency. */
+export function canAcceptJob(): { ok: boolean; status: number; message: string } {
+  if (activeJobCount() >= MAX_CONCURRENT_JOBS) {
+    return { ok: false, status: 429, message: "Download queue is full (2 jobs) — retry in a minute" };
+  }
+  if (diskTooFull()) {
+    return { ok: false, status: 507, message: "Server storage is full — downloads resume automatically once finished jobs free their space" };
+  }
+  return { ok: true, status: 200, message: "" };
+}
+
+
 // SERVER-SIDE CONCURRENCY: whole-season downloads fire several jobs at once
 // from multiple clients; more than 3 at a time thrashes the container. Extra
 // jobs sit in "queued" (the client shows Queued) and start FIFO as running
@@ -438,6 +525,11 @@ async function runJob(job: DownloadJob): Promise<void> {
     const worker = async () => {
       for (;;) {
         if ((job.status as string) === "error" || (job.status as string) === "canceled") return;
+        if (!diskRoomForJob()) {
+          job.status = "error";
+          job.message = "Server storage ran out mid-download — retry in a few minutes";
+          return;
+        }
         const i = next++;
         if (i >= segments.length) return;
         const segBytes = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
@@ -478,6 +570,9 @@ async function runJob(job: DownloadJob): Promise<void> {
       .map((f) => path.join(dir, f));
     if (!files.length) throw new Error("segments empty");
 
+    if (diskFreeBytes() < 120 * 1024 * 1024) {
+      throw new Error("Server storage is full — try a lower quality or external storage, and retry in a few minutes");
+    }
     const bin = ffmpegPath();
     if (bin) {
       const ok = await remuxFfmpeg(files, bin, dest);
@@ -538,16 +633,20 @@ async function runJob(job: DownloadJob): Promise<void> {
     throw new Error("remux failed");
   } catch (e) {
     job.status = "error";
-    job.message = String((e as Error)?.message || e).slice(0, 160);
+    job.message = friendlyError(e);
     clearInterval(watchdog);
   } finally {
+    // errored jobs free their buffers FAST (a failed 400 MB job must not sit
+    // on the disk while the user retries); done jobs keep their file for the
+    // client hand-off window.
+    const delay = job.status === "error" ? 15000 : 120000;
     setTimeout(() => {
       try {
         fs.rmSync(dir, { recursive: true, force: true });
       } catch {
         /* gone */
       }
-    }, 120000).unref?.();
+    }, delay).unref?.();
   }
 }
 

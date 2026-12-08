@@ -1,5 +1,6 @@
 import Foundation
 import Capacitor
+import Speech
 import UIKit
 
 /**
@@ -31,7 +32,8 @@ public class AnimeNativePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AnimeNativePlugin"
     public let jsName = "AnimeNative"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "setImmersive", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setImmersive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startVoiceSearch", returnType: CAPPluginReturnPromise)
     ]
 
     /// The key window of the active scene (scene-based lookup, iOS 13+).
@@ -83,5 +85,118 @@ public class AnimeNativePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve()
         }
+    }
+
+    /* ---- VOICE SEARCH (AnimeNative.startVoiceSearch) ----
+     * The WKWebView ships no SpeechRecognition; voice search uses
+     * SFSpeechRecognizer + AVAudioSession and resolves { transcript } — the
+     * same contract as the Android RecognizerIntent path. Auto-stops after
+     * ~4.5s and submits, exactly like YouTube's voice search. */
+    private var audioEngine: AVAudioEngine?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var pendingVoiceCall: CAPPluginCall?
+    private var voiceStopTimer: Timer?
+
+    @objc func startVoiceSearch(_ call: CAPPluginCall) {
+        pendingVoiceCall = call
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                if !granted {
+                    call.reject("microphone permission denied")
+                    return
+                }
+                SFSpeechRecognizer.requestAuthorization { auth in
+                    DispatchQueue.main.async {
+                        guard auth == .authorized else {
+                            call.reject("speech recognition not authorized")
+                            return
+                        }
+                        self?.beginVoiceListening()
+                    }
+                }
+            }
+        }
+    }
+
+    private func beginVoiceListening() {
+        let call = pendingVoiceCall
+        guard call != nil else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = false
+            recognitionRequest = request
+            audioEngine = engine
+
+            let recognizer: SFSpeechRecognizer? = Locale.current.identifier.hasPrefix("en")
+                ? SFSpeechRecognizer()
+                : SFSpeechRecognizer(locale: Locale.current)
+            guard let speechRecognizer = recognizer, speechRecognizer.isAvailable else {
+                cleanupVoice()
+                call?.reject("speech recognizer unavailable")
+                return
+            }
+            recognitionTask = speechRecognizer.recognitionTask(with: request) { [weak self] result, error in
+                guard let self = self else { return }
+                if let result = result, result.isFinal {
+                    self.finishVoice(text: result.bestTranscription.formattedString)
+                } else if error != nil {
+                    self.finishVoice(text: nil)
+                }
+            }
+
+            let format = input.outputFormat(forBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                request.append(buffer)
+            }
+            engine.prepare()
+            try engine.start()
+
+            voiceStopTimer = Timer.scheduledTimer(withTimeInterval: 4.5, repeats: false) { [weak self] _ in
+                guard let self = self else { return }
+                self.recognitionRequest?.endAudio()
+                self.audioEngine?.stop()
+                self.audioEngine?.inputNode.removeTap(onBus: 0)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                    guard let self = self, self.pendingVoiceCall != nil else { return }
+                    self.cleanupVoice()
+                    self.pendingVoiceCall?.reject("no speech recognized")
+                }
+            }
+        } catch {
+            cleanupVoice()
+            call?.reject("voice search failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func finishVoice(text: String?) {
+        voiceStopTimer?.invalidate()
+        voiceStopTimer = nil
+        guard let call = pendingVoiceCall else { return }
+        cleanupVoice()
+        if let text = text, !text.isEmpty {
+            call.resolve(["transcript": text])
+        } else {
+            call.reject("no speech recognized")
+        }
+    }
+
+    private func cleanupVoice() {
+        voiceStopTimer?.invalidate()
+        voiceStopTimer = nil
+        audioEngine?.stop()
+        audioEngine?.inputNode.removeTap(onBus: 0)
+        audioEngine = nil
+        recognitionRequest = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        pendingVoiceCall = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

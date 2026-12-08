@@ -8,6 +8,8 @@ import android.os.Environment;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import android.content.Intent;
+import android.speech.RecognizerIntent;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
@@ -109,5 +111,39 @@ public class AnimeNativePlugin extends Plugin {
                 call.reject("immersive failed: " + e.getMessage());
             }
         });
+    }
+
+    /* ---- VOICE SEARCH (AnimeNative.startVoiceSearch) ----
+     * The WebView ships no SpeechRecognition; voice search in the shells
+     * runs through the system RecognizerIntent (Google speech engine) and
+     * resolves { transcript } — the same contract as iOS SFSpeechRecognizer. */
+    @PluginMethod
+    public void startVoiceSearch(final PluginCall call) {
+        android.app.Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("activity unavailable");
+            return;
+        }
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault());
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Search ARCANE");
+        startActivityForResult(call, intent, "voiceResult");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void voiceResult(PluginCall call, android.content.Intent data) {
+        if (call == null) return;
+        java.util.ArrayList<String> results = data != null
+            ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            : null;
+        com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
+        if (results != null && !results.isEmpty() && results.get(0) != null && !results.get(0).trim().isEmpty()) {
+            ret.put("transcript", results.get(0).trim());
+            call.resolve(ret);
+        } else {
+            call.reject("no speech recognized");
+        }
     }
 }

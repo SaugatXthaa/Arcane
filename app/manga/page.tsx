@@ -302,7 +302,7 @@ function MangaPageInner() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search every source at once"
-              className="h-full w-full bg-transparent text-sm outline-none placeholder:text-txt2"
+              className="h-full w-full bg-transparent text-base outline-none placeholder:text-txt2"
             />
             {query && (
               <button

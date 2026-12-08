@@ -8,8 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
-VER="3.16.1"
-CODE="25"
+VER="3.17.0"
+CODE="26"
 WORK=/tmp/ipa-build
 PREV="/tmp/artifacts/ipa-3160.zip"
 OUT="public/artifacts/ARCANE-${VER}-unsigned.ipa"

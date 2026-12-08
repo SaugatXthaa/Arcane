@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Antenna,
@@ -61,6 +61,33 @@ interface PlayerProps {
 interface HlsLevel {
   height: number;
   index: number;
+}
+
+/** Target languages for subtitle translation (Subtitles menu). */
+const TRANSLANGS: { code: string; label: string }[] = [
+  { code: "en", label: "English" },
+  { code: "es", label: "Spanish" },
+  { code: "pt", label: "Portuguese" },
+  { code: "fr", label: "French" },
+  { code: "de", label: "German" },
+  { code: "it", label: "Italian" },
+  { code: "ru", label: "Russian" },
+  { code: "ar", label: "Arabic" },
+  { code: "hi", label: "Hindi" },
+  { code: "id", label: "Indonesian" },
+  { code: "tl", label: "Filipino" },
+  { code: "th", label: "Thai" },
+  { code: "vi", label: "Vietnamese" },
+  { code: "zh-CN", label: "Chinese" },
+  { code: "ja", label: "Japanese" },
+  { code: "ko", label: "Korean" },
+];
+
+function b64uUrl(s: string): string {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -1096,6 +1123,97 @@ export default function Player({
     }
   };
 
+  /* ---------- EXTERNAL subtitle provider (works for EVERY anime) ----------
+   * AniList id → ani.zip mapping → subtitles.vidy.st (opensubtitles
+   * aggregate): 20+ languages per episode, title-matched by the mapping.
+   * Loaded lazily when the Subtitles menu opens; the best (non-HI, most
+   * downloaded) release per language is offered. */
+  interface ProviderHit {
+    id: string;
+    language: string;
+    display: string;
+    release: string;
+    format: string;
+    downloads: number;
+    hearingImpaired: boolean;
+  }
+  const [providerHits, setProviderHits] = useState<ProviderHit[] | null>(null);
+  const [providerHitId, setProviderHitId] = useState("");
+  const appliedHitRef = useRef<ProviderHit | null>(null);
+
+  useEffect(() => {
+    if (menu !== "subs" || providerHits) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const origin = (() => {
+          try {
+            return new URL(source.url, window.location.href).origin;
+          } catch {
+            return window.location.origin;
+          }
+        })();
+        const res = await fetch(`${origin}/api/subs?mode=find&anilist_id=${media.id}&ep=${ep}`);
+        const j = (await res.json()) as { results?: ProviderHit[] };
+        if (alive) setProviderHits(Array.isArray(j.results) ? j.results : []);
+      } catch {
+        if (alive) setProviderHits([]);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu, source.url, media.id, ep, providerHits]);
+
+  /** Apply a provider subtitle (optionally machine-translated) — reuses the
+   *  translated-track mount effect via translatedSub state. */
+  const applyProviderHit = async (hit: ProviderHit, translateTo?: string) => {
+    setTranslatedBusy(true);
+    try {
+      const origin = (() => {
+        try {
+          return new URL(source.url, window.location.href).origin;
+        } catch {
+          return window.location.origin;
+        }
+      })();
+      const loadUrl = `${origin}/api/subs?mode=load&id=${encodeURIComponent(hit.id)}`;
+      const src = translateTo
+        ? `${origin}/api/subs?mode=translate&lang=${encodeURIComponent(translateTo)}&src=${b64uUrl(loadUrl)}`
+        : loadUrl;
+      const res = await fetch(src);
+      if (!res.ok) throw new Error(`subtitle fetch failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setTranslatedSub({ url, label: translateTo ? `${hit.display} → ${translateTo.toUpperCase()}` : `${hit.display} (provider)` });
+      setProviderHitId(hit.id);
+      setProviderSub(-1);
+      if (hlsInstance) {
+        hlsInstance.subtitleTrack = -1;
+        hlsInstance.setSubtitleDisplay?.(false);
+      }
+      setSubsOn(true);
+      setMenu("none");
+      showToast(translateTo ? `Subtitles: ${hit.display} translated` : `Subtitles: ${hit.display}`);
+    } catch (e) {
+      showToast((e as Error).message || "Subtitle failed to load");
+    } finally {
+      setTranslatedBusy(false);
+    }
+  };
+
+  // best non-hearing-impaired release per language
+  const bestHits = useMemo(() => {
+    const map = new Map<string, ProviderHit>();
+    for (const r of providerHits || []) {
+      if (r.hearingImpaired) continue;
+      const cur = map.get(r.language);
+      if (!cur || r.downloads > cur.downloads) map.set(r.language, r);
+    }
+    return [...map.values()].sort((a, b) => a.display.localeCompare(b.display));
+  }, [providerHits]);
+
   // mount the translated blob as its own track and keep it the only visible one
   useEffect(() => {
     const v = playbackBridge.getVideo();
@@ -1683,6 +1801,36 @@ export default function Player({
                         }}
                       />
                     ))}
+                    {/* EXTERNAL provider — every anime, 20+ languages */}
+                    <p className="border-t border-white/10 px-4 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-white/50">Subtitle provider — all languages</p>
+                    {providerHits === null && <p className="px-4 pb-2 text-[11px] text-white/60">Searching subtitles for this episode…</p>}
+                    {providerHits !== null && bestHits.length === 0 && (
+                      <p className="px-4 pb-2 text-[11px] text-white/60">No provider subtitles found for this episode yet.</p>
+                    )}
+                    {bestHits.map((r) => (
+                      <MenuItem
+                        key={`hit-${r.id}`}
+                        selected={subsOn && providerHitId === r.id && !translatedSub}
+                        label={r.display || r.language.toUpperCase()}
+                        onClick={() => void applyProviderHit(r)}
+                      />
+                    ))}
+                    {providerHitId && appliedHitRef ? (
+                      <>
+                        <p className="border-t border-white/10 px-4 pb-1 pt-2.5 text-[11px] font-medium uppercase tracking-wide text-white/50">Translate the provider subtitle</p>
+                        {TRANSLANGS.map((l) => (
+                          <MenuItem
+                            key={`ptl-${l.code}`}
+                            selected={subsOn && !!translatedSub && translatedSub.label.endsWith(l.code.toUpperCase())}
+                            label={l.label}
+                            onClick={() => {
+                              const hit = bestHits.find((h) => h.id === providerHitId) || null;
+                              if (hit) void applyProviderHit(hit, l.code);
+                            }}
+                          />
+                        ))}
+                      </>
+                    ) : null}
                     {/* real translated subtitles — same timing, new language */}
                     {providerTracks.length > 0 && settings.subTranslateTo !== "off" && (
                       <MenuItem

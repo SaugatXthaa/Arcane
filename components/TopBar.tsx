@@ -8,6 +8,7 @@ import Logo from "./Logo";
 import { useSettings, useUI } from "@/lib/stores";
 import { getSuggestions, titleOf } from "@/lib/anilist";
 import type { Media } from "@/lib/types";
+import { listenOnce, voiceSearchAvailable } from "@/lib/voice";
 import { getNextAiringFor } from "@/lib/anilist";
 import { getList, getNotifSeen, setNotifSeen } from "@/lib/db";
 import { countdown } from "@/lib/format";
@@ -68,21 +69,26 @@ function SearchBox() {
     }
   };
 
+  // VOICE SEARCH — works on EVERY platform: the native RecognizerIntent /
+  // SFSpeechRecognizer bridge inside the shells (the WebView ships no
+  // SpeechRecognition), the Web Speech API in browsers, with clear toasts on
+  // permission and no-speech failures.
+  const [listening, setListening] = useState(false);
   const startVoice = () => {
-    const w = window as unknown as { webkitSpeechRecognition?: new () => { lang: string; start: () => void; onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void }; SpeechRecognition?: new () => { lang: string; start: () => void; onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void } };
-    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Ctor) {
-      useUI.getState().showToast("Voice search is not supported in this browser");
-      return;
-    }
-    const rec = new Ctor();
-    rec.lang = "en-US";
-    rec.onresult = (e) => {
-      const text = e.results[0][0].transcript;
-      setQ(text);
-      submit(text);
-    };
-    rec.start();
+    if (listening) return;
+    setListening(true);
+    listenOnce("en-US")
+      .then(({ transcript }) => {
+        setListening(false);
+        if (transcript) {
+          setQ(transcript);
+          submit(transcript);
+        }
+      })
+      .catch((e: Error) => {
+        setListening(false);
+        useUI.getState().showToast(e.message || "Voice search failed");
+      });
   };
 
   return (
@@ -121,7 +127,7 @@ function SearchBox() {
         <button
           type="button"
           onClick={startVoice}
-          className="ml-2 flex h-10 w-10 items-center justify-center rounded-full bg-surface hover:bg-surface2"
+          className={`ml-2 flex h-10 w-10 items-center justify-center rounded-full ${listening ? "animate-pulse bg-brand text-white" : "bg-surface hover:bg-surface2"}`}
           aria-label="Search with your voice"
         >
           <Mic size={18} />
@@ -190,6 +196,27 @@ function MobileSearch() {
     router.push(`/results?search_query=${encodeURIComponent(term)}`);
   };
 
+  // voice search on the full-screen page — mic INSIDE the pill (YouTube
+  // parity); native RecognizerIntent / SFSpeechRecognizer in the shells,
+  // Web Speech API in browsers, result auto-submits
+  const [msListening, setMsListening] = useState(false);
+  const startVoice = () => {
+    if (msListening) return;
+    setMsListening(true);
+    listenOnce("en-US")
+      .then(({ transcript }) => {
+        setMsListening(false);
+        if (transcript) {
+          setQ(transcript);
+          setTimeout(() => submit(transcript), 250);
+        }
+      })
+      .catch((e: Error) => {
+        setMsListening(false);
+        useUI.getState().showToast(e.message || "Voice search failed");
+      });
+  };
+
   if (!open) {
     return (
       <button onClick={() => setOpen(true)} className="rounded-full p-2 hover:bg-surface2 sm:hidden" aria-label="Search">
@@ -232,6 +259,14 @@ function MobileSearch() {
               <X size={18} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={startVoice}
+            aria-label="Search with your voice"
+            className={`mr-1 shrink-0 rounded-full p-2 ${msListening ? "animate-pulse text-brand" : "text-txt2 hover:bg-surface2 hover:text-txt"}`}
+          >
+            <Mic size={18} />
+          </button>
         </div>
       </form>
 

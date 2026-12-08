@@ -101,6 +101,7 @@ const NEXT_OWNED = [
   "/api/mangadex-img",
   "/api/proxy",
   "/api/streams",
+  "/api/subs",
 ];
 
 function isAddonPath(p) {
