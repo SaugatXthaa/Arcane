@@ -61,6 +61,16 @@ function nativeImmersive(enabled: boolean): void {
  * snaps the shell back to portrait right after the first request landed.
  */
 function assertLandscape(on: boolean): void {
+  // NATIVE orientation lock (ScreenMode plugin — Android + iOS shells): the
+  // WebView never rotates itself; screen.orientation.lock is ignored by
+  // WKWebView and missing in the Android WebView. The plugin drives real
+  // device rotation (SENSOR_LANDSCAPE both sides / requestGeometryUpdate on
+  // iOS 16+, device-value trick on 14/15) and FULL_USER on exit.
+  if (typeof window !== "undefined") {
+    void import("@/plugins/screenMode").then((m) => {
+      void (on ? m.lockLandscape() : m.unlockOrientation()).catch(() => { /* best effort */ });
+    });
+  }
   try {
     const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => Promise<void> };
     if (on && typeof so?.lock === "function") {

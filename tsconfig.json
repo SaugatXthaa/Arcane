@@ -30,5 +30,7 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules",
+    "dango-repo", "aniview-repo", "ytkace-repo", "addon", "android", "ios", "scripts", "anime-app"
+  ]
 }

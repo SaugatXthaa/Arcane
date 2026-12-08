@@ -7,7 +7,7 @@
 # of the build and restored right after — exactly matching the shipped shells
 # (their www/ has no api/ directory).
 set -euo pipefail
-cd /home/z/my-project/merge-v313
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 STASH=.api-stash
 

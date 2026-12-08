@@ -130,6 +130,7 @@ export interface Settings {
   showSkipButton: boolean;
   autoSkipIntro: boolean;
   volumeBoost: boolean;
+  autoPip: boolean; // Auto Picture-in-Picture: home-press minimizes to the floating window while playing
   videoFit: "fit" | "zoom" | "fill"; // landscape fullscreen video scaling
 
   // notifications
@@ -319,6 +320,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doubleTapSkip: true,
   showSkipButton: true,
   autoSkipIntro: false,
+  autoPip: true,
   volumeBoost: false,
   videoFit: "fit",
 

@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Search, X } from "lucide-react";
 import { avatarBackground, avatarEmoji, tFor } from "@/lib/i18n";
 import { SettingsRow, SectionLabel, Toggle, ConfirmDialog } from "@/components/ui";
 import { useSettings, useUI } from "@/lib/stores";
@@ -156,15 +156,24 @@ export default function SettingsHub() {
         <ChevronRight size={18} className="shrink-0 text-txt2" />
       </button>
 
-      {/* settings search — placed ABOVE the History shelf */}
-      <div className="mb-4 mt-5">
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search settings"
-          className="w-full rounded-full bg-surface px-4 py-2.5 text-sm outline-none placeholder:text-txt2 focus:bg-surface2"
-          aria-label="Search settings"
-        />
+      {/* settings search — clearly separated from the profile card above:
+          gap + outlined field + search icon (visible, not merged) */}
+      <div className="mb-5 mt-3">
+        <div className="flex items-center rounded-full border border-line bg-surface px-4">
+          <Search size={16} className="mr-2 shrink-0 text-txt2" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search settings"
+            className="w-full bg-transparent py-3 text-base outline-none placeholder:text-txt2"
+            aria-label="Search settings"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} className="ml-2 rounded-full p-1 hover:bg-surface2" aria-label="Clear search">
+              <X size={14} />
+            </button>
+          )}
+        </div>
         {search.trim() && (
           <div className="mt-2 overflow-hidden rounded-2xl">
             {SETTINGS_INDEX.filter((s) => s.label.toLowerCase().includes(search.trim().toLowerCase()) || s.keywords.some((k) => k.includes(search.trim().toLowerCase()))).map((s, i, arr) => (

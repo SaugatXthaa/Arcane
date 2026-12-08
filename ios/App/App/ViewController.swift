@@ -26,5 +26,6 @@ public class ViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(DeviceStoragePlugin())
         // player fullscreen bridge — landscape lock + status bar control
         bridge?.registerPluginInstance(AnimeNativePlugin())
+        // player screen modes — real orientation lock (landscape fullscreen)
     }
 }

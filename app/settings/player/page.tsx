@@ -469,10 +469,15 @@ export default function PlayerSettingsPage() {
           }
         />
         <SettingsRow
-          last
           title="Show skip button"
           summary="Show an on-screen button to skip intro sequences when available"
           right={<Toggle checked={settings.showSkipButton} onChange={(v) => update({ showSkipButton: v })} label="Show skip button" />}
+        />
+        <SettingsRow
+          last
+          title="Auto Picture-in-Picture"
+          summary="Leave ARCANE while a video plays and it keeps going in a floating window (PIP)"
+          right={<Toggle checked={settings.autoPip} onChange={(v) => update({ autoPip: v })} label="Auto picture-in-picture" />}
         />
       </div>
 

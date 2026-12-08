@@ -4,8 +4,8 @@
  * when releasing an update.
  */
 export const APP_NAME = "ARCANE";
-export const APP_VERSION = "3.16.0";
-export const APP_VERSION_CODE = 24;
+export const APP_VERSION = "3.16.1";
+export const APP_VERSION_CODE = 25;
 
 /**
  * Where the Android/iOS shells (running from a local packaged origin) fetch

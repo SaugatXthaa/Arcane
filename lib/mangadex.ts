@@ -127,6 +127,22 @@ export async function browseManga(order: "followedCount" | "latestUploadedChapte
   return j.data.map(normalize);
 }
 
+/** Scoped search for the results page: kind filters manga (ja) vs manhwa
+ *  (ko), order supports relevance + the browse orders, offset pages deeper. */
+export async function searchMangaEx(
+  query: string,
+  lang: UI_LANGUAGE,
+  opts?: { kind?: "all" | "jp" | "kr"; order?: "relevance" | "followedCount" | "latestUploadedChapter" | "rating"; limit?: number; offset?: number }
+): Promise<MangaItem[]> {
+  if (!query.trim()) return [];
+  const langs = mangaLangsFor(lang);
+  const langQ = langs.map((l) => `&availableTranslatedLanguage[]=${l}`).join("");
+  const origin = opts?.kind === "jp" ? "&originalLanguage[]=ja" : opts?.kind === "kr" ? "&originalLanguage[]=ko" : "";
+  const order = opts?.order && opts.order !== "relevance" ? `&order[${opts.order}]=desc` : "&order[relevance]=desc";
+  const j = await get<{ data: MdManga[] }>(`/manga?title=${encodeURIComponent(query)}&limit=${opts?.limit ?? 24}&offset=${opts?.offset ?? 0}&hasAvailableChapters=true&includes[]=cover_art${order}${RATING}${langQ}${origin}`);
+  return j.data.map(normalize);
+}
+
 export async function searchManga(query: string, lang: UI_LANGUAGE, limit = 24): Promise<MangaItem[]> {
   if (!query.trim()) return [];
   const langs = mangaLangsFor(lang);

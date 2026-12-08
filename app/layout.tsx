@@ -19,6 +19,10 @@ export const viewport: Viewport = {
   themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
+  // native-app parity: no pinch-zoom of the whole UI, and no iOS auto-zoom
+  // when focusing small search inputs (the reported "search zooms in" bug)
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
 };
 

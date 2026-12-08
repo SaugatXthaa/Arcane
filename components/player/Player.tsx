@@ -89,6 +89,7 @@ export default function Player({
 }: PlayerProps) {
   const router = useRouter();
   const settings = useSettings((s) => s.settings);
+
   const updateSettings = useSettings((s) => s.update);
   const showToast = useUI((s) => s.showToast);
   const openMini = useUI((s) => s.openMini);
@@ -101,6 +102,12 @@ export default function Player({
 
   // player state
   const [playing, setPlaying] = useState(false);
+  // ---------- Auto-PIP: home/recents press minimizes to the system
+  // floating window while a video plays (native onUserLeaveHint) ----------
+  useEffect(() => {
+    void import("@/plugins/screenMode").then((m) => m.setAutoPip(settings.autoPip && playing));
+  }, [settings.autoPip, playing]);
+
   const [buffering, setBuffering] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);

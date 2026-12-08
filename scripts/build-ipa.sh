@@ -5,12 +5,13 @@
 #   - bumps CFBundleShortVersionString / CFBundleVersion
 #   - zips as Payload/ -> ARCANE-<ver>-unsigned.ipa
 set -euo pipefail
-cd /home/z/my-project/merge-v313
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR/.."
 
-VER="3.16.0"
-CODE="24"
+VER="3.16.1"
+CODE="25"
 WORK=/tmp/ipa-build
-PREV="/tmp/ipa-inspect/ipa.zip"
+PREV="/tmp/artifacts/ipa-3160.zip"
 OUT="public/artifacts/ARCANE-${VER}-unsigned.ipa"
 
 rm -rf "$WORK"
@@ -49,7 +50,7 @@ rm -f "$OUT"
 rm -f /tmp/arcane-ipa.zip
 cd "$WORK"
 zip -q -r /tmp/arcane-ipa.zip Payload
-cd /home/z/my-project/merge-v313
+cd "$SCRIPT_DIR/.."
 cp /tmp/arcane-ipa.zip "$OUT"
 unzip -l "$OUT" | head -8
 echo "== IPA READY: $OUT =="
