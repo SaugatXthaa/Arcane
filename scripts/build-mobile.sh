@@ -7,7 +7,7 @@
 # of the build and restored right after — exactly matching the shipped shells
 # (their www/ has no api/ directory).
 set -euo pipefail
-cd /home/z/my-project/anime-app
+cd /home/z/my-project/merge-v313
 
 STASH=.api-stash
 

@@ -2,7 +2,7 @@
 # Assembles the ZCode Sites deployment stage for AniMe:
 # Next.js standalone build + integrated PhoeniX addon + custom server.
 set -euo pipefail
-cd /home/z/my-project/anime-app
+cd /home/z/my-project/merge-v313
 
 echo "== 1. standalone build =="
 rm -rf .zcode-site/stage
