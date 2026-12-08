@@ -112,11 +112,20 @@ export interface Settings {
   pauseHistory: boolean;
   audioLang: string; // "sub" | "hardsub" | "dub"
   subLang: string; // "english" | "japanese" | "none"
+  subTranslateTo: string; // "off" | ISO code — real translated subtitles for every track
   defaultServer: string; // "auto" | "1".."n"
   volBrightGestures: boolean;
   fullscreenSwipe: boolean;
   holdGesture: boolean;
-  holdAction: "fast_forward" | "pause";
+  holdAction: "fast_forward" | "pause" | "seek";
+  // ytkace-parity player gestures
+  swipeSeek: boolean; // horizontal swipe on the video scrubs through the episode
+  seekRange: number; // seconds a full-width swipe covers (0 = whole video)
+  doubleTapSeconds: number; // double-tap seek amount, 5–60 (ytkace default 10)
+  edgeZone: number; // 0..0.5 — width of the volume/brightness edge strips
+  holdSpeedRate: number; // playback rate while holding (0.25–5, ytkace 2.0)
+  holdSeekSeconds: number; // per-tick seek while holding in "seek" mode
+  twoFingerTap: boolean; // two-finger tap = play/pause (ytkace parity)
   doubleTapSkip: boolean;
   showSkipButton: boolean;
   autoSkipIntro: boolean;
@@ -294,11 +303,19 @@ export const DEFAULT_SETTINGS: Settings = {
   pauseHistory: false,
   audioLang: "sub",
   subLang: "english",
+  subTranslateTo: "off",
   defaultServer: "auto",
   volBrightGestures: true,
   fullscreenSwipe: true,
   holdGesture: true,
   holdAction: "fast_forward",
+  swipeSeek: true,
+  seekRange: 90,
+  doubleTapSeconds: 10,
+  edgeZone: 0.3,
+  holdSpeedRate: 2.0,
+  holdSeekSeconds: 10,
+  twoFingerTap: true,
   doubleTapSkip: true,
   showSkipButton: true,
   autoSkipIntro: false,

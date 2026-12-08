@@ -160,7 +160,10 @@ export async function getChapters(id: string, lang: UI_LANGUAGE): Promise<MangaC
 }
 
 async function getChaptersInLangs(id: string, codes: string[]): Promise<MangaChapter[]> {
-  const size = 500;
+  // MangaDex CAPS the feed endpoint at limit=100 — asking 500 answers HTTP
+  // 400 and the whole chapter list collapsed to zero (the "random 112, 115
+  // only" report). Walk pages of 100 up to 2000 chapters.
+  const size = 100;
   const offsetCap = 20000;
   const page = (offset: number): Promise<{ data: MdMangaChapter[]; total: number }> => {
     const langs = codes.map((l) => `&translatedLanguage[]=${l}`).join("");
@@ -191,8 +194,17 @@ async function getChaptersInLangs(id: string, codes: string[]): Promise<MangaCha
   }
   const seen = new Map<string, MdMangaChapter>();
   for (const c of rows) if (!seen.has(c.id)) seen.set(c.id, c);
-  return Array.from(seen.values())
-    .filter((c) => c.attributes.externalUrl || (c.attributes.pages || 0) > 0)
+  const all = Array.from(seen.values()).filter((c) => c.attributes.externalUrl || (c.attributes.pages || 0) > 0);
+  // DEDUPE per chapter NUMBER: MangaDex carries the same chapter in many
+  // scanlation groups — one row per number keeps the list readable and the
+  // reader resume stable. Prefer the row with the most pages.
+  const byNumber = new Map<string, MdMangaChapter>();
+  for (const c of all) {
+    const num = c.attributes.chapter || `raw-${c.id}`;
+    const cur = byNumber.get(num);
+    if (!cur || (c.attributes.pages || 0) > (cur.attributes.pages || 0)) byNumber.set(num, c);
+  }
+  return Array.from(byNumber.values())
     .sort((a, b) => (parseFloat(a.attributes.chapter || "0") || 0) - (parseFloat(b.attributes.chapter || "0") || 0))
     .map((c, index) => ({
       id: c.id,

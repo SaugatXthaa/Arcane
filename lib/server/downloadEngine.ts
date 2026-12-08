@@ -42,7 +42,7 @@ export interface DownloadJobParams {
 
 export interface DownloadJob {
   id: string;
-  status: "queued" | "downloading" | "remuxing" | "done" | "error";
+  status: "queued" | "downloading" | "remuxing" | "done" | "error" | "canceled";
   message?: string;
   segmentsDone: number;
   segmentsTotal: number;
@@ -54,6 +54,27 @@ export interface DownloadJob {
 }
 
 const jobs = new Map<string, DownloadJob>();
+
+// SERVER-SIDE CONCURRENCY: whole-season downloads fire several jobs at once
+// from multiple clients; more than 3 at a time thrashes the container. Extra
+// jobs sit in "queued" (the client shows Queued) and start FIFO as running
+// ones finish.
+const MAX_ACTIVE_JOBS = 3;
+const waitQueue: string[] = [];
+let activeCount = 0;
+
+function promoteQueuedJobs() {
+  while (activeCount < MAX_ACTIVE_JOBS && waitQueue.length) {
+    const id = waitQueue.shift() as string;
+    const j = jobs.get(id);
+    if (!j || j.status !== "queued") continue;
+    activeCount++;
+    void runJob(j).finally(() => {
+      activeCount--;
+      promoteQueuedJobs();
+    });
+  }
+}
 
 setInterval(() => {
   const cutoff = Date.now() - JOB_TTL;
@@ -154,7 +175,7 @@ function pickVariant(variants: Variant[], quality: string): Variant | null {
   return best;
 }
 
-async function fetchSegment(url: string, file: string, headers: Record<string, string>, doh: boolean): Promise<boolean> {
+async function fetchSegment(url: string, file: string, headers: Record<string, string>, doh: boolean): Promise<number> {
   for (let attempt = 0; attempt <= SEG_RETRIES; attempt++) {
     const res = await httpFetch(url, headers, doh);
     if (res && res.ok && res.body) {
@@ -162,7 +183,7 @@ async function fetchSegment(url: string, file: string, headers: Record<string, s
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 0) {
           fs.writeFileSync(file, buf);
-          return true;
+          return buf.length;
         }
       } catch {
         /* retry */
@@ -170,7 +191,7 @@ async function fetchSegment(url: string, file: string, headers: Record<string, s
     }
     if (attempt < SEG_RETRIES) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
   }
-  return false;
+  return 0;
 }
 
 /* ---------------- remux ---------------- */
@@ -325,7 +346,8 @@ export function startJob(params: DownloadJobParams): string {
   const id = crypto.randomBytes(8).toString("hex");
   const job: DownloadJob = { id, status: "queued", segmentsDone: 0, segmentsTotal: 0, bytes: 0, createdAt: Date.now(), params, lastProgress: Date.now() };
   jobs.set(id, job);
-  void runJob(job);
+  waitQueue.push(id);
+  promoteQueuedJobs();
   return id;
 }
 
@@ -342,7 +364,7 @@ async function runJob(job: DownloadJob): Promise<void> {
     if (job.status !== "downloading") return;
     if (Date.now() - (job.lastProgress || job.createdAt) > STALL_MS) {
       job.status = "error";
-      job.message = "Upstream stopped serving segments — the stream token expired. Tap retry for a fresh link.";
+      job.message = "stream token expired — tap retry for a fresh link";
     }
   }, 5000);
   watchdog.unref?.();
@@ -357,7 +379,7 @@ async function runJob(job: DownloadJob): Promise<void> {
       job.segmentsTotal = 1;
       tick();
       const res = await httpFetch(url, headers, doh, 600000);
-      if (!res || !res.ok || !res.body) throw new Error("upstream fetch failed");
+      if (!res || !res.ok || !res.body) throw new Error(`upstream refused (${res ? res.status : "no response"})`);
       const buf = Buffer.from(await res.arrayBuffer());
       fs.writeFileSync(dest, buf);
       job.segmentsDone = 1;
@@ -368,7 +390,7 @@ async function runJob(job: DownloadJob): Promise<void> {
 
     // HLS pipeline
     const master = await httpFetch(url, headers, doh, 20000);
-    if (!master || !master.ok) throw new Error("playlist fetch failed");
+    if (!master || !master.ok) throw new Error(`playlist fetch failed (${master ? master.status : "no response"})`);
     const masterText = await master.text();
     const masterBase = master.url && master.url !== url ? master.url : url;
 
@@ -379,7 +401,7 @@ async function runJob(job: DownloadJob): Promise<void> {
       mediaUrl = chosen.uri;
     }
     const mediaRes = await httpFetch(mediaUrl, headers, doh, 20000);
-    if (!mediaRes || !mediaRes.ok) throw new Error("variant fetch failed");
+    if (!mediaRes || !mediaRes.ok) throw new Error(`variant fetch failed (${mediaRes ? mediaRes.status : "no response"})`);
     const mediaText = await mediaRes.text();
     const mediaBase = mediaRes.url && mediaRes.url !== mediaUrl ? mediaRes.url : mediaUrl;
 
@@ -415,19 +437,15 @@ async function runJob(job: DownloadJob): Promise<void> {
     let next = 0;
     const worker = async () => {
       for (;;) {
-        if ((job.status as string) === "error") return; // watchdog fired — stop pulling
+        if ((job.status as string) === "error" || (job.status as string) === "canceled") return;
         const i = next++;
         if (i >= segments.length) return;
-        const ok = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
-        if (ok) {
+        const segBytes = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
+        if (segBytes > 0) {
           fetched.add(i);
           job.segmentsDone = fetched.size;
+          job.bytes = (job.bytes || 0) + segBytes; // live byte counter (final remux size replaces it)
           tick();
-          try {
-            job.bytes = fs.statSync(dest).size;
-          } catch {
-            /* not started */
-          }
         }
       }
     };
@@ -438,12 +456,13 @@ async function runJob(job: DownloadJob): Promise<void> {
     // player itself uses)
     const missing = Array.from({ length: segments.length }, (_, i) => i).filter((i) => !fetched.has(i));
     for (const i of missing) {
-      if ((job.status as string) === "error") break; // watchdog fired — give up cleanly
+      if ((job.status as string) === "error" || (job.status as string) === "canceled") break;
       for (let attempt = 0; attempt < 2 && !fetched.has(i); attempt++) {
-        const ok = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
-        if (ok) {
+        const segBytes = await fetchSegment(segments[i].url, segFile(segments[i].idx), headers, doh);
+        if (segBytes > 0) {
           fetched.add(i);
           job.segmentsDone = fetched.size;
+          job.bytes = (job.bytes || 0) + segBytes;
           tick();
         }
       }

@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui";
 import { getDownloads, removeDownload } from "@/lib/db";
-import { subscribeDownloads, cancelDownload, deleteDownloadRecord, dismissDownloadTask, type DownloadTask } from "@/lib/downloads";
+import { subscribeDownloads, cancelDownload, retryDownload, deleteDownloadRecord, dismissDownloadTask, type DownloadTask } from "@/lib/downloads";
 import { useUI } from "@/lib/stores";
-import { Trash2, Play, Download as DownloadIcon, CheckCircle2, AlertCircle } from "lucide-react";
+import { Trash2, Play, Download as DownloadIcon, CheckCircle2, AlertCircle, RotateCw } from "lucide-react";
 import type { DownloadRecord } from "@/lib/types";
 
 function mb(n?: number | null): string {
@@ -85,9 +85,9 @@ export default function DownloadsPage() {
                       <span className="shrink-0 text-[13px] font-semibold">{pct}%</span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-txt2">
-                      {t.status === "queued" ? "Queued" : t.status === "preparing" ? "Preparing" : "Downloading"}
+                      {t.status === "queued" ? "Queued" : t.status === "preparing" ? "Preparing download" : t.status === "remuxing" ? "Merging" : t.status === "saving" ? "Finalizing" : "Downloading"}
                       {size ? ` • ${size}` : ""}
-                      {t.audio ? ` • ${t.audio}` : ""}
+                      {t.audio ? ` • ${t.audio === "dub" ? "English dub" : t.audio === "hardsub" ? "Hardsub" : "Sub"}` : ""}
                     </p>
                     <div className="mt-2 h-[4px] w-full overflow-hidden rounded bg-txt/20">
                       <div className="h-full rounded bg-txt transition-[width] duration-300" style={{ width: `${Math.max(2, pct)}%` }} />
@@ -122,25 +122,43 @@ export default function DownloadsPage() {
         </p>
       )}
       {errorTasks.length > 0 && (
-        <div className="mt-3 flex flex-col gap-1.5 px-1">
-          {errorTasks.map((t) => (
-            <div key={t.key} className="flex items-center gap-2 text-[13px] text-red-500">
-              <AlertCircle size={14} className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">
-                {t.title} • EP{t.ep} failed{t.message && t.message !== "Download failed" ? ` — ${t.message}` : ""}
-              </span>
-              <button
-                onClick={() => {
-                  dismissDownloadTask(t.key);
-                  showToast("Removed from the download list");
-                }}
-                className="shrink-0 rounded-full px-2 py-1 text-[12px] text-txt2 hover:bg-surface2 hover:text-txt"
-              >
-                Dismiss
-              </button>
-            </div>
-          ))}
-        </div>
+        <>
+          <p className="mb-2 mt-6 px-1 text-[13px] font-medium text-txt2">Failed</p>
+          <div className="flex flex-col gap-2">
+            {errorTasks.map((t) => (
+              <div key={t.key} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+                {t.cover ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={t.cover} alt="" className="h-14 w-20 shrink-0 rounded-lg object-cover" />
+                ) : (
+                  <div className="h-14 w-20 shrink-0 rounded-lg bg-surface2" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold">
+                    {t.title} <span className="text-txt2">• EP{t.ep}</span>
+                  </p>
+                  <p className="mt-0.5 line-clamp-2-fix text-[11px] text-red-500">{t.message || "Download failed"}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    onClick={() => retryDownload(t.key).then(() => showToast("Retrying with a fresh link"))}
+                    className="flex items-center gap-1.5 rounded-full bg-txt px-3 py-2 text-xs font-semibold text-bg"
+                    aria-label={`Retry episode ${t.ep}`}
+                  >
+                    <RotateCw size={13} /> Retry
+                  </button>
+                  <button
+                    onClick={() => dismissDownloadTask(t.key)}
+                    className="rounded-full p-2 text-txt2 hover:bg-surface2 hover:text-txt"
+                    aria-label="Dismiss failed download"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {/* library grouped per series */}

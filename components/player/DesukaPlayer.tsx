@@ -180,6 +180,9 @@ export default function DesukaPlayer({
   const [upNext, setUpNext] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [dragBright, setDragBright] = useState<number | null>(null);
+  // ytkace-parity gesture overlays
+  const [swipeSeekHud, setSwipeSeekHud] = useState<{ delta: number; target: number } | null>(null);
+  const [holdSeekHud, setHoldSeekHud] = useState<"back" | "fwd" | null>(null);
   const [holding2x, setHolding2x] = useState(false);
   const [ripples, setRipples] = useState<{ id: number; x: number; forward: boolean }[]>([]);
   // refs mirroring state for the rate self-heal guard — a leaked hold-2x rate
@@ -198,6 +201,12 @@ export default function DesukaPlayer({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldRef = useRef(false);
   const vertRef = useRef<{ y: number; side: "left" | "right"; vol: number; bright: number } | null>(null);
+  // swipe-to-seek (ytkace): horizontal drag on the video surface scrubs
+  const hseekRef = useRef<{ x0: number; t0: number; active: boolean } | null>(null);
+  // hold-to-seek repeating ticker
+  const holdSeekInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdSeekSide = useRef<"back" | "fwd">("fwd");
+  const timeAtHold = useRef(0);
   // swipe-down-to-exit-fullscreen (YouTube parity)
   const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
@@ -1090,21 +1099,49 @@ export default function DesukaPlayer({
             v.pause();
             setControlsVisible(true);
           }
+        } else if (settings.holdAction === "seek") {
+          // ytkace hold-to-seek (repeating step ticks)
+          const rect = containerRef.current?.getBoundingClientRect();
+          const x = rect ? e.clientX - rect.left : 0;
+          const side: "back" | "fwd" = x < (rect ? rect.width / 2 : window.innerWidth / 2) ? "back" : "fwd";
+          holdSeekSide.current = side;
+          timeAtHold.current = v.currentTime;
+          setHoldSeekHud(side);
+          setControlsVisible(true);
+          const step = Math.max(1, settings.holdSeekSeconds || 10) * (side === "back" ? -1 : 1);
+          const tick = () => {
+            const vv = playbackBridge.getVideo();
+            const target = Math.max(0, Math.min((timeAtHold.current += step), (vv.duration || 0) - 0.5));
+            vv.currentTime = target;
+          };
+          tick();
+          holdSeekInterval.current = setInterval(tick, 400);
         } else if (!v.paused) {
-          v.playbackRate = 2;
+          v.playbackRate = Math.max(0.25, Math.min(5, settings.holdSpeedRate || 2));
           setHolding2x(true);
           setControlsVisible(true);
         }
       }, 500);
     }
+    // arm swipe-to-seek (touch only, bare surface, above the bottom 25%)
+    if (settings.swipeSeek && e.pointerType !== "mouse" && !onButton) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const yFromBottom = rect.bottom - e.clientY;
+        if (yFromBottom > rect.height * 0.25) {
+          hseekRef.current = { x0: e.clientX, t0: playbackBridge.getVideo().currentTime, active: false };
+        }
+      }
+    }
     if (settings.volBrightGestures && e.pointerType !== "mouse") {
       const rect = containerRef.current?.getBoundingClientRect();
       if (rect) {
         const x = e.clientX - rect.left;
-        if (x < rect.width * 0.3 || x > rect.width * 0.7) {
+        const zone = Math.max(0.05, Math.min(0.5, settings.edgeZone || 0.3));
+        if (x < rect.width * zone || x > rect.width * (1 - zone)) {
           vertRef.current = {
             y: e.clientY,
-            side: x < rect.width * 0.3 ? "left" : "right",
+            side: x < rect.width * zone ? "left" : "right",
             vol: playbackBridge.getVideo().volume,
             bright: dragBright ?? 100,
           };
@@ -1131,19 +1168,54 @@ export default function DesukaPlayer({
       }
       return;
     }
+    // swipe-to-seek live HUD (horizontal dominant only)
+    const hs = hseekRef.current;
+    if (hs && settings.swipeSeek && e.pointerType !== "mouse") {
+      const dx = e.clientX - hs.x0;
+      if (!hs.active && Math.abs(dx) > 14) hs.active = true;
+      if (hs.active) {
+        const w = containerRef.current?.clientWidth || window.innerWidth;
+        const v = playbackBridge.getVideo();
+        const range = settings.seekRange > 0 ? settings.seekRange : Math.max(30, v.duration || 0);
+        const target = Math.max(0, Math.min(hs.t0 + (dx / Math.max(200, w)) * range, (v.duration || range) - 0.5));
+        setSwipeSeekHud({ delta: target - hs.t0, target });
+      }
+    }
     if (e.pointerType === "mouse") setControlsVisible(true);
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     vertRef.current = null;
     if (holdTimer.current) clearTimeout(holdTimer.current);
+    if (holdSeekInterval.current) {
+      clearInterval(holdSeekInterval.current);
+      holdSeekInterval.current = null;
+    }
     if (heldRef.current) {
       heldRef.current = false;
       const v = playbackBridge.getVideo();
+      if (settings.holdAction === "seek") {
+        setHoldSeekHud(null);
+        return;
+      }
       v.playbackRate = speed;
       setHolding2x(false);
       return;
     }
+    // commit swipe-to-seek
+    const hs2 = hseekRef.current;
+    hseekRef.current = null;
+    if (hs2 && hs2.active) {
+      setSwipeSeekHud((hud) => {
+        if (hud) {
+          const v = playbackBridge.getVideo();
+          v.currentTime = hud.target;
+        }
+        return null;
+      });
+      return;
+    }
+    setSwipeSeekHud(null);
     if (dragBright !== null) {
       setDragBright(null);
       return;
@@ -1176,8 +1248,9 @@ export default function DesukaPlayer({
         clickTimer.current = null;
       }
       if (settings.doubleTapSkip && zone !== "center") {
-        if (zone === "left") seekBy(-10, rect.width * 0.25, false);
-        else seekBy(10, rect.width * 0.75, true);
+        const dtAmt = Math.max(5, Math.min(60, settings.doubleTapSeconds || 10));
+        if (zone === "left") seekBy(-dtAmt, rect.width * 0.25, false);
+        else seekBy(dtAmt, rect.width * 0.75, true);
         return;
       }
       if (zone === "center") {
@@ -1273,6 +1346,14 @@ export default function DesukaPlayer({
         if (e.pointerType === "mouse" && menu === "none" && !upNext && !infoOpen) setControlsVisible(false);
       }}
       onPointerEnter={() => setControlsVisible(true)}
+      onTouchStart={(e) => {
+        // ytkace: two-finger tap = play/pause
+        if (settings.twoFingerTap && e.touches.length === 2 && !(e.target as HTMLElement).closest("button, input, [data-player-ui]")) {
+          e.preventDefault();
+          tapRef.current = null;
+          togglePlay();
+        }
+      }}
       style={{ cursor: controlsVisible ? "default" : "none", touchAction: "none" }}
     >
       {/* hidden video + shader canvas overlay */}
@@ -1280,6 +1361,34 @@ export default function DesukaPlayer({
         ref={canvasRef}
         className={`pointer-events-none absolute inset-0 z-0 h-full w-full ${settings.dsShaderMode > 0 || settings.dsDeband ? "" : "hidden"}`}
       />
+
+      {/* swipe-to-seek HUD (ytkace parity) */}
+      {swipeSeekHud && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="flex flex-col items-center gap-1.5 rounded-2xl bg-black/75 px-5 py-3 text-white">
+            <span className="text-2xl font-bold tabular-nums">
+              {swipeSeekHud.delta >= 0 ? "+" : "−"}
+              {Math.abs(Math.round(swipeSeekHud.delta))}s
+            </span>
+            <span className="text-xs tabular-nums text-white/80">
+              {Math.floor(swipeSeekHud.target / 60)}:{String(Math.floor(swipeSeekHud.target % 60)).padStart(2, "0")}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* hold-to-seek indicator (ytkace parity) */}
+      {holdSeekHud && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <div className="flex h-28 w-28 flex-col items-center justify-center gap-1 rounded-full bg-black/70 text-white">
+            {holdSeekHud === "fwd" ? <ChevronRight size={30} className="dt-bounce" /> : <ChevronLeft size={30} className="dt-bounce" />}
+            <span className="text-sm font-semibold tabular-nums">
+              {holdSeekHud === "fwd" ? "+" : "−"}
+              {settings.holdSeekSeconds || 10}s
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* double-tap ripples */}
       {ripples.map((r) => (
@@ -1291,7 +1400,10 @@ export default function DesukaPlayer({
           <div className="dt-ripple absolute inset-0 rounded-full bg-white/20" />
           <div className="relative flex flex-col items-center gap-1">
             {r.forward ? <ChevronRight size={26} className="dt-bounce" /> : <ChevronLeft size={26} className="dt-bounce" />}
-            <span className="text-xs font-medium">{r.forward ? "+10s" : "-10s"}</span>
+            <span className="text-xs font-medium">
+              {r.forward ? "+" : "−"}
+              {Math.max(5, Math.min(60, settings.doubleTapSeconds || 10))}s
+            </span>
           </div>
         </div>
       ))}

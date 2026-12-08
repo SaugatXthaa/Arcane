@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Bell, Mic, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpLeft, Bell, Mic, Search, X } from "lucide-react";
 import Logo from "./Logo";
 import { useSettings, useUI } from "@/lib/stores";
 import { getSuggestions, titleOf } from "@/lib/anilist";
@@ -137,7 +137,8 @@ function SearchBox() {
               onClick={() => submit(titleOf(s))}
             >
               <Search size={16} className="shrink-0 text-txt2" />
-              <span className="line-clamp-2-fix text-base leading-snug">{titleOf(s)}</span>
+              <span className="line-clamp-2-fix min-w-0 flex-1 text-base leading-snug">{titleOf(s)}</span>
+              <ArrowUpLeft size={15} className="shrink-0 text-txt2" />
             </button>
           ))}
         </div>
@@ -147,33 +148,113 @@ function SearchBox() {
 }
 
 function MobileSearch() {
+  // YOUTUBE PARITY (per the reference recording): the magnifier opens a
+  // FULL-SCREEN search page — back arrow, pill input with mic, keyboard up,
+  // and live suggestion rows (magnifier + text + trend arrow). No zoom, no
+  // pop animation; the page slides in like YouTube's. The safe-area top
+  // padding keeps it below the notch (the old fixed top-0 field rode above
+  // the status bar — the "search is going above of top" bug).
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const [sugs, setSugs] = useState<Media[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (!q.trim()) {
+      setSugs([]);
+      return;
+    }
+    const t = setTimeout(async () => {
+      try {
+        setSugs(await getSuggestions(q));
+      } catch {
+        setSugs([]);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q, open]);
+
+  useEffect(() => {
+    if (open) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = "";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [open]);
+
+  const submit = (value?: string) => {
+    const term = (value ?? q).trim();
+    if (!term) return;
+    setOpen(false);
+    router.push(`/results?search_query=${encodeURIComponent(term)}`);
+  };
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="rounded-full p-2 hover:bg-surface2 sm:hidden" aria-label="Search">
+        <Search size={22} />
+      </button>
+    );
+  }
+
   return (
-    <div className="sm:hidden">
-      {open ? (
-        <form
-          className="fixed inset-x-0 top-0 z-[60] flex h-14 items-center gap-3 bg-bg px-3"
-          onSubmit={(e) => {
-            e.preventDefault();
+    <div className="fixed inset-0 z-[70] flex flex-col bg-bg sm:hidden" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <form
+        className="flex h-14 shrink-0 items-center gap-2 px-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
             setOpen(false);
-            if (q.trim()) router.push(`/results?search_query=${encodeURIComponent(q.trim())}`);
+            setQ("");
           }}
+          aria-label="Back"
+          className="rounded-full p-2 hover:bg-surface2"
         >
-          <button type="button" onClick={() => setOpen(false)} aria-label="Back" className="rounded-full p-2 hover:bg-surface2">
-            <X size={20} />
-          </button>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search anime" className="h-9 flex-1 rounded-full border border-line bg-transparent px-4 text-base outline-none" />
-          <button type="submit" aria-label="Search" className="rounded-full p-2 hover:bg-surface2">
-            <Search size={20} />
-          </button>
-        </form>
-      ) : (
-        <button onClick={() => setOpen(true)} className="rounded-full p-2 hover:bg-surface2" aria-label="Search">
-          <Search size={22} />
+          <ArrowLeft size={22} />
         </button>
-      )}
+        <div className="flex h-10 flex-1 items-center rounded-full border border-line bg-transparent pl-4">
+          <input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search ARCANE"
+            enterKeyHint="search"
+            className="h-full w-full bg-transparent text-base text-txt outline-none placeholder:text-txt2"
+          />
+          {q && (
+            <button type="button" onClick={() => setQ("")} className="mx-2 rounded-full p-1 hover:bg-surface2" aria-label="Clear">
+              <X size={18} />
+            </button>
+          )}
+        </div>
+      </form>
+
+      {/* suggestion rows — YouTube style */}
+      <div className="flex-1 overflow-y-auto pb-8">
+        {sugs.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => submit(titleOf(s))}
+            className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-surface2"
+          >
+            <Search size={17} className="shrink-0 text-txt2" />
+            <span className="line-clamp-2-fix min-w-0 flex-1 text-[15px] leading-snug">{titleOf(s)}</span>
+            <ArrowUpLeft size={16} className="shrink-0 text-txt2" />
+          </button>
+        ))}
+        {!q.trim() && (
+          <p className="px-5 py-10 text-center text-sm text-txt2">Search anime, manga and manhwa</p>
+        )}
+        {q.trim() && sugs.length === 0 && (
+          <p className="px-5 py-10 text-center text-sm text-txt2">No suggestions — press enter to search</p>
+        )}
+      </div>
     </div>
   );
 }

@@ -340,23 +340,133 @@ export default function PlayerSettingsPage() {
         />
         <SettingsRow
           title="Hold action"
-          summary="Choose what happens while holding the video"
+          summary="Choose what happens while holding the video — hold speed (ytkace), seek, or pause"
           right={
             <select
               value={settings.holdAction}
-              onChange={(e) => update({ holdAction: e.target.value as "fast_forward" | "pause" })}
+              onChange={(e) => update({ holdAction: e.target.value as "fast_forward" | "pause" | "seek" })}
               className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
               aria-label="Hold action"
             >
-              <option value="fast_forward">Fast forward</option>
+              <option value="fast_forward">Hold speed</option>
               <option value="pause">Pause</option>
+              <option value="seek">Hold to seek</option>
             </select>
           }
         />
+        {settings.holdAction === "fast_forward" && (
+          <SettingsRow
+            title="Hold speed"
+            summary="Playback rate applied while holding"
+            right={
+              <select
+                value={String(settings.holdSpeedRate)}
+                onChange={(e) => update({ holdSpeedRate: Number(e.target.value) })}
+                className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+                aria-label="Hold speed rate"
+              >
+                {[1.5, 2, 2.5, 3, 4].map((r) => (
+                  <option key={r} value={r}>
+                    {r}x
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        )}
+        {settings.holdAction === "seek" && (
+          <SettingsRow
+            title="Hold seek step"
+            summary="Seconds skipped per tick while holding — left side rewinds, right side advances"
+            right={
+              <select
+                value={String(settings.holdSeekSeconds)}
+                onChange={(e) => update({ holdSeekSeconds: Number(e.target.value) })}
+                className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+                aria-label="Hold seek seconds"
+              >
+                {[5, 10, 15, 30, 60].map((r) => (
+                  <option key={r} value={r}>
+                    {r}s
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        )}
         <SettingsRow
           title="Double tap to skip"
           summary="Double-tap the left or right side of the video to seek backward or forward"
           right={<Toggle checked={settings.doubleTapSkip} onChange={(v) => update({ doubleTapSkip: v })} label="Double tap to skip" />}
+        />
+        {settings.doubleTapSkip && (
+          <SettingsRow
+            title="Double-tap seek amount"
+            summary="Seconds skipped per double-tap (ytkace default 10s)"
+            right={
+              <select
+                value={String(settings.doubleTapSeconds)}
+                onChange={(e) => update({ doubleTapSeconds: Number(e.target.value) })}
+                className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+                aria-label="Double tap seconds"
+              >
+                {[5, 10, 15, 30, 45, 60].map((r) => (
+                  <option key={r} value={r}>
+                    {r}s
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        )}
+        <SettingsRow
+          title="Swipe to seek"
+          summary="Drag horizontally across the video to scrub (ytkace 90s default range)"
+          right={<Toggle checked={settings.swipeSeek} onChange={(v) => update({ swipeSeek: v })} label="Swipe to seek" />}
+        />
+        {settings.swipeSeek && (
+          <SettingsRow
+            title="Swipe seek range"
+            summary="How many seconds a full-width swipe covers"
+            right={
+              <select
+                value={String(settings.seekRange)}
+                onChange={(e) => update({ seekRange: Number(e.target.value) })}
+                className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+                aria-label="Swipe seek range"
+              >
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+                <option value="90">90s</option>
+                <option value="180">180s</option>
+                <option value="300">300s</option>
+                <option value="0">Whole video</option>
+              </select>
+            }
+          />
+        )}
+        <SettingsRow
+          title="Two-finger tap"
+          summary="Tap with two fingers to play or pause (ytkace parity)"
+          right={<Toggle checked={settings.twoFingerTap} onChange={(v) => update({ twoFingerTap: v })} label="Two finger tap" />}
+        />
+        <SettingsRow
+          title="Edge gesture width"
+          summary="How much of each screen edge the volume/brightness strips take"
+          right={
+            <select
+              value={String(settings.edgeZone)}
+              onChange={(e) => update({ edgeZone: Number(e.target.value) })}
+              className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+              aria-label="Edge zone width"
+            >
+              <option value="0.1">10%</option>
+              <option value="0.2">20%</option>
+              <option value="0.3">30%</option>
+              <option value="0.4">40%</option>
+              <option value="0.5">50%</option>
+            </select>
+          }
         />
         <SettingsRow
           last

@@ -114,6 +114,35 @@ export default function SubtitleSettingsPage() {
       <div className="mt-6 overflow-hidden rounded-2xl">
         <SettingsRow
           first
+          title="Translate subtitles"
+          summary="Real translated subtitles for every track — timing stays perfectly synced, text translated to the chosen language"
+          right={
+            <select
+              value={settings.subTranslateTo}
+              onChange={(e) => update({ subTranslateTo: e.target.value })}
+              className="max-w-[170px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+              aria-label="Translate subtitles to"
+            >
+              <option value="off">Off</option>
+              <option value="en">English</option>
+              <option value="ja">日本語</option>
+              <option value="es">Español</option>
+              <option value="pt">Português</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="it">Italiano</option>
+              <option value="ru">Русский</option>
+              <option value="ar">العربية</option>
+              <option value="hi">हिन्दी</option>
+              <option value="id">Indonesia</option>
+              <option value="th">ไทย</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="ko">한국어</option>
+              <option value="zh-CN">中文（简体）</option>
+            </select>
+          }
+        />
+        <SettingsRow
           title="Text color"
           right={
             <input

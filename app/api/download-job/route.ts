@@ -36,6 +36,17 @@ function decodeHeaders(v: string | null): Record<string, string> {
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as Record<string, string>;
+  // cancellation: {cancel: "<jobId>"} — stops the lanes and frees the slot
+  const cancelId = typeof body.cancel === "string" ? body.cancel : "";
+  if (cancelId) {
+    const j = getJob(cancelId);
+    if (j && (j.status === "queued" || j.status === "downloading")) {
+      j.status = "canceled";
+      j.message = "canceled";
+      return NextResponse.json({ ok: true }, { headers: { "Access-Control-Allow-Origin": "*" } });
+    }
+    return NextResponse.json({ ok: false }, { headers: { "Access-Control-Allow-Origin": "*" } });
+  }
   const target = b64decode(body.u) || body.url || "";
   if (!target) return NextResponse.json({ error: "missing u" }, { status: 400 });
   const type = (body.t || "hls").toLowerCase() === "mp4" ? "mp4" : "hls";

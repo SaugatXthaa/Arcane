@@ -277,16 +277,52 @@ export function memoryTight(): boolean {
 }
 
 /** True when a download job would push the container into the OOM zone. */
+/** Container memory ceiling — cgroup v2/v1 when the process is capped
+ *  (the production container runs with a hard limit), 0 when uncapped. */
+function cgroupMemoryLimit(): number {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("node:fs") as typeof import("node:fs");
+    for (const p of ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"]) {
+      try {
+        const v = fs.readFileSync(p, "utf8").trim();
+        if (v && v !== "max") {
+          const n = parseInt(v, 10);
+          if (Number.isFinite(n) && n > 0 && n < Number.MAX_SAFE_INTEGER) return n;
+        }
+      } catch {
+        /* next path */
+      }
+    }
+  } catch {
+    /* no cgroup */
+  }
+  return 0;
+}
+
+/** True when a download job would push the container into the OOM zone.
+ *
+ *  HEADROOM-BASED (not absolute-RSS): the absolute thresholds still 503'd
+ *  EVERY download on the production container — idle RSS there sits above
+ *  the 880MB line (shared addon child + Next server; verified live), so
+ *  users only ever saw "queued → error". A job really adds ~40MB (lane
+ *  buffers + remux pipe); refuse only when the ACTUAL free memory cannot
+ *  fit it. */
+let cachedLimit = -1;
 export function downloadGateOpen(): boolean {
   try {
     const m = process.memoryUsage();
-    // a job adds ~40MB (lane buffers + remux pipe). The old 190MB heapUsed
-    // threshold sat BELOW the heap level after normal browsing/resolution
-    // waves on the 320MB production cap — users got "Download failed (503)"
-    // for simply having used the app before pressing Download. 240MB keeps
-    // genuine OOM protection (80MB of headroom on the 320MB cap) while
-    // letting real downloads through after normal use.
-    return m.heapUsed <= 240 * 1024 * 1024 && m.external <= 320 * 1024 * 1024 && m.rss <= 880 * 1024 * 1024;
+    if (cachedLimit < 0) cachedLimit = cgroupMemoryLimit();
+    const limit = cachedLimit;
+    // hard abort zones regardless of headroom: heap blown or uncapped host at 2GB+
+    if (m.heapUsed > 220 * 1024 * 1024 || m.external > 330 * 1024 * 1024) return false;
+    if (limit > 0) {
+      // capped container: a job needs ~130MB to stay comfortable (40MB job +
+      // GC headroom + page-cache slack the remux spawn touches)
+      return limit - m.rss > 130 * 1024 * 1024;
+    }
+    // uncapped host: only refuse when genuinely enormous
+    return m.rss <= 2 * 1024 * 1024 * 1024;
   } catch {
     return true;
   }

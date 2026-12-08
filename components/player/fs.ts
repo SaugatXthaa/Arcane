@@ -110,9 +110,11 @@ function deviceIsPortrait(): boolean {
 
 function syncRotationClass(): void {
   try {
-    // only the iOS shell needs the painted rotation (Android really rotates)
-    const shell = packagedShell() && isIos();
-    const need = cssFsActive && shell && deviceIsPortrait();
+    // ANY shell can refuse the orientation lock (rotation-lock on, OEM
+    // WebViews) — whenever CSS fullscreen is up and the window is still
+    // portrait, paint true landscape. A physically rotated device drops the
+    // class automatically and fills naturally.
+    const need = cssFsActive && deviceIsPortrait();
     document.documentElement.classList.toggle("player-cssfs-rot", need);
   } catch {
     /* ignore */

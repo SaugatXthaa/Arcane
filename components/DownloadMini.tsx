@@ -8,15 +8,27 @@ import { subscribeDownloads, cancelDownload, type DownloadTask } from "@/lib/dow
  * Floating dark-glass mini-bar showing the live download progress with the
  * storage size (YTKACE glass-download parity): thumbnail, title, percent,
  * "Downloading • received / total MB", thin progress line, cancel button.
- * Sits above the glass tab bar on mobile, bottom-left on desktop.
+ * Stages read like ytkace's progress card: Preparing → Downloading → Merging
+ * → Finalizing. Sits above the glass tab bar on mobile, bottom-left on desktop.
  */
+const STAGE_LABEL: Record<DownloadTask["status"], string> = {
+  queued: "Queued",
+  preparing: "Preparing download",
+  downloading: "Downloading",
+  remuxing: "Merging",
+  saving: "Finalizing",
+  done: "Done",
+  error: "Failed",
+  canceled: "Canceled",
+};
+
 export default function DownloadMini() {
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
   useEffect(() => subscribeDownloads(setTasks), []);
 
-  const active = tasks.find((t) => (t.status === "downloading" || t.status === "remuxing" || t.status === "preparing" || t.status === "queued") && !dismissed.has(t.key));
+  const active = tasks.find((t) => (t.status === "downloading" || t.status === "remuxing" || t.status === "preparing" || t.status === "saving" || t.status === "queued") && !dismissed.has(t.key));
   if (!active || typeof window === "undefined") return null;
 
   const mb = (n?: number) => (typeof n === "number" && n > 0 ? `${(n / 1048576).toFixed(1)} MB` : "");
@@ -27,7 +39,7 @@ export default function DownloadMini() {
         ? mb(active.bytesReceived)
         : "";
 
-  const pct = active.status === "preparing" ? 3 : active.progress;
+  const pct = active.status === "preparing" ? 3 : active.status === "saving" ? Math.max(96, active.progress) : active.progress;
 
   return (
     <div className="fixed bottom-[76px] left-1/2 z-40 w-[min(94vw,520px)] -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0">
@@ -44,8 +56,9 @@ export default function DownloadMini() {
             <span className="shrink-0 text-[13px] font-semibold text-txt">{pct}%</span>
           </div>
           <p className="mt-0.5 truncate text-[11px] text-txt/70">
-            {active.status === "queued" ? "Queued" : active.status === "preparing" ? "Preparing" : "Downloading"}
+            {STAGE_LABEL[active.status]}
             {size ? ` • ${size}` : ""}
+            {active.audio && active.audio !== "sub" ? ` • ${active.audio}` : ""}
           </p>
           <div className="mt-1.5 h-[3px] w-full rounded bg-txt/25">
             <div className="h-full rounded bg-txt transition-[width] duration-300" style={{ width: `${Math.max(2, pct)}%` }} />

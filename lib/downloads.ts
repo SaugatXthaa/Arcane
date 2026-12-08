@@ -2,7 +2,7 @@ import type { Media, DownloadRecord, StreamSource } from "./types";
 import { getDownload, putDownload, removeDownload, putDownloadBlob } from "./db";
 import { useSettings } from "./stores";
 import { streamsBase } from "./shell";
-import { SITE_ORIGIN } from "./streams";
+import { SITE_ORIGIN, resolveServers } from "./streams";
 /**
  * Client download manager (job-based).
  *
@@ -27,7 +27,7 @@ export interface DownloadTask {
   ep: number;
   title: string;
   progress: number; // 0..100
-  status: "queued" | "preparing" | "downloading" | "remuxing" | "done" | "error" | "canceled";
+  status: "queued" | "preparing" | "downloading" | "remuxing" | "saving" | "done" | "error" | "canceled";
   message?: string;
   bytesReceived?: number;
   bytesTotal?: number;
@@ -37,15 +37,85 @@ export interface DownloadTask {
   cover?: string;
   /** one automatic fresh-link retry already used (stall recovery) */
   retried?: boolean;
+  // snapshot for relaunch re-resolution (persistent queue)
+  idMal?: number | null;
+  titleEnglish?: string | null;
+  titleRomaji?: string;
+  quality?: string;
+  storage?: "internal" | "external";
+  fileName?: string;
 }
 
 type Listener = (tasks: DownloadTask[]) => void;
 const listeners = new Set<Listener>();
 const tasks = new Map<string, DownloadTask>();
 
+const STORE_KEY = "arcane.dlqueue.v2";
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** PERSISTENCE (fixes "queued → error → disappears"): every task change is
+ *  snapshotted to localStorage; on relaunch unfinished tasks rehydrate as
+ *  Queued and RESUME automatically with a freshly resolved stream link.
+ *  Failed tasks stay visible with one-tap Retry + Dismiss. */
+function persist() {
+  if (typeof window === "undefined") return;
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      const rows = Array.from(tasks.values()).map((t) => ({
+        key: t.key,
+        mediaId: t.mediaId,
+        ep: t.ep,
+        title: t.title,
+        progress: t.progress,
+        status: t.status === "downloading" || t.status === "preparing" || t.status === "remuxing" || t.status === "saving" ? "queued" : t.status,
+        bytesReceived: t.bytesReceived,
+        bytesTotal: t.bytesTotal,
+        audio: t.audio,
+        subs: t.subs,
+        cover: t.cover,
+        idMal: t.idMal,
+        titleEnglish: t.titleEnglish,
+        titleRomaji: t.titleRomaji,
+        quality: t.quality,
+        storage: t.storage,
+        fileName: t.fileName,
+      }));
+      localStorage.setItem(STORE_KEY, JSON.stringify(rows));
+    } catch {
+      /* storage full/private mode */
+    }
+  }, 250);
+}
+
+function rehydrate() {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return;
+    const rows = JSON.parse(raw) as DownloadTask[];
+    for (const r of rows) {
+      if (!r || !r.key) continue;
+      if (r.status === "done" || r.status === "canceled") {
+        // finished transfers live in the records store — drop from the queue
+        tasks.delete(r.key);
+        continue;
+      }
+      // queued/error → keep; queued ones auto-resume below
+      tasks.set(r.key, { ...r, progress: r.status === "error" ? r.progress : 0 });
+      if (r.status !== "error") void resumeTask(r.key);
+    }
+    persist();
+  } catch {
+    /* corrupt snapshot */
+  }
+}
+
 function emit() {
   const snapshot = Array.from(tasks.values());
   for (const l of listeners) l(snapshot);
+  persist();
 }
 
 export function subscribeDownloads(l: Listener): () => void {
@@ -125,9 +195,17 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
   // mutable: the stall-recovery retry swaps in a freshly resolved source
   let source = opts.source;
   const t = taskFor(media.id, ep, fileName);
+  // snapshot for relaunch re-resolution
+  t.idMal = media.idMal ?? null;
+  t.titleEnglish = media.title.english;
+  t.titleRomaji = media.title.romaji;
+  t.quality = quality;
+  t.storage = storage;
+  t.fileName = fileName;
   t.status = "queued";
   t.message = undefined;
   t.progress = 0;
+  t.retried = false;
   t.audio = audio;
   t.subs = subs;
   t.cover = media.cover;
@@ -208,7 +286,19 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
       // poll until done
       for (;;) {
         await new Promise((r) => setTimeout(r, 1200));
-        if ((t.status as string) === "canceled") return;
+        if ((t.status as string) === "canceled") {
+          // tell the server to stop pulling segments for the abandoned job
+          try {
+            await fetch(`${streamsBase()}/api/download-job`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ cancel: id }),
+            });
+          } catch {
+            /* best effort */
+          }
+          return;
+        }
         const st = await fetch(`${streamsBase()}/api/download-job?id=${id}`);
         if (!st.ok) throw new Error(`Download failed (${st.status})`);
         const j = (await st.json()) as { status: string; message?: string; segmentsDone: number; segmentsTotal: number; bytes: number };
@@ -238,7 +328,7 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
               /* fall through to the normal error */
             }
           }
-          throw new Error(j.message || "Download failed");
+          throw new Error(friendlyJobError(j.message || "Download failed"));
         }
         if (j.status === "done") {
           t.bytesTotal = j.bytes || t.bytesTotal;
@@ -299,6 +389,9 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
           audio: audio || undefined,
           subs: subs || undefined,
         });
+        tasks.delete(t.key); // finished — lives in the library now
+        persist();
+        emit();
         return;
       }
 
@@ -307,9 +400,10 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
       // iOS WKWebView shell, private-mode browsers — threw right here and
       // every download ended "failed". Those now stream into IndexedDB and
       // play offline from an object URL.
-      t.status = "downloading";
-      t.message = "Saving offline";
+      t.status = "saving";
+      t.message = "Finalizing";
       t.bytesReceived = 0;
+      t.progress = Math.max(t.progress, 95);
       emit();
       const fres = await fetch(fileUrl);
       if (!fres.ok) throw new Error(`Download failed (${fres.status})`);
@@ -403,6 +497,9 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
           url: `opfs://${media.id}-${ep}.mp4`,
           size: received || null,
         });
+        tasks.delete(t.key); // finished — lives in the library now
+        persist();
+        emit();
       } else {
         // IndexedDB fallback: accumulate the MP4 as a Blob (iOS shell path)
         const idbRes = opfsWriter === null && received === 0 && !opfsOk && fres.body && !fres.bodyUsed ? fres : await fetch(fileUrl);
@@ -424,6 +521,9 @@ export async function startDownload(opts: StartDownloadOpts): Promise<void> {
           url: `idb://${media.id}-${ep}.mp4`,
           size: received || null,
         });
+        tasks.delete(t.key); // finished — lives in the library now
+        persist();
+        emit();
       }
     } catch (err) {
       t.status = "error";
@@ -472,6 +572,97 @@ function pump() {
         pump();
       });
   }
+}
+
+function friendlyJobError(msg: string): string {
+  if (/busy/i.test(msg)) return "Server is busy — tap retry in a minute";
+  if (/token expired|stopped serving|expired/i.test(msg)) return "Stream link expired — tap retry for a fresh link";
+  if (/playlist|variant/i.test(msg)) return "Stream unreachable right now — tap retry";
+  return msg;
+}
+
+const qualityNumOf = (q: string) => Number(String(q).replace(/\D/g, "")) || 0;
+
+/** Pick the best source for (quality, audio lane) from a resolved list —
+ *  falls back to the highest quality the episode actually carries. */
+export function pickDownloadSource(list: StreamSource[], quality: string, audio?: string): StreamSource | null {
+  const cands = list.filter((s) => s.type === "mp4" || s.type === "hls");
+  const wantBoth = (audio || "").toLowerCase().startsWith("both");
+  const lang = wantBoth ? "sub" : audio || "sub";
+  const matching = cands.filter((c) => srcMatchesAudio(c, lang));
+  const pool = matching.length ? matching : cands;
+  if (!pool.length) return null;
+  let chosen = !quality || quality === "auto" || quality === "best" ? pool[0] : pool.find((c) => c.quality === quality);
+  if (!chosen) chosen = [...pool].sort((a, b) => qualityNumOf(b.quality) - qualityNumOf(a.quality))[0];
+  return chosen;
+}
+
+/** Re-resolve a FRESH stream link for this task and re-pick by quality/lane. */
+async function retryWithFreshSource(t: DownloadTask, opts: { quality: string; audio?: string }): Promise<StreamSource | null> {
+  try {
+    const media = {
+      id: t.mediaId,
+      idMal: t.idMal ?? null,
+      title: { romaji: t.titleRomaji || t.title, english: t.titleEnglish ?? null },
+      cover: t.cover || "",
+      episodes: undefined as unknown as number,
+    };
+    const settings = useSettings.getState().settings;
+    const fresh = await resolveServers(media, t.ep, settings, true);
+    return pickDownloadSource(fresh.servers.map((s) => s.source), opts.quality, opts.audio);
+  } catch {
+    return null;
+  }
+}
+
+/** Relaunch-resume: re-resolve a fresh source and run the stored task. */
+async function resumeTask(key: string): Promise<void> {
+  const t = tasks.get(key);
+  if (!t || !t.storage || !t.fileName) return;
+  queue.push(async () => {
+    if (t.status !== "queued") return;
+    const fresh = await retryWithFreshSource(t, { quality: t.quality || "auto", audio: t.audio });
+    if (!fresh) {
+      t.status = "error";
+      t.message = "Could not refresh the stream link — tap retry";
+      emit();
+      return;
+    }
+    await rerunTask(t, fresh);
+  });
+  pump();
+}
+
+/** Manual Retry from the Failed list: fresh link, same options. */
+export async function retryDownload(key: string): Promise<void> {
+  const t = tasks.get(key);
+  if (!t) return;
+  t.status = "queued";
+  t.message = undefined;
+  t.progress = 0;
+  t.retried = false;
+  emit();
+  await resumeTask(key);
+}
+
+/** Run a stored task with a fresh source (shared by resume + retry). */
+async function rerunTask(t: DownloadTask, source: StreamSource): Promise<void> {
+  await startDownload({
+    media: {
+      id: t.mediaId,
+      idMal: t.idMal ?? null,
+      title: { romaji: t.titleRomaji || t.title, english: t.titleEnglish ?? null },
+      cover: t.cover || "",
+      episodes: undefined as unknown as number,
+    },
+    ep: t.ep,
+    source,
+    quality: t.quality || "auto",
+    storage: (t.storage as "internal" | "external") || "internal",
+    fileName: t.fileName || `${t.title} - EP${t.ep}.mp4`,
+    audio: t.audio,
+    subs: t.subs,
+  });
 }
 
 /** Audio-lane matcher: explicit `audio` tag first, label second. "sub" and
@@ -571,6 +762,8 @@ export function dismissDownloadTask(key: string): void {
   emit();
 }
 
+export const dismissDownload = dismissDownloadTask;
+
 export async function deleteDownloadRecord(key: string): Promise<void> {
   await removeDownload(key);
 }
@@ -586,3 +779,6 @@ export function useDlWifiOnly(): boolean {
     return false;
   }
 }
+
+// boot: restore unfinished downloads (they resume with fresh links)
+rehydrate();

@@ -64,6 +64,9 @@ export interface WatchServer {
   /** OP/ED skip windows carried by the lane (gotaku + PhoeniX providers). */
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
+  /** Provider subtitle tracks (VTT) for this lane — surfaced in the player
+   *  subtitle menu and translatable through /api/subs/translate. */
+  subtitles?: { label: string; url: string; lang?: string }[];
   source: StreamSource;
 }
 
@@ -103,6 +106,7 @@ function toWatchServer(raw: {
   validated?: boolean;
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
+  subtitles?: { label: string; url: string; lang?: string }[];
 }): WatchServer {
   return {
     id: raw.id,
@@ -113,6 +117,7 @@ function toWatchServer(raw: {
     validated: raw.validated,
     intro: raw.intro || null,
     outro: raw.outro || null,
+    subtitles: (raw.subtitles || []).map((s) => ({ label: s.label || "Subtitle", url: absolutizeUrl(s.url), lang: s.lang })),
     source: { quality: raw.quality || "auto", url: absolutizeUrl(raw.url), type: raw.type, label: raw.label, audio: raw.audio },
   };
 }

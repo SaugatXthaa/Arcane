@@ -157,7 +157,7 @@ export default function SettingsHub() {
       </button>
 
       {/* settings search — placed ABOVE the History shelf */}
-      <div className="mb-4">
+      <div className="mb-4 mt-5">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
