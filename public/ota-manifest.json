@@ -1,0 +1,9 @@
+{
+ "latestVersion": "3.15.0",
+ "latestVersionCode": 23,
+ "minVersionCode": 1,
+ "apkUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.15.0.apk",
+ "ipaUrl": "https://anime-app-l6v5.zai-ai.site/artifacts/ARCANE-3.15.0-unsigned.ipa",
+ "notes": "3.15.0 - MANGA FIXES: (1) MangaDex chapter lists restored (API cap fix) - full chapter lists, ascending order; (2) reader page images now load (source-referer relay - blank page fix); (3) browse covers fixed per-title (no more repeated cover); (4) mangled chapter numbers fixed (11013/1122-style pseudo numbers gone); (5) Explore pagination no longer skips pages - full catalogs; (6) READER PAGE TURNING FIXED - the HUD overlay was swallowing every touch: tap zones, swipe, drag-curl, LTR/RTL, vertical, webtoon all work now; (7) paged mode gained real swipe gestures. ANIME FIXES: (8) deep provider lanes join on cold titles immediately (no more stuck-on-loading), (9) PhoeniX remote scrape budget raised to 40s (measured cold scrape 25s), (10) all-empty titles get one extended in-request window so the first retry lands servers.",
+ "updatedAt": 1796733474418
+}
