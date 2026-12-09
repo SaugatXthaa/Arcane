@@ -755,7 +755,7 @@ private fun ControlsOverlay(
                                 )
                             }
                             Pill("${state.speed}×") { onSettings(SettingsSheet.Speed) }
-                            Pill(state.quality.take(3).uppercase()) { onSettings(SettingsSheet.Quality) }
+                            Pill(state.quality.uppercase()) { onSettings(SettingsSheet.Quality) }
                             Pill("CC") { onSettings(SettingsSheet.Subtitles) }
                             Spacer(Modifier.weight(1f))
                             Pill("SERVERS") { host.onServersClicked() }
