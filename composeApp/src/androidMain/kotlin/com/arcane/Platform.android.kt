@@ -22,3 +22,13 @@ actual fun platformName(): String = "Android ${android.os.Build.VERSION.RELEASE}
 
 
 actual fun nowMs(): Long = System.currentTimeMillis()
+
+
+/** Metered-network probe (meeteube Wi-Fi-only gating) — ConnectivityManager. */
+actual fun isMeteredNetwork(): Boolean = try {
+    val ctx = ArcaneApp.appContext()
+    val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+        as android.net.ConnectivityManager
+    if (android.os.Build.VERSION.SDK_INT >= 23) cm.isActiveNetworkMetered else false
+} catch (_: Throwable) { false
+}

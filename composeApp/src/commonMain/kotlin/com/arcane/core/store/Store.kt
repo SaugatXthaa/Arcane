@@ -16,6 +16,8 @@ expect fun platformStorageBytesFree(path: String): Long
 expect fun platformStorageBytesTotal(path: String): Long
 expect fun platformModel(): String
 expect fun platformName(): String
+/** True when the active network is metered (meeteube Wi-Fi-only gating). */
+expect fun isMeteredNetwork(): Boolean
 
 private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true; prettyPrint = false }
 
@@ -91,7 +93,7 @@ data class DownloadItem(
     val cover: String = "",
     val audio: String = "sub",
     val quality: String = "auto",
-    val state: String = "queued",           // queued|downloading|done|failed|paused
+    val state: String = "queued",           // queued|downloading|paused|done|failed
     val progressPct: Float = 0f,
     val bytesTotal: Long = 0,
     val bytesDownloaded: Long = 0,
@@ -102,6 +104,15 @@ data class DownloadItem(
     val errorMsg: String = "",
     val createdAt: Long = 0,
     val episodeTitle: String = "",
+    // engine v2 (meeteube + scancore fields)
+    val priority: Int = 0,                  // scancore "download next" bump
+    val speedBps: Long = 0,                 // meetube speed EMA (byte kind)
+    val etaSec: Long = -1,
+    val kind: String = "",                  // hls | file (set by the engine)
+    val outputPaths: List<String> = emptyList(),
+    val progressAt: Long = 0,
+    val segmentsDone: Int = 0,
+    val segmentsTotal: Int = 0,
 )
 
 @Serializable
@@ -244,9 +255,12 @@ data class AppSettings(
     val defaultQuality: String = "auto",
     val hlsMode: Boolean = true,                    // ytkace HLS playback mode
     val volumeBoost: Float = 1f,
-    // downloads
+    // downloads (meeteube DownloadOptions)
     val downloadOverWifiOnly: Boolean = false,
     val downloadStorage: String = "internal",       // internal|sd
+    val downloadQuality: String = "ask",            // ask|best|2160p|1440p|1080p|720p|480p|360p
+    val downloadSubtitles: Boolean = true,
+    val smartOffline: Boolean = false,               // meetube Smart Offline
     // subtitles
     val subLanguage: String = "en",
     val subTranslate: Boolean = false,
@@ -258,6 +272,8 @@ data class AppSettings(
     val antiBlockDns: Boolean = false,
     // search
     val searchVisibility: Boolean = true,
+    // appearance (meetube accents + themes)
+    val accentPalette: String = "ember",           // ember|sakura|sunset|honey|jade|ocean|amethyst|pearl
     // manga reader
     val readerMode: String = "rtl",                 // rtl|ltr|vertical
     val readerFit: String = "fit",                  // fit|zoom|fill

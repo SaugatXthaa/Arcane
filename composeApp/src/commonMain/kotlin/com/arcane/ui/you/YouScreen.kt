@@ -1,7 +1,10 @@
 package com.arcane.ui.you
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,9 +85,44 @@ fun YouScreen(onOpenSearch: () -> Unit) {
 
             item { SettingsHeader("Appearance") }
             item {
-                SettingRow("Theme", listOf("dark" to "Dark", "light" to "Light", "oled" to "OLED (ytkace)"),
+                SettingRow("Theme", listOf("dark" to "Dark", "light" to "Light", "oled" to "Black AMOLED", "system" to "System"),
                     settingsState.themeMode) { v ->
                     Settings.update { it.copy(themeMode = v) }; settingsState = Settings.current
+                }
+            }
+            item {
+                // meetube Accent — eight palettes with gradient chips
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Text("Accent", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(top = 10.dp)
+                            .horizontalScroll(rememberScrollState()),
+                    ) {
+                        com.arcane.core.theme.Accents.All.forEach { p ->
+                            val selected = settingsState.accentPalette == p.id
+                            Box(
+                                Modifier.size(36.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(p.start, p.end)
+                                        )
+                                    )
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            width = 2.dp,
+                                            color = Color.White,
+                                            shape = RoundedCornerShape(50),
+                                        ) else Modifier
+                                    )
+                                    .clickable {
+                                        Settings.update { it.copy(accentPalette = p.id) }
+                                        settingsState = Settings.current
+                                    },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -108,11 +146,28 @@ fun YouScreen(onOpenSearch: () -> Unit) {
 
             item { SettingsHeader("Downloads") }
             item {
+                // meetube DownloadPages — quality preset + Wi-Fi gating + storage
+                SettingRow(
+                    "Download quality",
+                    listOf(
+                        "ask" to "Ask each time", "best" to "Best", "1080p" to "1080p",
+                        "720p" to "720p", "480p" to "480p", "360p" to "360p",
+                    ),
+                    settingsState.downloadQuality,
+                ) { v ->
+                    Settings.update { it.copy(downloadQuality = v) }; settingsState = Settings.current
+                }
+            }
+            item {
                 SettingRow("Storage", listOf("internal" to "Internal storage"), settingsState.downloadStorage) { v ->
                     Settings.update { it.copy(downloadStorage = v) }; settingsState = Settings.current
                 }
             }
-            item { ToggleRow("Wi-Fi only", settingsState.downloadOverWifiOnly) { v -> Settings.update { it.copy(downloadOverWifiOnly = v) }; settingsState = Settings.current } }
+            item { ToggleRow("Wi-Fi only for all downloads", settingsState.downloadOverWifiOnly) { v -> Settings.update { it.copy(downloadOverWifiOnly = v) }; settingsState = Settings.current } }
+            item {
+                // meetube StoragePage rail — device used/free at a glance
+                StorageGlance()
+            }
 
             item { SettingsHeader("Search & Voice") }
             item { ToggleRow("Voice search", settingsState.voiceSearch) { v -> Settings.update { it.copy(voiceSearch = v) }; settingsState = Settings.current } }
@@ -138,12 +193,44 @@ fun YouScreen(onOpenSearch: () -> Unit) {
 
             item {
                 Text(
-                    "ARCANE v3.19.0 — native Kotlin Multiplatform (Android + iOS). Catalog: AniList + MangaDex. Player: ytkace YouTube experience.",
+                    "ARCANE v3.22.0 — native Kotlin Multiplatform (Android + iOS). Engine: parallel-chunk downloads (MeeTube) + resume disciplines (SCANCORE). Catalog: AniList + MangaDex.",
                     color = arcane.secondaryText, fontSize = 11.5.sp, lineHeight = 16.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
                 )
             }
         }
+    }
+}
+
+/** meetube StoragePage device rail — used/free with the accent glow fill. */
+@Composable
+private fun StorageGlance() {
+    val arcane = LocalArcaneColors.current
+    val free = remember { com.arcane.core.store.platformStorageBytesFree(com.arcane.core.store.dataDirPath()) }
+    val total = remember { com.arcane.core.store.platformStorageBytesTotal(com.arcane.core.store.dataDirPath()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val used = (total - free).coerceAtLeast(0)
+        val usedFrac = if (total > 0) used.toFloat() / total else 0f
+        Box(
+            Modifier.fillMaxWidth().height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0x1FFFFFFF)),
+        ) {
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(usedFrac)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(arcane.accent, arcane.accentDeep)
+                        )
+                    ),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Used ${com.arcane.ui.downloads.formatBytes(used)} of ${com.arcane.ui.downloads.formatBytes(total)} • Free ${com.arcane.ui.downloads.formatBytes(free)}",
+            color = arcane.secondaryText, fontSize = 12.sp,
+        )
     }
 }
 

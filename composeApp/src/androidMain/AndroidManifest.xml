@@ -45,9 +45,5 @@
             </intent-filter>
         </service>
 
-        <service
-            android:name=".downloads.ArcaneDownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

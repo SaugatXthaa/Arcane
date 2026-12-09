@@ -180,6 +180,9 @@ data class ArcaneColors(
     val link: Color,
     val navBg: Color,
     val isDark: Boolean,
+    /** Accent from the meetube palette (Settings → Appearance); YTRed by default. */
+    val accent: Color = YTRed,
+    val accentDeep: Color = YTRedDark,
 )
 
 val LocalArcaneColors = staticCompositionLocalOf {
@@ -189,6 +192,7 @@ val LocalArcaneColors = staticCompositionLocalOf {
 @Composable
 fun ArcaneTheme(
     mode: String = "dark",
+    accentId: String = "ember",
     content: @Composable () -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
@@ -199,6 +203,11 @@ fun ArcaneTheme(
         else -> darkScheme(false)
     }
     val isDark = mode != "light" && (mode == "dark" || mode == "oled" || dark)
+    // meetube accent palettes — ember keeps ARCANE's YouTube-red family
+    val accent = if (accentId == "ember" || accentId.isEmpty()) YTRed
+        else com.arcane.core.theme.Accents.byId(accentId).start
+    val accentDeep = if (accentId == "ember" || accentId.isEmpty()) YTRedDark
+        else com.arcane.core.theme.Accents.byId(accentId).end
     val arcane = if (isDark) {
         ArcaneColors(
             chipBg = if (mode == "oled") Color(0xFF1A1A1A) else YTChip,
@@ -208,6 +217,8 @@ fun ArcaneTheme(
             link = YTBlue,
             navBg = if (mode == "oled") YTOled else YTBg,
             isDark = true,
+            accent = accent,
+            accentDeep = accentDeep,
         )
     } else {
         ArcaneColors(
@@ -218,6 +229,8 @@ fun ArcaneTheme(
             link = Color(0xFF065FD4),
             navBg = LightSurface,
             isDark = false,
+            accent = accent,
+            accentDeep = accentDeep,
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(
@@ -225,7 +238,7 @@ fun ArcaneTheme(
         LocalArcaneColors provides arcane,
     ) {
         MaterialTheme(
-            colorScheme = scheme,
+            colorScheme = scheme.copy(primary = accent),
             typography = ArcaneTypography,
             shapes = ArcaneShapes,
             content = content,

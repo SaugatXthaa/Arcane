@@ -2,21 +2,23 @@ package com.arcane.downloads
 
 import com.arcane.core.store.DownloadItem
 import com.arcane.core.store.DataStore
+import com.arcane.core.store.isMeteredNetwork
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Download manager — the on-device download engine (fixes the old 507
- * errors: downloads run natively, straight from the CDN, no server proxy).
- * Android = Media3 DownloadService (HLS+MP4, resumable, background);
- * iOS = URLSession background downloads.
+ * Download manager — the on-device queue around the ARCANE engine v2
+ * (see [DownloadEngine] for the transport: meetube parallel chunks +
+ * scancore queue disciplines). States: queued | downloading | paused |
+ * done | failed. Partial bytes survive pause/crash via the sidecar ledger
+ * and per-segment resume, so "Retry" and "Resume" never restart from zero.
  */
-
 object DownloadManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private const val FILE = "arcane_downloads.json"
@@ -24,9 +26,29 @@ object DownloadManager {
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
+    internal val engine = DownloadEngine(
+        scope = scope,
+        onProgress = { id, done, total -> onEngineProgress(id, done, total) },
+        onComplete = { id, paths, kind -> onEngineComplete(id, paths, kind) },
+        onFail = { id, msg -> onEngineFail(id, msg) },
+    )
+
     init {
         load()
-        scope.launch { platformStart() }
+        // scancore: interrupted downloads auto-resume shortly after launch
+        scope.launch {
+            delay(DL.RESUME_AFTER_LAUNCH_MS)
+            val stale = _items.value.filter { it.state == "downloading" || it.state == "paused" }
+            if (stale.isNotEmpty()) {
+                _items.value = _items.value.map {
+                    if (it.state == "downloading" || it.state == "paused") {
+                        it.copy(state = "queued", errorMsg = "")
+                    } else it
+                }
+                persist()
+                pump()
+            }
+        }
     }
 
     private fun load() {
@@ -36,7 +58,10 @@ object DownloadManager {
                 kotlinx.serialization.builtins.ListSerializer(DownloadItem.serializer()),
                 el.toString(),
             )
-            _items.value = list
+            // anything that was mid-flight when the process died is queued again
+            _items.value = list.map {
+                if (it.state == "downloading") it.copy(state = "queued") else it
+            }
         }
     }
 
@@ -45,11 +70,25 @@ object DownloadManager {
         DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, _items.value))
     }
 
+    /* ---------------- public API ---------------- */
+
     fun queue(item: DownloadItem) {
-        if (_items.value.any { it.anilistId == item.anilistId && it.episode == item.episode && it.audio == item.audio }) return
-        _items.value = listOf(item) + _items.value
+        val dup = _items.value.any {
+            it.anilistId == item.anilistId && it.episode == item.episode &&
+                it.audio == item.audio && it.state != "failed"
+        }
+        if (dup) return
+        val withDefaults = item.copy(
+            state = "queued",
+            progressPct = 0f,
+            bytesDownloaded = 0,
+            bytesTotal = 0,
+            errorMsg = "",
+            createdAt = if (item.createdAt == 0L) com.arcane.core.store.nowMs() else item.createdAt,
+        )
+        _items.value = listOf(withDefaults) + _items.value
         persist()
-        scope.launch { platformEnqueue(item) }
+        pump()
     }
 
     fun update(item: DownloadItem) {
@@ -57,40 +96,144 @@ object DownloadManager {
         persist()
     }
 
-    fun updateByPlatform(platformId: String, transform: (DownloadItem) -> DownloadItem) {
-        _items.value = _items.value.map {
-            if (it.id == platformId || it.filePath == platformId) transform(it) else it
-        }
-        persist()
-    }
-
     fun remove(item: DownloadItem) {
+        engine.pause(item.id)
         _items.value = _items.value.filterNot { it.id == item.id }
         persist()
-        scope.launch { platformRemove(item) }
+        scope.launch {
+            Files.removeItem(item.id)
+            // legacy Media3-engine artifacts from versions before v3.22
+            runCatching { platformDownloadsRemove(item) }
+        }
+    }
+
+    fun removeGroup(title: String) {
+        val group = _items.value.filter { it.title == title }
+        group.forEach { engine.pause(it.id) }
+        _items.value = _items.value.filterNot { it.title == title }
+        persist()
+        scope.launch { group.forEach { Files.removeItem(it.id) } }
     }
 
     fun clearFailed() {
         val failed = _items.value.filter { it.state == "failed" }
         _items.value = _items.value.filterNot { it.state == "failed" }
         persist()
-        scope.launch { failed.forEach { platformRemove(it) } }
+        scope.launch { failed.forEach { Files.removeItem(it.id); runCatching { platformDownloadsRemove(it) } } }
     }
 
     fun retry(item: DownloadItem) {
-        update(item.copy(state = "queued", errorMsg = "", progressPct = 0f))
-        scope.launch { platformEnqueue(item) }
+        // sidecar/per-segment resume keeps the bytes already downloaded
+        _items.value = _items.value.map {
+            if (it.id == item.id) {
+                it.copy(state = "queued", errorMsg = "", progressPct = 0f)
+            } else it
+        }
+        persist()
+        pump()
+    }
+
+    fun pause(item: DownloadItem) {
+        engine.pause(item.id)
+        _items.value = _items.value.map {
+            if (it.id == item.id && it.state == "downloading") it.copy(state = "paused") else it
+        }
+        persist()
+    }
+
+    fun resume(item: DownloadItem) = retry(item)
+
+    /** scancore "Download next" — raise this queued item above its peers. */
+    fun downloadNext(item: DownloadItem) {
+        val rest = _items.value.filterNot { it.id == item.id }
+        val queued = rest.filter { it.state == "queued" }
+        val others = rest.filterNot { it.state == "queued" }
+        _items.value = others + listOf(item.copy(priority = (queued.maxOfOrNull { it.priority } ?: 0) + 1)) + queued
+        persist()
+        pump()
     }
 
     fun byId(id: String): DownloadItem? = _items.value.firstOrNull { it.id == id }
 
-    /* platform bridge */
-    private suspend fun platformStart() = platformDownloadsStart()
-    private suspend fun platformEnqueue(item: DownloadItem) = platformDownloadsEnqueue(item)
-    private suspend fun platformRemove(item: DownloadItem) = platformDownloadsRemove(item)
+    fun isWifiHolding(item: DownloadItem): Boolean =
+        item.state == "queued" &&
+            com.arcane.core.store.Settings.current.downloadOverWifiOnly &&
+            isMeteredNetwork()
+
+    /* ---------------- engine pump ---------------- */
+
+    private fun pump() {
+        val wifiOnly = com.arcane.core.store.Settings.current.downloadOverWifiOnly
+        val metered = runCatching { isMeteredNetwork() }.getOrDefault(false)
+        val queued = _items.value.filter { it.state == "queued" }
+        queued.forEach { item ->
+            if (wifiOnly && metered) return@forEach   // hold — waiting for Wi-Fi
+            engine.start(item)
+        }
+    }
+
+    /* ---------------- engine callbacks ---------------- */
+
+    private fun onEngineProgress(id: String, done: Long, total: Long) {
+        _items.value = _items.value.map { it ->
+            if (it.id != id) return@map it
+            val pct = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else it.progressPct
+            // speed only makes sense for byte-based (progressive) downloads;
+            // HLS progress is segment-count based
+            val kind = it.kind.ifEmpty { if (it.type == "hls") "hls" else "file" }
+            val deltaBytes = if (kind == "file") (done - it.bytesDownloaded).coerceAtLeast(0) else 0
+            val dt = com.arcane.core.store.nowMs() - it.progressAt
+            val speed = if (kind == "file" && dt > 300) (deltaBytes * 1000 / dt) else it.speedBps
+            val eta = if (kind == "file" && speed > 0 && total > done) (total - done) / speed else -1L
+            it.copy(
+                state = "downloading",
+                progressPct = pct,
+                bytesDownloaded = if (kind == "file") done else it.bytesDownloaded,
+                bytesTotal = if (kind == "file") total else it.bytesTotal,
+                speedBps = speed,
+                etaSec = eta,
+                progressAt = com.arcane.core.store.nowMs(),
+                kind = kind,
+                segmentsDone = if (kind == "hls") done.toInt() else it.segmentsDone,
+                segmentsTotal = if (kind == "hls") total.toInt() else it.segmentsTotal,
+            )
+        }
+        // throttled persistence (500 ms cadence like the meetube registry)
+        val now = com.arcane.core.store.nowMs()
+        if (now - lastPersist >= 500) {
+            lastPersist = now
+            persist()
+        }
+    }
+
+    private var lastPersist = 0L
+
+    private fun onEngineComplete(id: String, paths: List<String>, kind: String) {
+        _items.value = _items.value.map {
+            if (it.id == id) {
+                it.copy(
+                    state = "done",
+                    progressPct = 1f,
+                    filePath = paths.firstOrNull() ?: it.filePath,
+                    outputPaths = paths,
+                    kind = kind,
+                    errorMsg = "",
+                    speedBps = 0,
+                    etaSec = -1,
+                )
+            } else it
+        }
+        persist()
+    }
+
+    private fun onEngineFail(id: String, msg: String) {
+        _items.value = _items.value.map {
+            if (it.id == id) it.copy(state = "failed", errorMsg = msg) else it
+        }
+        persist()
+        pump()
+    }
 }
 
-/** Platform download engine (Media3 DownloadService on Android, URLSession on iOS). */
-expect suspend fun platformDownloadsStart()
-expect suspend fun platformDownloadsEnqueue(item: DownloadItem)
+/** Platform cleanup bridge (legacy Media3 artifacts; no-op for new items). */
 expect suspend fun platformDownloadsRemove(item: DownloadItem)

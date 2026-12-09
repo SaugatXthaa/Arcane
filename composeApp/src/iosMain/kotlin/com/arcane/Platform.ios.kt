@@ -34,3 +34,8 @@ actual fun platformName(): String = "iOS ${UIDevice.currentDevice.systemVersion}
 
 
 actual fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+
+/** Metered-network probe — iOS treats the active network as unmetered
+ *  (meeteube Wi-Fi-only gating is enforced on Android via ConnectivityManager;
+ *  iOS keeps downloads running so the queue never stalls silently). */
+actual fun isMeteredNetwork(): Boolean = false

@@ -11,10 +11,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arcane.core.theme.Glass
+import com.arcane.core.theme.GlassSurface
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.core.theme.YTRed
 import com.arcane.data.anilist.fetchHomePage
@@ -28,8 +31,10 @@ import com.arcane.core.store.Progress
 import com.arcane.core.store.Settings
 
 /**
- * Home — YouTube-style: top bar (logo • search • avatar), filter chips,
- * rails of anime cards, continue-watching rows. Pull handled by refresh.
+ * Home — ARCANE's YouTube-style rail layout (website parity) with MeeTube's
+ * floating liquid-glass chrome: brand pill + actions pill top bar, glass
+ * chip segment track, watched-progress underline on continue cards, and the
+ * polished 20 dp-radius card treatment.
  */
 
 private val CHIPS = listOf(
@@ -62,50 +67,7 @@ fun HomeScreen(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
-            // top bar
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(YTRed),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("A", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        "ARCANE",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "🎙",
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier
-                        .clickable { Settings.update { it }; onOpenSearch() }
-                        .padding(8.dp),
-                )
-                Text(
-                    "🔍",
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.clickable { onOpenSearch() }.padding(8.dp),
-                )
-                Box(
-                    Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(YTRed).clickable { onOpenSettings() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("YOU", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            Spacer(Modifier.height(10.dp))
 
             ChipsRow(CHIPS, chip) { chip = it }
 
@@ -118,7 +80,7 @@ fun HomeScreen(
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     val f = feed ?: return@LazyColumn
-                    // continue watching (local)
+                    // continue watching (local) — with watched-progress underline
                     if (watchProgress.isNotEmpty() && chip == "All") {
                         item {
                             Rail(header = "Continue watching") {
@@ -244,7 +206,73 @@ fun HomeScreen(
                             FeedGrid(f.allTimePopular.filter { it.format == "MOVIE" }, onOpenAnime)
                         }
                     }
-                    item { Spacer(Modifier.height(24.dp)) }
+                    item { Spacer(Modifier.height(110.dp)) }   // clearance above the floating nav
+                }
+            }
+        }
+
+        // ---- MeeTube floating glass top bar (brand pill + actions pill) ----
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassSurface(
+                modifier = Modifier.height(44.dp),
+                corner = 22.dp,
+                tint = Glass.BarTint,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(YTRed),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("A", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "ARCANE",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+            GlassSurface(
+                modifier = Modifier.height(44.dp),
+                corner = 22.dp,
+                tint = Glass.BarTint,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "🎙",
+                        fontSize = 17.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .clickable { Settings.update { it }; onOpenSearch() }
+                            .padding(8.dp),
+                    )
+                    Text(
+                        "🔍",
+                        fontSize = 17.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.clickable { onOpenSearch() }.padding(8.dp),
+                    )
+                    Box(
+                        Modifier.size(30.dp).padding(end = 4.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(YTRed).clickable { onOpenSettings() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("YOU", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -254,7 +282,7 @@ fun HomeScreen(
             visible = refreshing,
             enter = androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
         ) {
             CircularProgressIndicator(color = YTRed, strokeWidth = 3.dp, modifier = Modifier.padding(10.dp).size(28.dp))
         }

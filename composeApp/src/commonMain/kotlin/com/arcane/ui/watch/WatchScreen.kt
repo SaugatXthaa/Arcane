@@ -68,6 +68,29 @@ fun WatchScreen(
     var descExpanded by remember { mutableStateOf(false) }
     var currentEpisode by remember { mutableIntStateOf(episode) }
     var restartTick by remember { mutableIntStateOf(0) }
+    // meetube DownloadPicker — "ask" quality preset opens the picker dialog
+    var downloadPickerFor by remember { mutableStateOf<ResolvedServer?>(null) }
+
+    fun queueDownload(s: ResolvedServer, quality: String) {
+        DownloadManager.queue(
+            DownloadItem(
+                id = "dl-${mediaId}-${currentEpisode}-${com.arcane.core.store.nowMs()}",
+                anilistId = mediaId,
+                episode = currentEpisode,
+                title = media?.title?.display() ?: "Anime $mediaId",
+                cover = media?.coverImage?.best() ?: "",
+                audio = s.audio ?: "sub",
+                quality = quality,
+                state = "queued",
+                filePath = "",
+                sourceUrl = s.url,
+                type = s.type,
+                headers = s.headers,
+                createdAt = com.arcane.core.store.nowMs(),
+                episodeTitle = "Episode $currentEpisode",
+            ),
+        )
+    }
     val engine = remember { com.arcane.player.createPlayerEngine() }
     val settings = Settings.current
 
@@ -199,24 +222,12 @@ fun WatchScreen(
                     onRefreshServers = { restartTick += 1 },
                     onDownload = {
                         currentServer?.let { s ->
-                            DownloadManager.queue(
-                                DownloadItem(
-                                    id = "dl-${mediaId}-${currentEpisode}-${com.arcane.core.store.nowMs()}",
-                                    anilistId = mediaId,
-                                    episode = currentEpisode,
-                                    title = media?.title?.display() ?: "Anime $mediaId",
-                                    cover = media?.coverImage?.best() ?: "",
-                                    audio = s.audio ?: "sub",
-                                    quality = "auto",
-                                    state = "queued",
-                                    filePath = "",
-                                    sourceUrl = s.url,
-                                    type = s.type,
-                                    headers = s.headers,
-                                    createdAt = com.arcane.core.store.nowMs(),
-                                    episodeTitle = "Episode $currentEpisode",
-                                ),
-                            )
+                            val preset = com.arcane.core.store.Settings.current.downloadQuality
+                            if (preset == "ask") {
+                                downloadPickerFor = s
+                            } else {
+                                queueDownload(s, preset)
+                            }
                         }
                     },
                     audioLang = settings.audioLang,
@@ -314,6 +325,44 @@ fun WatchScreen(
             onClose = { showServers = false },
             audioLang = settings.audioLang,
         )
+    }
+
+    // meetube DownloadPicker — quality rows ("Ask each time" preset)
+    if (downloadPickerFor != null) {
+        val s = downloadPickerFor!!
+        androidx.compose.ui.window.Dialog(onDismissRequest = { downloadPickerFor = null }) {
+            Surface(
+                color = Color(0xF2212121),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            ) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        "Download • Episode $currentEpisode",
+                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                    listOf(
+                        "best" to "Best available",
+                        "1080p" to "1080p",
+                        "720p" to "720p",
+                        "480p" to "480p",
+                        "360p" to "360p",
+                    ).forEach { (id, label) ->
+                        Text(
+                            label,
+                            color = Color.White, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    downloadPickerFor = null
+                                    queueDownload(s, id)
+                                }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
