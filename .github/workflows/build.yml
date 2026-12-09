@@ -83,10 +83,11 @@ jobs:
 
       - name: Pack framework-free kt IPA (virgin, structure gates)
         run: |
-          EXE=$(find composeApp/build/bin/iosArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          # Named executable "ArcaneIos" lands in build/bin/iosArm64/ArcaneIosReleaseExecutable/
+          EXE=$(find composeApp/build/bin/iosArm64 -name "*.kexe" | head -1)
           if [ -z "$EXE" ]; then
-            echo "!! no executable found in releaseExecutable" >&2
-            ls -la composeApp/build/bin/iosArm64/releaseExecutable >&2 || true
+            echo "!! no executable found" >&2
+            find composeApp/build/bin -maxdepth 3 >&2 || true
             exit 1
           fi
           echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
