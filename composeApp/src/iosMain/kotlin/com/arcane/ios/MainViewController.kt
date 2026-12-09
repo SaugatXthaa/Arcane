@@ -1,7 +1,7 @@
 package com.arcane.ios
 
 import androidx.compose.ui.window.ComposeUIViewController
-import com.arcane.App
+import com.arcane.ui.App
 import platform.UIKit.UIViewController
 
 /**

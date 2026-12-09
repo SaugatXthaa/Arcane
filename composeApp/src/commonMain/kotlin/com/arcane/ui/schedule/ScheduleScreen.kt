@@ -187,7 +187,7 @@ fun ScheduleScreen(
             // ---- selected-day header ----
             item(key = "day-header") {
                 Text(
-                    "${DOW_LONG[selecte(d.dayOfWeek.ordinal + 1) - 1]}, " +
+                    "${DOW_LONG[selected.dayOfWeek.ordinal]}, " +
                         "${MONTHS_LONG[selected.monthNumber - 1]} ${selected.dayOfMonth}",
                     color = arcane.text2,
                     fontSize = 14.sp,

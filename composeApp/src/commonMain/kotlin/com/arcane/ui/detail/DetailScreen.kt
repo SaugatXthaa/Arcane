@@ -258,8 +258,11 @@ private fun DetailBody(
 ) {
     val arcane = LocalArcaneColors.current
     val total = episodeTotal(media)
-    val recs = media.recommendations?.edges ?: emptyList().mapNotNull { it.mediaRecommendation }.filter { it.isAdult != true }.take(8)
-    val chars = media.characters?.edges ?: emptyList()
+    val recs = (media.recommendations?.edges ?: emptyList())
+        .mapNotNull { it.mediaRecommendation }
+        .filter { it.isAdult != true }
+        .take(8)
+    val chars = (media.characters?.edges ?: emptyList())
         .mapNotNull { e ->
             val node = e.node ?: return@mapNotNull null
             val name = node.name?.full ?: return@mapNotNull null
@@ -386,7 +389,7 @@ private fun DetailBody(
             "Average score" to (media.averageScore?.let { "$it%" } ?: "—"),
             "Popularity" to (media.popularity?.let { compactNumber(it) } ?: "—"),
             "Favourites" to "—",
-            "Studio" to (media.studios?.main().firstOrNull() ?: "—"),
+            "Studio" to (media.studios?.main()?.firstOrNull() ?: "—"),
         )
         Column(
             Modifier

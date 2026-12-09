@@ -768,7 +768,7 @@ private fun AnimeResultRow(
                 modifier = Modifier.padding(top = 4.dp),
             )
             Text(
-                m.studios?.main().firstOrNull() ?: "Unknown Studio",
+                m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
                 color = arcane.text2,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),
