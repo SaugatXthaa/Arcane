@@ -130,5 +130,5 @@ jobs:
           gh release upload "${GITHUB_REF#refs/tags/}" download/*.apk download/*.ipa --clobber "$GITHUB_REPOSITORY" || \
           gh release create "${GITHUB_REF#refs/tags/}" download/*.apk download/*.ipa \
             --repo "$GITHUB_REPOSITORY" \
-            --title "ARCANE 3.21.0 — launch-crash fix" \
-            --notes "Native KMP+CMP rebuild fix: iOS launch crash fixed (Scriptura-proven UIApplicationMain bootstrap, virgin single-binary IPA, real icons), Android release APK now signed with the stable key and installs correctly. iOS install: SideStore with your own Apple ID, or ./iosApp/install-with-xtool.sh"
+            --title "ARCANE release" \
+            --notes "See the release page for full notes."
