@@ -390,7 +390,7 @@ private fun MediaFeedCard(
         badge = badge,
         progress = null,
         avatarUrl = m.coverImage.best(),
-        handle = m.studios.main().firstOrNull()?.let { "@$it" } ?: "@AniList",
+        handle = m.studios?.main()?.firstOrNull()?.let { "@$it" } ?: "@AniList",
         views = compactViews(m.popularity),
         extra = m.seasonYear?.toString() ?: m.startDate?.year?.toString() ?: "",
         saved = saved,
