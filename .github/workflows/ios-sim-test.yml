@@ -52,9 +52,13 @@ jobs:
           fi
           # Build the .app through the SAME packaging script the IPA uses
           # (ad-hoc mode — simulator installs accept an ad-hoc signature).
+          # NOTE: the script joins OUT with the invocation dir — pass a
+          # RELATIVE path, never /tmp/...
           chmod +x scripts/package-ios-ipa.sh
-          ./scripts/package-ios-ipa.sh "$EXE" /tmp/test.ipa --adhoc
-          unzip -q /tmp/test.ipa -d build/
+          rm -f test.ipa
+          ./scripts/package-ios-ipa.sh "$EXE" test.ipa --adhoc
+          rm -rf build && mkdir -p build
+          unzip -q test.ipa -d build/
           ls -la build/Payload/Arcane.app
 
       - name: Boot an iPhone simulator
