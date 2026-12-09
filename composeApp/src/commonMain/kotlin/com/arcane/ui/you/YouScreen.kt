@@ -193,7 +193,7 @@ fun YouScreen(onOpenSearch: () -> Unit) {
 
             item {
                 Text(
-                    "ARCANE v3.22.0 — native Kotlin Multiplatform (Android + iOS). Engine: parallel-chunk downloads (MeeTube) + resume disciplines (SCANCORE). Catalog: AniList + MangaDex.",
+                    "ARCANE v3.23.0 — native Kotlin Multiplatform (Android + iOS). Home rebuilt to the real YouTube feed layout. Engine: parallel-chunk downloads (MeeTube) + resume disciplines (SCANCORE). Catalog: AniList + MangaDex.",
                     color = arcane.secondaryText, fontSize = 11.5.sp, lineHeight = 16.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
                 )

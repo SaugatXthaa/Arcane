@@ -115,8 +115,8 @@ fun App() {
                     when (tab) {
                         Tab.Home -> HomeScreen(
                             onOpenSearch = { searching = true; voiceRequested = false },
+                            onOpenVoice = { searching = true; voiceRequested = true },
                             onOpenAnime = { id, ep -> openWatch(id, ep) },
-                            onOpenSettings = { tab = Tab.You },
                         )
                         Tab.Manga -> MangaScreen(
                             onOpenSearch = { searching = true },

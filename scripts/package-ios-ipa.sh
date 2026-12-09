@@ -53,8 +53,8 @@ chmod +x "$APP/Arcane"
 # fetch/processing — the previous plist carried audio+fetch+processing and
 # Scriptura's proven plist carries none). Mic + speech strings stay for voice
 # search. Version/CFBundleVersion stamped from the gradle version below.
-APP_VERSION="${ARCANE_VERSION:-3.22.0}"
-APP_BUILD="${ARCANE_BUILD:-43}"
+APP_VERSION="${ARCANE_VERSION:-3.23.0}"
+APP_BUILD="${ARCANE_BUILD:-44}"
 cat > "$APP/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

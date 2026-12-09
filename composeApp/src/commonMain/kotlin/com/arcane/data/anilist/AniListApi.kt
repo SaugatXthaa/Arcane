@@ -217,7 +217,9 @@ private const val MEDIA_BASE = """
     bannerImage description(asHtml: false)
 """
 
-const val MEDIA_CARD = MEDIA_BASE
+const val MEDIA_CARD = MEDIA_BASE + """
+    studios(isMain: true) { edges { isMain node { name } } }
+"""
 const val MEDIA_FULL = MEDIA_BASE + """
     startDate { year month day } endDate { year month day }
     nextAiringEpisode { airingAt timeUntilAiring episode }
