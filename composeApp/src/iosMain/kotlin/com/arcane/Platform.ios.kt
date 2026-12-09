@@ -1,0 +1,36 @@
+package com.arcane.core.store
+
+import kotlinx.cinterop.ExperimentalForeignApi
+import platform.Foundation.NSDocumentDirectory
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSystemFreeSize
+import platform.Foundation.NSFileSystemSize
+import platform.Foundation.NSNumber
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUserDomainMask
+import platform.UIKit.UIDevice
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun dataDirPath(): String {
+    val docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true)
+    return (docs.firstOrNull() as? String) ?: "/tmp/arcane"
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun platformStorageBytesFree(path: String): Long = try {
+    val dict = NSFileManager.defaultManager.attributesOfFileSystemForPath(path.ifEmpty { dataDirPath() }, null)
+    (dict?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue ?: 0L
+} catch (_: Throwable) { 0L }
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun platformStorageBytesTotal(path: String): Long = try {
+    val dict = NSFileManager.defaultManager.attributesOfFileSystemForPath(path.ifEmpty { dataDirPath() }, null)
+    (dict?.get(NSFileSystemSize) as? NSNumber)?.longLongValue ?: 0L
+} catch (_: Throwable) { 0L }
+
+actual fun platformModel(): String = UIDevice.currentDevice.model
+
+actual fun platformName(): String = "iOS ${UIDevice.currentDevice.systemVersion}"
+
+
+actual fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()

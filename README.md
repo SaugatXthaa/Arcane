@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ARCANE — Native Anime + Manga App (Android + iOS)
 
-## Getting Started
+**v3.19.0 — full native rebuild.** A real native app on both platforms:
+**Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)** — one shared
+codebase, no WebView, no Capacitor, no web shell.
 
-First, run the development server:
+## Architecture
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+composeApp/
+├── src/commonMain/        # ALL shared code
+│   ├── data/anilist/      # AniList GraphQL client (the only catalog source)
+│   ├── data/mangadex/     # MangaDex direct client (no proxy → 502 fixed)
+│   ├── data/providers/    # 16 on-device stream provider lanes (502/507 fixed)
+│   ├── data/calendar/     # exact local-timezone airing calendar
+│   ├── player/            # ytkace-style YouTube player UI (shared)
+│   ├── downloads/         # native download engine contract
+│   ├── voice/             # voice search contract
+│   ├── ui/                # Home / Manga / Schedule / My List / Downloads / You
+│   └── core/              # theme (ytkace dark/OLED), storage, network
+├── src/androidMain/       # Media3 ExoPlayer + DownloadService + SpeechRecognizer
+└── src/iosMain/           # AVPlayer + URLSession + SFSpeechRecognizer
+iosApp/                    # Xcode project (buildable on macOS)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What's native now
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Layer | Android | iOS |
+|---|---|---|
+| Player | Media3 ExoPlayer (HLS+MP4, track selection) | AVPlayer (AVPlayerViewController surface) |
+| Gestures | Compose (double-tap seek ripple, drag seek, brightness/volume swipes) | same shared code |
+| Fullscreen | sensor landscape + immersive + cutout | Info.plist orientations |
+| PiP | native picture-in-picture | AVKit (Swift polish) |
+| Downloads | Media3 DownloadService (CDN-direct, resumable) | URLSession (CDN-direct) |
+| Voice search | android.speech.SpeechRecognizer | SFSpeechRecognizer |
+| Catalog | AniList GraphQL (direct) | same |
+| Manga | MangaDex (direct) | same |
+| Fonts | Roboto (system) | Roboto bundled |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Provider engine (on-device)
 
-## Learn More
+All 16 lanes run **on the device** — the dead serverless proxy (502/507)
+is gone: MegaPlay, JustAnime, AniPm, Vidly, Anikoto (sub/dub), KickAssAnime
+(sub/dub), UniqueStream (sub/dub), MMani, Gotaku, Mkissa, AnimePahe,
+Miruro (sub/dub), AniZone, AnimeGG, Anime123. Pure-Kotlin AES-256
+CBC/CTR/GCM + SHA-256/HMAC for the lanes that need payload decryption.
+Fast-first wave resolution with per-lane guards and auto server fallback.
 
-To learn more about Next.js, take a look at the following resources:
+## Build
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Android APK
+```bash
+./gradlew :composeApp:assembleDebug          # or assembleRelease
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### iOS (macOS + Xcode)
+```bash
+cd iosApp && xcodebuild -project Arcane.xcodeproj -scheme iosApp \
+  -configuration Release -sdk iphoneos -destination generic/platform/iOS build
+```
+The Xcode build phase runs `./gradlew :composeApp:embedAndSignAppleFrameworkForXcode`.
 
-## Deploy on Vercel
+### CI (GitHub Actions)
+`.github/workflows/native-release.yml` builds the APK and the IPA and
+publishes both to a GitHub Release.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Requirements
+- Android 7.0+ (minSdk 24)
+- iOS 15+ (iPhone/iPad)

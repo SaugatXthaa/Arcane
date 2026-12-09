@@ -1,0 +1,36 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.arcane.composeApp-mergeReleaseResources-58:/values-v24/values-v24.xml",
+            "map": [
+                {
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/c372ae61d3f761bf36e938ce56fca3ad/transformed/appcompat-1.7.0/res/values-v24/values-v24.xml",
+                    "from": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,212",
+                        "endColumns": "156,134",
+                        "endOffsets": "207,342"
+                    }
+                },
+                {
+                    "source": "/home/z/.gradle/caches/8.11.1/transforms/5765b2307df0f8fbb2f34a06154412b8/transformed/media3-session-1.5.1/res/values-v24/values-v24.xml",
+                    "from": {
+                        "startLines": "2,3,4,5",
+                        "startColumns": "4,4,4,4",
+                        "startOffsets": "55,121,182,248",
+                        "endColumns": "65,60,65,66",
+                        "endOffsets": "116,177,243,310"
+                    },
+                    "to": {
+                        "startLines": "4,5,6,7",
+                        "startColumns": "4,4,4,4",
+                        "startOffsets": "347,413,474,540",
+                        "endColumns": "65,60,65,66",
+                        "endOffsets": "408,469,535,602"
+                    }
+                }
+            ]
+        }
+    ]
+}

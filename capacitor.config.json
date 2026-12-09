@@ -1,8 +1,0 @@
-{
-  "appId": "com.anime.app",
-  "appName": "ARCANE",
-  "webDir": "out-mobile",
-  "android": {
-    "allowMixedContent": true
-  }
-}

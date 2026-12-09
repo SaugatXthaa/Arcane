@@ -1,0 +1,287 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7555FFB2422E1F6C0000001 /* ArcaneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7555FFB1422E1F6C0000001 /* ArcaneApp.swift */; };
+		7555FFB4422E1F6C0000001 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 7555FFB3422E1F6C0000001 /* LaunchScreen.storyboard */; };
+		7555FFB6422E1F6C0000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7555FFB5422E1F6C0000001 /* Assets.xcassets */; };
+		7555FFBA422E1F6C0000001 /* ComposeApp.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7555FFC6422E1F6C0000001 /* ComposeApp.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		7555FFB1422E1F6C0000001 /* ArcaneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcaneApp.swift; sourceTree = "<group>"; };
+		7555FFB3422E1F6C0000001 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		7555FFB5422E1F6C0000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7555FFC1422E1F6C0000001 /* Arcane.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Arcane.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7555FFC3422E1F6C0000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7555FFC6422E1F6C0000001 /* ComposeApp.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ComposeApp.framework; path = "../composeApp/build/bin/iphonesimulator/ComposeApp.framework"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7555FFB7422E1F6C0000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7555FFBA422E1F6C0000001 /* ComposeApp.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7555FFB0422E1F6C0000000 = {
+			isa = PBXGroup;
+			children = (
+				7555FFB8422E1F6C0000001 /* Arcane */,
+				7555FFC5422E1F6C0000001 /* Frameworks */,
+				7555FFB2422E1F6C0000000 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7555FFB2422E1F6C0000000 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7555FFC1422E1F6C0000001 /* Arcane.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7555FFB8422E1F6C0000001 /* Arcane */ = {
+			isa = PBXGroup;
+			children = (
+				7555FFB1422E1F6C0000001 /* ArcaneApp.swift */,
+				7555FFB5422E1F6C0000001 /* Assets.xcassets */,
+				7555FFC3422E1F6C0000001 /* Info.plist */,
+				7555FFB3422E1F6C0000001 /* LaunchScreen.storyboard */,
+			);
+			path = Arcane;
+			sourceTree = "<group>";
+		};
+		7555FFC5422E1F6C0000001 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				7555FFC6422E1F6C0000001 /* ComposeApp.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7555FFC2422E1F6C0000001 /* iosApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7555FFD1422E1F6C0000001 /* Build configuration list for PBXNativeTarget "iosApp" */;
+			buildPhases = (
+				7555FFBE422E1F6C0000001 /* ShellScript */,
+				7555FFBF422E1F6C0000001 /* Sources */,
+				7555FFB7422E1F6C0000001 /* Frameworks */,
+				7555FFC0422E1F6C0000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = iosApp;
+			productName = Arcane;
+			productReference = 7555FFC1422E1F6C0000001 /* Arcane.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7555FFAD422E1F6C0000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1540;
+				LastUpgradeCheck = 1540;
+				TargetAttributes = {
+					7555FFC2422E1F6C0000001 = {
+						CreatedOnToolsVersion = 15.4;
+					};
+				};
+			};
+			buildConfigurationList = 7555FFAC422E1F6C0000000 /* Build configuration list for PBXProject "iosApp" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7555FFB0422E1F6C0000000;
+			productRefGroup = 7555FFB2422E1F6C0000000 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7555FFC2422E1F6C0000001 /* iosApp */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7555FFC0422E1F6C0000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7555FFB4422E1F6C0000001 /* LaunchScreen.storyboard in Resources */,
+				7555FFB6422E1F6C0000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7555FFBE422E1F6C0000001 /* ShellScript */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/..\" && ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7555FFBF422E1F6C0000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7555FFB2422E1F6C0000001 /* ArcaneApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7555FFC9422E1F6C0000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		7555FFCA422E1F6C0000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7555FFCD422E1F6C0000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 40;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../composeApp/build/bin/iphonesimulator",
+					"$(SRCROOT)/../composeApp/build/bin/iphoneos",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Arcane/Info.plist;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 3.19.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.arcane.ios;
+				PRODUCT_NAME = Arcane;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		7555FFCE422E1F6C0000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 40;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../composeApp/build/bin/iphonesimulator",
+					"$(SRCROOT)/../composeApp/build/bin/iphoneos",
+				);
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Arcane/Info.plist;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 3.19.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.arcane.ios;
+				PRODUCT_NAME = Arcane;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7555FFAC422E1F6C0000000 /* Build configuration list for PBXProject "iosApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7555FFC9422E1F6C0000001 /* Debug */,
+				7555FFCA422E1F6C0000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7555FFD1422E1F6C0000001 /* Build configuration list for PBXNativeTarget "iosApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7555FFCD422E1F6C0000001 /* Debug */,
+				7555FFCE422E1F6C0000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 7555FFAD422E1F6C0000000 /* Project object */;
+}
