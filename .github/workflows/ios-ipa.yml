@@ -21,9 +21,13 @@ jobs:
 
       - name: Build iOS executable + framework (Kotlin/Native on macOS)
         run: |
+          # CI heaps: the K/N link of a Compose app needs a big single JVM.
+          # -Porg.gradle.jvmargs does NOT affect daemon forking, so patch the
+          # properties file directly.
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           ./gradlew :composeApp:linkReleaseExecutableIosArm64 \
                     :composeApp:linkReleaseFrameworkIosArm64 \
-                    --no-daemon --console=plain -Porg.gradle.jvmargs=-Xmx6g -Pkotlin.native.compiler.execution.strategy=in-process
+                    --no-daemon --console=plain -Pkotlin.native.compiler.execution.strategy=in-process
 
       - name: Package unsigned IPA
         run: |
