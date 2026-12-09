@@ -75,6 +75,7 @@ import com.arcane.data.anilist.fetchMediaListCollection
 import com.arcane.data.anilist.fetchViewer
 import com.arcane.data.anilist.graphql
 import com.arcane.downloads.DownloadManager
+import com.arcane.ui.components.dec
 import com.arcane.ui.components.EmojiAvatar
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.PageHeader
@@ -172,8 +173,8 @@ private fun parseHexColor(hex: String): Color {
 /** Web lib/device human() — GB 2dp / MB 1dp / KB 0dp. */
 private fun humanBytes(bytes: Long): String {
     if (bytes <= 0) return "0 MB"
-    if (bytes >= 1073741824L) return "%.2f GB".format(bytes / 1073741824.0)
-    if (bytes >= 1048576L) return "%.1f MB".format(bytes / 1048576.0)
+    if (bytes >= 1073741824L) return dec(bytes / 1073741824.0, 2) + " GB"
+    if (bytes >= 1048576L) return dec(bytes / 1048576.0, 1) + " MB"
     return "${(bytes / 1024).toInt()} KB"
 }
 

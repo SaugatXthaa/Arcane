@@ -58,6 +58,7 @@ import com.arcane.data.anilist.Media
 import com.arcane.data.anilist.searchAnime
 import com.arcane.data.mangadex.MdManga
 import com.arcane.data.mangadex.search as mdSearch
+import com.arcane.ui.components.dec
 import com.arcane.ui.components.PillButton
 import com.arcane.ui.components.SelectRow
 import com.arcane.ui.components.WebChip
@@ -886,7 +887,7 @@ private fun MangaGridCell(m: MdManga, modifier: Modifier = Modifier, onClick: ()
             }
             if (m.rating != null && m.rating > 0.0) {
                 Text(
-                    "★ " + "%.1f".format(m.rating),
+                    "★ " + dec(m.rating ?: 0.0, 1),
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,

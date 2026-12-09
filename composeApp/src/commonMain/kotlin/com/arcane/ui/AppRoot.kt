@@ -250,7 +250,7 @@ fun DownloadMiniCard(modifier: Modifier = Modifier) {
     }
     val mb = active.bytesDownloaded / (1024.0 * 1024.0)
     val total = active.bytesTotal / (1024.0 * 1024.0)
-    val sizeLine = if (total > 0) " • ${"%.1f".format(mb)} / ${"%.1f".format(total)} MB" else ""
+    val sizeLine = if (total > 0) " • ${dec(mb, 1)} / ${dec(total, 1)} MB" else ""
     Row(
         modifier
             .fillMaxWidth(0.94f)

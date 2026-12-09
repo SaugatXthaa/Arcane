@@ -23,6 +23,7 @@ import coil3.compose.AsyncImage
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.data.anilist.AiringScheduleEdge
 import com.arcane.data.anilist.fetchWeekSchedule
+import com.arcane.ui.components.dec
 import com.arcane.ui.components.rememberScrollHide
 import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
@@ -54,7 +55,7 @@ private fun compact(n: Int?): String {
     if (n == null) return ""
     val d = n.toDouble()
     fun trim1(v: Double): String {
-        val s = "%.1f".format(v)
+        val s = dec(v, 1)
         return if (s.endsWith(".0")) s.dropLast(2) else s
     }
     return when {

@@ -45,6 +45,17 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 
+
+/** K/N-safe decimal formatter — "%.Nf".format() has no common overload here. */
+fun dec(value: Double, digits: Int): String {
+    if (digits <= 0) return value.toLong().toString()
+    val m = if (digits == 1) 10L else 100L
+    val r = kotlin.math.round(value * m).toLong()
+    val ip = r / m
+    val fp = r % m
+    return "$ip." + fp.toString().padStart(digits, '0')
+}
+
 /* ================= toast ================= */
 
 /** Global toast — web glass-toast (2600 ms auto-dismiss). */

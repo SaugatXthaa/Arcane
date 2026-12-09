@@ -25,6 +25,7 @@ import coil3.compose.AsyncImage
 import com.arcane.core.store.DownloadItem
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.downloads.DownloadManager
+import com.arcane.ui.components.dec
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.rememberScrollHide
@@ -40,9 +41,9 @@ import com.arcane.ui.components.rememberScrollHide
 /** web mb() — GB 2 decimals / MB 1 decimal / KB 0 decimals, "" when empty. */
 private fun mb(n: Long?): String {
     if (n == null || n <= 0) return ""
-    if (n >= 1073741824L) return "${"%.2f".format(n / 1073741824.0)} GB"
-    if (n >= 1048576L) return "${"%.1f".format(n / 1048576.0)} MB"
-    return "${"%.0f".format(n / 1024.0)} KB"
+    if (n >= 1073741824L) return "${dec(n / 1073741824.0, 2)} GB"
+    if (n >= 1048576L) return "${dec(n / 1048576.0, 1)} MB"
+    return "${dec(n / 1024.0, 0)} KB"
 }
 
 private data class SeriesGroup(
