@@ -73,6 +73,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Stamp version for the IPA bundle
+        run: |
+          echo "ARCANE_VERSION=3.22.0" >> "$GITHUB_ENV"
+          echo "ARCANE_BUILD=43" >> "$GITHUB_ENV"
+
       - name: Build Kotlin/Native executable (framework-free variant)
         run: |
           # CI heaps: the K/N link of a Compose app needs a big single JVM.
