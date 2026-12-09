@@ -23,7 +23,7 @@ jobs:
         run: |
           ./gradlew :composeApp:linkReleaseExecutableIosArm64 \
                     :composeApp:linkReleaseFrameworkIosArm64 \
-                    --no-daemon --console=plain --stacktrace
+                    --no-daemon --console=plain -Porg.gradle.jvmargs=-Xmx2g -Pkotlin.daemon.jvmargs=-Xmx4g
 
       - name: Package unsigned IPA
         run: |
