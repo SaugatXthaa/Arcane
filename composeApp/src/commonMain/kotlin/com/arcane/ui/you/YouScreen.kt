@@ -40,7 +40,7 @@ fun YouScreen(onOpenSearch: () -> Unit) {
     var settingsState by remember { mutableStateOf(Settings.current) }
     val history = remember { Progress.all().sortedByDescending { it.updatedAt }.distinctBy { it.anilistId }.take(20) }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Text(
             "You",
             color = MaterialTheme.colorScheme.onBackground,

@@ -82,7 +82,7 @@ fun MyListScreen(
         "dropped" to "Dropped",
     )
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
         Column(Modifier.fillMaxSize()) {
             // ---- PageHeader ----
             Column(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) {

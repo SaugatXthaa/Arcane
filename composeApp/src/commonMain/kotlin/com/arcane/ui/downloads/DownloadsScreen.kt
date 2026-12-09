@@ -63,7 +63,7 @@ fun DownloadsScreen(
     val failedCount = items.count { it.state == "failed" }
     val activeCount = items.count { it.state == "downloading" || it.state == "queued" }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
         // ---- scancore PageHeader ----
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
