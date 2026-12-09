@@ -1,54 +1,281 @@
 package com.arcane.ui.watch
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.arcane.core.store.DownloadItem
+import com.arcane.core.i18n.I18n
+import com.arcane.core.store.DataStore
+import com.arcane.core.store.Kv
+import com.arcane.core.store.ListStatus
 import com.arcane.core.store.Lists
+import com.arcane.core.store.LocalListEntry
 import com.arcane.core.store.Progress
 import com.arcane.core.store.Settings
+import com.arcane.core.store.WatchProgress
+import com.arcane.core.store.nowMs
 import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.core.theme.YTRed
+import com.arcane.data.anilist.FuzzyDate
 import com.arcane.data.anilist.Media
 import com.arcane.data.anilist.fetchMedia
 import com.arcane.data.providers.ResolvedServer
-import com.arcane.data.providers.StreamsResult
 import com.arcane.data.providers.StreamResolver
 import com.arcane.data.providers.nextFallbackServer
 import com.arcane.data.providers.pickPreferredServer
+import com.arcane.data.providers.serverMatchesAudio
 import com.arcane.downloads.DownloadManager
 import com.arcane.player.ArcanePlayer
 import com.arcane.player.PlayerEngine
 import com.arcane.player.PlayerHost
 import com.arcane.player.PlayerSource
 import com.arcane.player.SubtitleInfo
-import com.arcane.player.formatTime
+import com.arcane.player.createPlayerEngine
+import com.arcane.player.playerHaptic
+import com.arcane.ui.components.CoverAvatar
+import com.arcane.ui.components.LocalToast
+import com.arcane.ui.components.PillButton
+import com.arcane.ui.components.WebBottomSheet
+import com.arcane.ui.components.WebIcon
+import com.arcane.ui.components.WebTopBar
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlin.math.roundToInt
 
 /**
- * Watch page — player on top, YouTube-style description (collapsed 3 lines +
- * "...more" → expand in place with "Show less"), action row (save/download/
- * servers), episode list below. Auto-falls-back to the next server on errors.
+ * Watch page — 1:1 port of the web app/watch/page.tsx (YouTube watch-page
+ * parity): WebTopBar, player area ("Starting playback…" cover state + glass
+ * back chevron), title/info strip opening the description sheet, action row
+ * (avatar + SaveToList + like/dislike/share/download/comments), Audio/Server
+ * chips, Episodes / Watch order / More like this tabs, local comments,
+ * go-to-top pill and the Audio/Server/Download/Share/Episode-options/
+ * Description sheets. Server resolution mirrors the page's wave merging
+ * (9s/22s/38s pickups, auto-pick via pickPreferredServer, playback-error
+ * fallback via nextFallbackServer).
  */
+
+/* ---------------- helpers (web lib/format.ts + lib/anilist.ts ports) ---------------- */
+
+private val MONTHS = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+private val MONTHS_SHORT = listOf(
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+private fun compactNumber(n: Long?): String {
+    if (n == null) return ""
+    val v = n.toDouble()
+    fun trim(x: Double): String {
+        val one = (x * 10).roundToInt() / 10.0
+        return if (one == kotlin.math.floor(one)) one.toInt().toString() else one.toString()
+    }
+    return when {
+        v >= 1e9 -> "${trim(v / 1e9)}B"
+        v >= 1e6 -> "${trim(v / 1e6)}M"
+        v >= 1e3 -> "${trim(v / 1e3)}K"
+        else -> n.toString()
+    }
+}
+
+private fun timeAgoLabel(ts: Long): String {
+    val mins = (nowMs() - ts) / 60000
+    fun plural(n: Long, w: String) = "$n $w${if (n == 1L) "" else "s"} ago"
+    if (mins < 1) return "just now"
+    if (mins < 60) return plural(mins, "minute")
+    val hours = mins / 60
+    if (hours < 24) return plural(hours, "hour")
+    val days = hours / 24
+    if (days < 7) return plural(days, "day")
+    val weeks = days / 7
+    if (weeks < 5) return plural(weeks, "week")
+    val months = days / 30
+    if (months < 12) return plural(months, "month")
+    return plural(days / 365, "year")
+}
+
+private fun formatLabelOf(f: String?): String = when (f) {
+    "TV" -> "TV Series"
+    "TV_SHORT" -> "TV Short"
+    "MOVIE" -> "Movie"
+    "SPECIAL" -> "Special"
+    "OVA" -> "OVA"
+    "ONA" -> "ONA"
+    "MUSIC" -> "Music"
+    null, "" -> ""
+    else -> f
+}
+
+private fun statusLabelOf(s: String?): String = when (s) {
+    "FINISHED" -> "Finished"
+    "RELEASING" -> "Airing"
+    "NOT_YET_RELEASED" -> "Upcoming"
+    "CANCELLED" -> "Cancelled"
+    "HIATUS" -> "On Hiatus"
+    null, "" -> ""
+    else -> s
+}
+
+private fun formatDurationLabel(minutes: Int?): String {
+    if (minutes == null || minutes <= 0) return ""
+    if (minutes < 60) return "$minutes min"
+    val h = minutes / 60
+    val m = minutes % 60
+    return if (m != 0) "$h hr $m min" else "$h hr"
+}
+
+private fun countdownLabel(seconds: Long): String {
+    if (seconds <= 0) return "now"
+    val d = seconds / 86400
+    val h = (seconds % 86400) / 3600
+    val m = (seconds % 3600) / 60
+    return when {
+        d > 0 -> "${d}d ${h}h"
+        h > 0 -> "${h}h ${m}m"
+        else -> "${m}m"
+    }
+}
+
+private fun startDateLabelOf(d: FuzzyDate?): String {
+    val year = d?.year ?: return ""
+    val sb = StringBuilder()
+    d.month?.let { if (it in 1..12) sb.append(MONTHS[it - 1]).append(" ") }
+    d.day?.let { sb.append(it).append(", ") }
+    sb.append(year)
+    return sb.toString()
+}
+
+private fun stripHtmlOf(html: String?): String {
+    if (html.isNullOrBlank()) return ""
+    return html
+        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("</?(?!br)[^>]*>", RegexOption.IGNORE_CASE), "")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&mdash;", "—")
+        .replace("&hellip;", "…")
+        .replace("&nbsp;", " ")
+        .trim()
+}
+
+/** web episodeCount(d) */
+private fun episodeTotal(m: Media?): Int {
+    if (m == null) return 12
+    if (m.format == "MOVIE") return 1
+    m.episodes?.let { return it }
+    if (m.streamingEpisodes.isNotEmpty()) return m.streamingEpisodes.size
+    m.nextAiringEpisode?.let { return maxOf(1, it.episode - 1) }
+    return if (m.format == "ONA" || m.format == "TV") 12 else 1
+}
+
+private fun epTitleFor(m: Media?, n: Int): String {
+    val raw = m?.streamingEpisodes?.getOrNull(n - 1)?.title
+    val stripped = raw?.replace(Regex("^Episode\\s+\\d+\\s*[-–:]?\\s*", RegexOption.IGNORE_CASE), "")?.trim()
+    return if (stripped.isNullOrEmpty()) "Episode $n" else stripped
+}
+
+private fun episodeLabelFor(ep: Int, total: Int): String =
+    if (total > 0) "EP $ep/$total" else "EP $ep"
+
+/* ---------------- local comments (Kv JSON list) ---------------- */
+
+@Serializable
+private data class CommentItem(val id: Long, val text: String, val at: Long)
+
+private fun loadComments(mediaId: Int, ep: Int): List<CommentItem> {
+    val raw = Kv.get("comments:$mediaId:$ep") ?: return emptyList()
+    return runCatching {
+        DataStore.json.decodeFromString(ListSerializer(CommentItem.serializer()), raw)
+    }.getOrDefault(emptyList())
+}
+
+private fun saveComments(mediaId: Int, ep: Int, list: List<CommentItem>) {
+    Kv.put(
+        "comments:$mediaId:$ep",
+        DataStore.json.encodeToString(ListSerializer(CommentItem.serializer()), list),
+    )
+}
+
+/**
+ * Shared engine holder — web playbackBridge parity. One engine per
+ * (media, episode) that SURVIVES back navigation: PiP/miniplayer keeps the
+ * stream alive after onBack(), and re-entering the same episode resumes the
+ * running playback instead of restarting it (PlayerScreen guards with
+ * lastUrl). A different episode releases the previous engine.
+ */
+private object WatchEnginePool {
+    var engine: PlayerEngine? = null
+    var key: String = ""
+    var lastUrl: String = ""
+
+    fun acquire(key: String): PlayerEngine {
+        if (this.key != key) {
+            engine?.release()
+            engine = createPlayerEngine()
+            this.key = key
+            lastUrl = ""
+        }
+        return engine ?: createPlayerEngine().also { engine = it }
+    }
+}
+
+/* ---------------- watch screen ---------------- */
 
 @Composable
 fun WatchScreen(
@@ -56,64 +283,183 @@ fun WatchScreen(
     episode: Int,
     startAtMs: Long,
     onBack: () -> Unit,
-    onOpenMedia: (Int) -> Unit,
+    onOpenMedia: (Int) -> Unit,        // open another anime's watch page
+    onOpenDetail: (Int) -> Unit,       // open anime detail
+    onOpenSearch: (String) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
-    var media by remember { mutableStateOf<Media?>(null) }
-    var servers by remember { mutableStateOf<List<ResolvedServer>>(emptyList()) }
-    var resolving by remember { mutableStateOf(true) }
-    var currentServer by remember { mutableStateOf<ResolvedServer?>(null) }
-    var failedIds by remember { mutableStateOf(setOf<String>()) }
-    var showServers by remember { mutableStateOf(false) }
-    var descExpanded by remember { mutableStateOf(false) }
-    var currentEpisode by remember { mutableIntStateOf(episode) }
-    var restartTick by remember { mutableIntStateOf(0) }
-    // meetube DownloadPicker — "ask" quality preset opens the picker dialog
-    var downloadPickerFor by remember { mutableStateOf<ResolvedServer?>(null) }
-
-    fun queueDownload(s: ResolvedServer, quality: String) {
-        DownloadManager.queue(
-            DownloadItem(
-                id = "dl-${mediaId}-${currentEpisode}-${com.arcane.core.store.nowMs()}",
-                anilistId = mediaId,
-                episode = currentEpisode,
-                title = media?.title?.display() ?: "Anime $mediaId",
-                cover = media?.coverImage?.best() ?: "",
-                audio = s.audio ?: "sub",
-                quality = quality,
-                state = "queued",
-                filePath = "",
-                sourceUrl = s.url,
-                type = s.type,
-                headers = s.headers,
-                createdAt = com.arcane.core.store.nowMs(),
-                episodeTitle = "Episode $currentEpisode",
-            ),
-        )
-    }
-    val engine = remember { com.arcane.player.createPlayerEngine() }
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
     val settings = Settings.current
 
-    // resolve media
+    var media by remember { mutableStateOf<Media?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var currentEpisode by remember(mediaId) { mutableIntStateOf(episode.coerceAtLeast(1)) }
+    var liked by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
+    var tab by remember { mutableStateOf("episodes") }
+    var order by remember(mediaId) { mutableStateOf<List<Media>>(emptyList()) }
+    var orderLoading by remember { mutableStateOf(false) }
+    var progressMap by remember { mutableStateOf<Map<Int, Pair<Double, Double>>>(emptyMap()) }
+    var progressTick by remember(mediaId) { mutableIntStateOf(0) }
+    var kebabEp by remember { mutableStateOf<Int?>(null) }
+    var audioSheet by remember { mutableStateOf(false) }
+    var serverSheet by remember { mutableStateOf(false) }
+    var dlSheet by remember { mutableStateOf(false) }
+    var shareSheet by remember { mutableStateOf(false) }
+    var descOpen by remember { mutableStateOf(false) }
+    var commentsOpen by remember { mutableStateOf(false) }
+    var comments by remember(mediaId, currentEpisode) { mutableStateOf<List<CommentItem>>(emptyList()) }
+    var commentText by remember { mutableStateOf("") }
+    var saveMenuOpen by remember { mutableStateOf(false) }
+    var listEntry by remember(mediaId) { mutableStateOf(Lists.get(mediaId)) }
+    var showTop by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
+    // servers / resolution state
+    var servers by remember(mediaId, currentEpisode) { mutableStateOf<List<ResolvedServer>>(emptyList()) }
+    var serverId by remember(mediaId, currentEpisode) { mutableStateOf("") }
+    var autoLockId by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
+    var failedIds by remember(mediaId, currentEpisode) { mutableStateOf<Set<String>>(emptySet()) }
+    var resolving by remember(mediaId, currentEpisode) { mutableStateOf(true) }
+    var started by remember(mediaId, currentEpisode) { mutableStateOf(false) }
+    var resumeAtMs by remember(mediaId, currentEpisode) { mutableStateOf(0L) }
+    var resolveTick by remember(mediaId) { mutableIntStateOf(0) }
+    var lastFallbackAt by remember { mutableStateOf(0L) }
+    var audioLang by remember { mutableStateOf(Settings.current.audioLang) }
+
+    // download-sheet options
+    var dlQueue by remember { mutableStateOf("1") }
+    var dlStorage by remember { mutableStateOf("internal") }
+    var dlQuality by remember { mutableStateOf(Settings.current.dlDefaultQuality) }
+    var dlAudio by remember { mutableStateOf(Settings.current.audioLang) }
+    var dlSubs by remember { mutableStateOf("original") }
+    var dlBusy by remember { mutableStateOf(false) }
+    var dlMsg by remember { mutableStateOf("") }
+
+    val total = episodeTotal(media)
+    val engine = remember(mediaId, currentEpisode) { WatchEnginePool.acquire("$mediaId:$currentEpisode") }
+    val engineState by engine.state.collectAsState()
+    val downloads by DownloadManager.items.collectAsState()
+    val downloaded = downloads.firstOrNull { it.anilistId == mediaId && it.episode == currentEpisode }
+    val lang = settings.language
+    fun t(key: String): String = I18n.t(lang, key)
+
+    // keep the resolved position when switching servers/audio (resumeAtRef)
+    LaunchedEffect(engineState.positionMs) {
+        if (!started && engineState.positionMs > 2000) started = true
+    }
+
+    fun selectedServer(): ResolvedServer? {
+        val pinned = if (serverId.isNotEmpty()) servers.firstOrNull { it.id == serverId } else null
+        if (pinned != null) {
+            autoLockId = pinned.id
+            return pinned
+        }
+        val locked = autoLockId?.let { id -> servers.firstOrNull { it.id == id } }
+        if (locked != null && started) return locked
+        val pick = pickPreferredServer(servers, audioLang, Settings.current.defaultServer)
+        autoLockId = pick?.id
+        return pick
+    }
+    val selected = selectedServer()
+    val actualAudio = when (selected?.audio) {
+        "dub" -> "Dub"
+        "hardsub" -> "Hardsub"
+        "sub" -> "Sub"
+        else -> when (audioLang) {
+            "dub" -> "Dub"
+            "hardsub" -> "Hardsub"
+            else -> "Sub"
+        }
+    }
+
+    /* ---------------- data loading ---------------- */
+
     LaunchedEffect(mediaId) {
-        media = runCatching { fetchMedia(mediaId) }.getOrNull()
+        media = null
+        error = null
+        descOpen = false
+        val m = runCatching { fetchMedia(mediaId) }.getOrNull()
+        if (m == null) error = "Failed to load anime" else media = m
+        listEntry = Lists.get(mediaId)
     }
 
-    // resolve streams for the episode
-    LaunchedEffect(mediaId, currentEpisode, restartTick) {
+    // likes + comments + sync toast (web [mediaId, ep] effect)
+    LaunchedEffect(mediaId, currentEpisode) {
+        liked = Kv.get("likes:$mediaId:$currentEpisode")?.takeIf { it == "like" || it == "dislike" }
+        comments = loadComments(mediaId, currentEpisode)
+        toast.show("Sync to episode $currentEpisode")
+    }
+
+    // per-episode progress map for the episodes tab
+    LaunchedEffect(media?.id, total, progressTick) {
+        val m = media ?: return@LaunchedEffect
+        val map = mutableMapOf<Int, Pair<Double, Double>>()
+        for (i in 1..minOf(total, 300)) {
+            val h = Progress.forEpisode(m.id, i)
+            if (h != null && h.durationSec > 0) map[i] = h.positionSec to h.durationSec
+        }
+        progressMap = map
+    }
+
+    // resolve servers for this episode, then merge the late waves (9s/22s/38s)
+    LaunchedEffect(mediaId, currentEpisode, audioLang, resolveTick) {
         resolving = true
-        val result = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode) }.getOrNull()
-        val list = result?.servers ?: emptyList()
-        servers = StreamResolver.mergeFull(list)
-        currentServer = pickPreferredServer(servers, settings.audioLang, settings.defaultServer)
         failedIds = emptySet()
+        serverId = ""
+        autoLockId = null
+        started = false
+        val first = StreamResolver.mergeFull(
+            runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, resolveTick > 0) }.getOrNull()?.servers ?: emptyList(),
+        )
+        if (first.isNotEmpty()) {
+            servers = first
+            val hasWant = first.any { serverMatchesAudio(it, audioLang) }
+            if (!hasWant) {
+                toast.show(if (audioLang == "dub") "Dub audio not available — playing Sub" else "Sub audio not available — playing Dub")
+            }
+        }
         resolving = false
+        if (first.isEmpty()) {
+            // nothing yet — keep retrying quietly until servers show up
+            for (d in listOf(6000L, 16000L, 30000L)) {
+                kotlinx.coroutines.delay(d)
+                val r2 = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, d >= 20000L) }.getOrNull() ?: continue
+                val merged = StreamResolver.mergeFull(r2.servers)
+                if (merged.isNotEmpty()) {
+                    servers = merged
+                    break
+                }
+            }
+        }
+        // LATE WAVES: append servers we don't have yet — the playing server is
+        // never yanked, the list simply grows
+        for (d in listOf(9000L, 22000L, 38000L)) {
+            kotlinx.coroutines.delay(d)
+            val r2 = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, false) }.getOrNull() ?: continue
+            val merged = StreamResolver.mergeFull(r2.servers)
+            if (merged.isEmpty()) continue
+            val have = servers.map { it.group to it.url.takeLast(48) }.toSet()
+            val additions = merged.filter { (it.group to it.url.takeLast(48)) !in have }
+            if (additions.isNotEmpty()) servers = servers + additions
+        }
     }
 
-    // feed the engine when the server changes
-    LaunchedEffect(currentServer) {
-        val s = currentServer ?: return@LaunchedEffect
-        val saved = Progress.forEpisode(mediaId, currentEpisode)
+    // feed the engine when the playing server changes
+    LaunchedEffect(selected?.id) {
+        val s = selected ?: return@LaunchedEffect
+        val st = engine.state.value
+        val alreadyPlaying = WatchEnginePool.lastUrl == s.url && st.durationMs > 0 && st.positionMs > 0
+        if (alreadyPlaying) return@LaunchedEffect
+        val hist = Progress.forEpisode(mediaId, currentEpisode)
+        val routeStart = if (currentEpisode == episode) startAtMs else 0L
+        val resumeSec = when {
+            resumeAtMs > 0 -> resumeAtMs / 1000.0
+            routeStart > 0 -> routeStart / 1000.0
+            hist != null && hist.durationSec > 0 && hist.positionSec / hist.durationSec < 0.95 -> hist.positionSec
+            else -> 0.0
+        }
+        resumeAtMs = 0L
         engine.setSource(
             PlayerSource(
                 url = s.url,
@@ -121,482 +467,1420 @@ fun WatchScreen(
                 headers = s.headers,
                 subtitles = s.subtitles.map { SubtitleInfo(it.label, it.url) },
                 autoplay = true,
-                startPositionMs = saved?.positionSec?.toLong()?.times(1000) ?: startAtMs,
+                startPositionMs = (resumeSec * 1000).toLong(),
                 title = media?.title?.display() ?: "ARCANE",
-                episodeLabel = "Episode $currentEpisode",
+                episodeLabel = episodeLabelFor(currentEpisode, total),
+            ),
+        )
+        WatchEnginePool.lastUrl = s.url
+    }
+
+    // playback error → next fallback server (web handlePlaybackError)
+    LaunchedEffect(engineState.error) {
+        if (engineState.error == null) return@LaunchedEffect
+        val cur = selectedServer() ?: return@LaunchedEffect
+        val now = nowMs()
+        if (now - lastFallbackAt < 1200) return@LaunchedEffect
+        lastFallbackAt = now
+        failedIds = failedIds + cur.id
+        resumeAtMs = engine.state.value.positionMs
+        val next = nextFallbackServer(servers, failedIds, cur.id, audioLang)
+        if (next != null) {
+            serverId = next.id
+            toast.show("Server unavailable — switched to ${next.label}")
+        } else {
+            toast.show("All servers failed — try another episode or come back later.")
+        }
+    }
+
+    // watch-order chain (PREQUEL root → SEQUELs), lazy-loaded on tab open
+    LaunchedEffect(tab, mediaId) {
+        if (tab != "order" || order.isNotEmpty() || orderLoading) return@LaunchedEffect
+        orderLoading = true
+        order = runCatching { buildWatchOrder(mediaId, media) }.getOrDefault(emptyList())
+        orderLoading = false
+    }
+
+    // go-to-top visibility (web: scrollTop > 500)
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value }.collect { showTop = it > 500 }
+    }
+
+    /* ---------------- actions ---------------- */
+
+    fun goEp(n: Int) {
+        if (n >= 1 && (total <= 0 || n <= total)) currentEpisode = n
+    }
+
+    fun saveProgress(positionMs: Long, durationMs: Long) {
+        if (Settings.current.pauseHistory) return
+        if (durationMs <= 0) return
+        if (positionMs < 3000) return
+        val posMs = if (positionMs >= durationMs * 0.95) 0L else positionMs
+        Progress.save(
+            WatchProgress(
+                anilistId = mediaId,
+                episode = currentEpisode,
+                positionSec = posMs / 1000.0,
+                durationSec = durationMs / 1000.0,
+                updatedAt = nowMs(),
+                title = media?.title?.display() ?: "",
+                cover = media?.coverImage?.best() ?: "",
+                episodeTitle = "",
+                serverLabel = selectedServer()?.label ?: "",
+            ),
+        )
+        Lists.get(mediaId)?.let { entry ->
+            Lists.upsert(
+                entry.copy(
+                    progress = maxOf(entry.progress, currentEpisode),
+                    updatedAt = nowMs(),
+                ),
+            )
+        }
+        progressTick++
+    }
+
+    fun switchAudio(lane: String) {
+        if (audioLang == lane) return
+        val pos = engine.state.value.positionMs
+        if (pos > 3000) resumeAtMs = pos
+        autoLockId = null
+        failedIds = emptySet()
+        serverId = ""
+        audioLang = lane
+        Settings.update { it.copy(audioLang = lane) }
+        val label = when (lane) {
+            "sub" -> "Sub (Japanese)"
+            "hardsub" -> "Hardsub (Japanese)"
+            else -> "Dub (English)"
+        }
+        toast.show("Audio: $label")
+    }
+
+    fun pickServer(id: String) {
+        failedIds = emptySet()
+        resumeAtMs = 0L
+        serverId = id
+        autoLockId = null
+    }
+
+    fun setLike(kind: String) {
+        playerHaptic()
+        val next = if (liked == kind) null else kind
+        val key = "likes:$mediaId:$currentEpisode"
+        if (next == null) Kv.remove(key) else Kv.put(key, next)
+        liked = next
+        toast.show(
+            when (next) {
+                "like" -> "Liked episode"
+                "dislike" -> "Disliked episode"
+                else -> "Reaction removed"
+            },
+        )
+    }
+
+    fun toggleList() {
+        val m = media ?: return
+        val existing = Lists.get(m.id)
+        if (existing != null) {
+            Lists.remove(m.id)
+            listEntry = null
+            toast.show("Removed from list")
+        } else {
+            Lists.upsert(
+                LocalListEntry(
+                    mediaId = m.id,
+                    status = "watching",
+                    progress = currentEpisode,
+                    updatedAt = nowMs(),
+                    title = m.title.display(),
+                    cover = m.coverImage.best(),
+                    episodes = total,
+                ),
+            )
+            listEntry = Lists.get(m.id)
+            toast.show("Added to list")
+        }
+    }
+
+    fun saveToListStatus(status: String) {
+        val m = media ?: return
+        val now = nowMs()
+        val existing = Lists.get(m.id)
+        val entry = existing?.copy(status = status, updatedAt = now)
+            ?: LocalListEntry(
+                mediaId = m.id,
+                status = status,
+                progress = 0,
+                updatedAt = now,
+                title = m.title.display(),
+                cover = m.coverImage.best(),
+                episodes = total,
+            )
+        Lists.upsert(entry)
+        listEntry = entry
+        saveMenuOpen = false
+        toast.show("Saved to \u201C${ListStatus.label(status)}\u201D")
+    }
+
+    fun removeFromList() {
+        Lists.remove(mediaId)
+        listEntry = null
+        saveMenuOpen = false
+        toast.show("Removed from your list")
+    }
+
+    fun markWatched(n: Int, watched: Boolean) {
+        if (watched) {
+            Progress.save(
+                WatchProgress(
+                    anilistId = mediaId,
+                    episode = n,
+                    positionSec = 0.0,
+                    durationSec = ((media?.duration ?: 24) * 60).toDouble(),
+                    updatedAt = nowMs(),
+                    title = media?.title?.display() ?: "",
+                    cover = media?.coverImage?.best() ?: "",
+                ),
+            )
+            toast.show("Episode $n marked as watched")
+        } else {
+            val h = Progress.forEpisode(mediaId, n)
+            if (h != null) {
+                // no remove API on Progress — write an empty (duration-0) tombstone
+                Progress.save(
+                    WatchProgress(
+                        anilistId = mediaId,
+                        episode = n,
+                        positionSec = 0.0,
+                        durationSec = 0.0,
+                        updatedAt = nowMs(),
+                        title = h.title,
+                        cover = h.cover,
+                    ),
+                )
+                toast.show("Episode $n marked as unwatched")
+            }
+        }
+        progressTick++
+    }
+
+    fun addComment() {
+        val text = commentText.trim()
+        if (text.isEmpty()) return
+        val next = listOf(CommentItem(id = nowMs(), text = text, at = nowMs())) + comments
+        comments = next
+        saveComments(mediaId, currentEpisode, next)
+        commentText = ""
+    }
+
+    fun queueDownload(s: ResolvedServer, audio: String, epNum: Int = currentEpisode, suffix: String = "") {
+        DownloadManager.queue(
+            com.arcane.core.store.DownloadItem(
+                id = "dl-$mediaId-$epNum-${nowMs()}",
+                anilistId = mediaId,
+                episode = epNum,
+                title = media?.title?.display() ?: "Anime $mediaId",
+                cover = media?.coverImage?.best() ?: "",
+                audio = audio,
+                quality = s.quality.ifBlank { "auto" },
+                state = "queued",
+                filePath = "",
+                sourceUrl = s.url,
+                type = s.type,
+                headers = s.headers,
+                createdAt = nowMs(),
+                episodeTitle = "Episode $epNum$suffix",
             ),
         )
     }
 
-    // engine errors → auto fallback to the next server (debounced: one
-    // fallback per error string to avoid churn loops)
-    var lastErrorHandled by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(engine.state.value.error) {
-        val err = engine.state.value.error ?: return@LaunchedEffect
-        if (err == lastErrorHandled) return@LaunchedEffect
-        lastErrorHandled = err
-        val failed = currentServer?.id ?: return@LaunchedEffect
-        failedIds = failedIds + failed
-        val next = nextFallbackServer(servers, failedIds, failed, settings.audioLang)
-        if (next != null && next.id != failed) {
-            currentServer = next
-        }
+    fun pickSourceFor(lane: String, pool: List<ResolvedServer>): ResolvedServer? {
+        val matching = pool.filter { serverMatchesAudio(it, lane) }
+        val list = matching.ifEmpty { pool }
+        if (list.isEmpty()) return null
+        val chosen = if (dlQuality == "auto") list.firstOrNull() else list.firstOrNull { it.quality == dlQuality }
+        return chosen ?: list.maxByOrNull { it.quality.filter { c -> c.isDigit }.toIntOrNull() ?: 0 }
     }
 
-    DisposableEffect(Unit) { onDispose { engine.release() } }
-
-    val host = remember(engine, media, currentServer, servers, failedIds) {
-        object : PlayerHost {
-            override fun onBack() = onBack()
-            override fun onNextEpisode() { currentEpisode += 1 }
-            override fun onPrevEpisode() { if (currentEpisode > 1) currentEpisode -= 1 }
-            override fun hasNext(): Boolean {
-                val total = media?.episodes ?: return currentEpisode < 400
-                return currentEpisode < total
-            }
-            override fun hasPrev(): Boolean = currentEpisode > 1
-            override fun introWindow(): Pair<Long, Long>? =
-                currentServer?.intro?.takeIf { it.end > it.start }?.let { (it.start * 1000L) to (it.end * 1000L) }
-            override fun outroWindow(): Pair<Long, Long> =
-                currentServer?.outro?.let { (it.start * 1000) to (it.end * 1000) } ?: (0L to 0L)
-            override fun onProgressSave(positionMs: Long, durationMs: Long) {
-                if (positionMs < 3000) return
-                Progress.save(
-                    com.arcane.core.store.WatchProgress(
-                        anilistId = mediaId,
-                        episode = currentEpisode,
-                        positionSec = positionMs / 1000.0,
-                        durationSec = durationMs / 1000.0,
-                        updatedAt = com.arcane.core.store.nowMs(),
-                        title = media?.title?.display() ?: "",
-                        cover = media?.coverImage?.best() ?: "",
-                        episodeTitle = "",
-                        serverLabel = currentServer?.label ?: "",
-                    ),
-                )
-                // mirror progress to the list entry
-                Lists.get(mediaId)?.let { entry ->
-                    Lists.upsert(entry.copy(progress = currentEpisode, updatedAt = com.arcane.core.store.nowMs()))
+    fun doDownload() {
+        if (media == null) return
+        if (servers.isEmpty()) {
+            toast.show(t("dl_queued_toast"))
+            return
+        }
+        if (dlAudio == "both") {
+            val dub = pickSourceFor("dub", servers)
+            val sub = pickSourceFor("sub", servers)
+            if (dub != null && sub != null && dub.url != sub.url) {
+                queueDownload(dub, "dub", currentEpisode, " - Dub")
+                queueDownload(sub, "sub", currentEpisode, " - Sub")
+                toast.show("Downloading English (dub) + Japanese (sub)")
+            } else {
+                val one = dub ?: sub
+                if (one == null) {
+                    toast.show(t("dl_queued_toast"))
+                    return
                 }
+                queueDownload(one, dlAudio)
+                toast.show("Multi-language unavailable — downloading the available audio")
             }
-            override fun onEpisodeEnded() {
-                if (Settings.current.autoplayNext && hasNext()) onNextEpisode()
+        } else {
+            val chosen = pickSourceFor(dlAudio, servers)
+            if (chosen == null) {
+                toast.show(t("dl_queued_toast"))
+                return
             }
-            override fun serverLabel(): String = currentServer?.label ?: "finding servers…"
-            override fun onServersClicked() { showServers = true }
-            override fun episodeLabel(): String = "Episode $currentEpisode"
-            override fun title(): String = media?.title?.display() ?: "ARCANE"
-            override fun onQualityPicked(q: String) = engine.setQuality(q)
-            override fun onPipEntered() {}
+            queueDownload(chosen, dlAudio)
+            if (!serverMatchesAudio(chosen, dlAudio)) {
+                toast.show(
+                    if (dlAudio == "dub") "English dub unavailable — downloading Japanese (sub)"
+                    else "Sub unavailable — downloading the available audio",
+                )
+            }
+        }
+        dlSheet = false
+        toast.show(if (dlQuality == "auto") t("dl_best") else dlQuality)
+    }
+
+    fun doDownloadBatch() {
+        if (media == null || dlBusy) return
+        dlBusy = true
+        dlMsg = t("dl_queuing")
+        scope.launch {
+            val from = when (dlQueue) {
+                "season" -> 1
+                else -> currentEpisode
+            }
+            val to = when (dlQueue) {
+                "5" -> minOf(total, currentEpisode + 4)
+                "season" -> total
+                else -> currentEpisode
+            }
+            var done = 0
+            for (n in from..to) {
+                dlMsg = "${t("dl_queuing")} $done/${to - from + 1} (EP$n)"
+                val r = runCatching { StreamResolver.resolveAll(mediaId, n) }.getOrNull()
+                val list = StreamResolver.mergeFull(r?.servers ?: emptyList())
+                val src = pickSourceFor(dlAudio, list)
+                if (src != null) queueDownload(src, dlAudio, n)
+                done++
+            }
+            dlBusy = false
+            dlMsg = ""
+            toast.show(t("dl_queued_toast"))
+            dlSheet = false
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // player
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
-            if (resolving) {
-                Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = YTRed)
+    /* ---------------- host ---------------- */
+
+    // capture under a different name — the PlayerHost member onBack() would
+    // otherwise shadow the closure parameter and recurse into itself
+    val backToRoute = onBack
+    val host = object : PlayerHost {
+        override fun onBack() = backToRoute()
+        override fun onNextEpisode() { goEp(currentEpisode + 1) }
+        override fun onPrevEpisode() { if (currentEpisode > 1) goEp(currentEpisode - 1) }
+        override fun hasNext(): Boolean = total <= 0 || currentEpisode < total
+        override fun hasPrev(): Boolean = currentEpisode > 1
+        override fun introWindow(): Pair<Long, Long>? =
+            selectedServer()?.intro?.takeIf { it.end > it.start }?.let { it.start to it.end }
+        override fun outroWindow(): Pair<Long, Long> =
+            selectedServer()?.outro?.takeIf { it.end > it.start }?.let { it.start to it.end } ?: (0L to 0L)
+        override fun onProgressSave(positionMs: Long, durationMs: Long) = saveProgress(positionMs, durationMs)
+        override fun onEpisodeEnded() {
+            val s = engine.state.value
+            if (s.durationMs > 0) saveProgress(s.durationMs, s.durationMs)
+        }
+        override fun serverLabel(): String = selectedServer()?.label ?: ""
+        override fun onServersClicked() { serverSheet = true }
+        override fun episodeLabel(): String = episodeLabelFor(currentEpisode, total)
+        override fun title(): String = media?.title?.display() ?: ""
+        override fun onQualityPicked(q: String) = engine.setQuality(q)
+        override fun onPipEntered() {}
+        override fun serverGroup(): String = selectedServer()?.group ?: ""
+        override fun servers(): List<ResolvedServer> = servers
+        override fun serverId(): String = serverId
+        override fun onPickServer(id: String) { pickServer(id) }
+        override fun serversLoading(): Boolean = resolving
+        override fun onAudioPick(lane: String) { switchAudio(lane) }
+        override fun audioLang(): String = audioLang
+        override fun epNumber(): Int = currentEpisode
+        override fun totalEps(): Int = total
+        override fun onGoEp(n: Int) { goEp(n) }
+    }
+
+    /* ---------------- UI ---------------- */
+
+    val title = media?.title?.display() ?: ""
+    val handleSource = media?.studios?.main()?.firstOrNull().takeIf { !it.isNullOrBlank() } ?: title
+    val infoHandle = handleSource.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
+    val mediaStartDate = media?.startDate
+    val infoDate = if (mediaStartDate?.year != null) startDateLabelOf(mediaStartDate) else "recently"
+    val genreTags = media?.genres.orEmpty().take(2)
+        .joinToString(" ") { "#" + it.replace(Regex("\\s+"), "") }
+    val subAvailable = servers.any { it.audio == "sub" }
+    val hardAvailable = servers.any { it.audio == "hardsub" }
+    val dubAvailable = servers.any { it.audio == "dub" }
+
+    if (error != null) {
+        Column(
+            Modifier.fillMaxSize().background(arcane.bg).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("This anime could not be loaded", color = arcane.text, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text(error ?: "", color = arcane.text2, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            PillButton(label = "Back to home", primary = true, modifier = Modifier.padding(top = 16.dp)) { onBack() }
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            WebTopBar(
+                visible = true,
+                onOpenSearch = { onOpenSearch("") },
+                onOpenVoice = { onOpenSearch("") },
+            )
+
+            // ---------- player area ----------
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+                if (selected != null) {
+                    ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
+                } else {
+                    // no server yet: cover at 40% + spinner + "Starting playback…"
+                    val cover = media?.coverImage?.best() ?: ""
+                    if (cover.isNotEmpty()) {
+                        AsyncImage(
+                            cover,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().alpha(0.4f),
+                        )
+                    }
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
                         Text(
-                            "Finding servers…",
-                            color = Color.White, fontSize = 13.sp,
-                            modifier = Modifier.padding(top = 10.dp),
+                            "Starting playback…",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 12.dp),
                         )
                     }
                 }
-            }
-        }
-
-        LazyColumn(Modifier.fillMaxSize()) {
-            // description block (YouTube-style)
-            item {
-                DescriptionBlock(
-                    media = media,
-                    episode = currentEpisode,
-                    expanded = descExpanded,
-                    onToggle = { descExpanded = !descExpanded },
-                    serverCount = servers.size,
-                    onServers = { showServers = true },
-                    onRefreshServers = { restartTick += 1 },
-                    onDownload = {
-                        currentServer?.let { s ->
-                            val preset = com.arcane.core.store.Settings.current.downloadQuality
-                            if (preset == "ask") {
-                                downloadPickerFor = s
-                            } else {
-                                queueDownload(s, preset)
-                            }
-                        }
-                    },
-                    audioLang = settings.audioLang,
-                    onAudioLang = { lang ->
-                        Settings.update { it.copy(audioLang = lang) }
-                        currentServer = pickPreferredServer(servers, lang, settings.defaultServer)
-                    },
-                )
-            }
-
-            // episodes
-            item {
-                val total = media?.episodes ?: 0
-                if (total > 0) {
-                    Text(
-                        "Episodes",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                // thin back affordance — glass chevron, top-left of the player
+                Box(
+                    Modifier.padding(start = 8.dp, top = 8.dp)
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x66000000))
+                        .border(0.5.dp, Color(0x3DFFFFFF), CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WebIcon("chevron-left", size = 18.dp, color = Color.White)
                 }
             }
-            item {
-                val total = media?.episodes ?: 0
-                if (total > 0) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+
+            // ---------- scrolling content ----------
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 12.dp),
+            ) {
+                if (media == null) {
+                    // skeleton (web: aspect-video box + two bars)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            .background(arcane.surface).padding(top = 16.dp, start = 12.dp),
+                    ) {}
+                    Box(Modifier.padding(top = 16.dp).width(280.dp).height(20.dp).clip(RoundedCornerShape(4.dp)).background(arcane.surface))
+                    Box(Modifier.padding(top = 8.dp).width(180.dp).height(16.dp).clip(RoundedCornerShape(4.dp)).background(arcane.surface))
+                } else {
+                    // title — tap opens the description sheet
+                    Text(
+                        "$title: Episode $currentEpisode",
+                        color = arcane.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 22.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .fillMaxWidth()
+                            .clickable { descOpen = true },
+                    )
+
+                    // single-line info strip: @handle views views date #tags ...more
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = arcane.text)) { append("@$infoHandle") }
+                            append(" ")
+                            append("${compactNumber(media?.popularity?.toLong())} views $infoDate")
+                            if (genreTags.isNotEmpty()) append(" $genreTags")
+                            append(" ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Medium, color = arcane.text)) { append(t("watch_more_info")) }
+                        },
+                        color = arcane.text2,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .fillMaxWidth()
+                            .clickable { descOpen = true },
+                    )
+
+                    // action row: avatar + SaveToList pill + icon buttons
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(total) { i ->
-                            val ep = i + 1
-                            val isCurrent = ep == currentEpisode
-                            val watched = Progress.forEpisode(mediaId, ep)?.let { it.durationSec > 0 && it.positionSec / it.durationSec > 0.85 } ?: false
-                            Box(
-                                Modifier.size(if (isCurrent) 44.dp else 38.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                    .background(
-                                        when {
-                                            isCurrent -> YTRed
-                                            watched -> MaterialTheme.colorScheme.surfaceVariant
-                                            else -> arcane.chipBg
+                        CoverAvatar(url = media?.coverImage?.best() ?: "", size = 38.dp, onClick = { onOpenDetail(mediaId) })
+                        Spacer(Modifier.width(8.dp))
+                        Box {
+                            val inList = listEntry != null
+                            Text(
+                                if (inList) ListStatus.label(ListStatus.normalize(listEntry!!.status)) else "Add to list",
+                                color = if (inList) arcane.text else arcane.brandText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(if (inList) arcane.surface2 else arcane.brand)
+                                    .clickable { saveMenuOpen = !saveMenuOpen }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                            DropdownMenu(
+                                expanded = saveMenuOpen,
+                                onDismissRequest = { saveMenuOpen = false },
+                            ) {
+                                ListStatus.ALL.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = { Text(ListStatus.label(st), color = arcane.text, fontSize = 14.sp) },
+                                        onClick = { saveToListStatus(st) },
+                                        trailingIcon = {
+                                            if (ListStatus.normalize(listEntry?.status ?: "") == st) {
+                                                WebIcon("check", size = 16.dp, color = arcane.text)
+                                            }
                                         },
                                     )
-                                    .clickable { currentEpisode = ep },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "$ep",
-                                    color = if (isCurrent) Color.White else MaterialTheme.colorScheme.onBackground,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                }
+                                if (listEntry != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from list", color = arcane.text2, fontSize = 14.sp) },
+                                        onClick = { removeFromList() },
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconCircle("thumbs-up", filled = liked == "like") { setLike("like") }
+                        IconCircle("thumbs-down", filled = liked == "dislike") { setLike("dislike") }
+                        IconCircle("share-2") { shareSheet = true }
+                        IconCircle("download") { dlSheet = true }
+                        IconCircle("message-square-text") { commentsOpen = !commentsOpen }
+                    }
+
+                    // chips row: audio lane + server (lane of the PLAYING server)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ActionChip("${t("watch_audio")} • $actualAudio", "volume-2") { audioSheet = true }
+                        ActionChip("${t("watch_server")} • ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"}", "antenna") { serverSheet = true }
+                    }
+
+                    // tab pills
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TabPill(t("watch_episodes"), tab == "episodes") { tab = "episodes" }
+                        TabPill(t("watch_watch_order"), tab == "order") { tab = "order" }
+                        TabPill(t("watch_more"), tab == "more") { tab = "more" }
+                    }
+
+                    // ---------- episodes tab ----------
+                    if (tab == "episodes") {
+                        Column(Modifier.fillMaxWidth()) {
+                            for (n in 1..total) {
+                                val p = progressMap[n]
+                                val hidden = settings.hideSpoilers &&
+                                    (p == null || p.first / maxOf(1.0, p.second) < 0.8) &&
+                                    n != currentEpisode
+                                EpisodeRow(
+                                    n = n,
+                                    current = currentEpisode,
+                                    thumb = media?.streamingEpisodes?.getOrNull(n - 1)?.thumbnail ?: media?.coverImage?.best() ?: "",
+                                    title = if (hidden) "Episode $n" else epTitleFor(media, n),
+                                    subline = when {
+                                        p != null -> "${((p.second - p.first) / 60).roundToInt()} min left"
+                                        n <= currentEpisode -> "Watched"
+                                        else -> "Episode $n"
+                                    },
+                                    hidden = hidden,
+                                    progress = p?.let { (it.first / maxOf(1.0, it.second)).toFloat() },
+                                    onOpen = { goEp(n) },
+                                    onKebab = { kebabEp = n },
                                 )
+                                if (n < total) {
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line))
+                                }
                             }
                         }
                     }
+
+                    // ---------- watch order tab ----------
+                    if (tab == "order") {
+                        if (orderLoading) {
+                            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (i in 0 until 4) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Box(Modifier.size(width = 44.dp, height = 64.dp).clip(RoundedCornerShape(8.dp)).background(arcane.surface2))
+                                        Box(Modifier.weight(1f).height(16.dp).clip(RoundedCornerShape(4.dp)).background(arcane.surface2))
+                                    }
+                                }
+                            }
+                        } else if (order.isEmpty()) {
+                            Text(
+                                "Watch order is not available for this anime yet.",
+                                color = arcane.text2,
+                                fontSize = 14.sp,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        } else {
+                            Column(Modifier.fillMaxWidth()) {
+                                order.forEachIndexed { i, m ->
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable { onOpenMedia(m.id) }.padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text("#${i + 1}", color = arcane.text2, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Box(
+                                            Modifier.size(width = 44.dp, height = 64.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(arcane.surface2),
+                                        ) {
+                                            AsyncImage(
+                                                m.coverImage.best(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                m.title.display(),
+                                                color = arcane.text,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val eps = m.episodes
+                                            Text(
+                                                "${formatLabelOf(m.format)} • ${if (eps != null && eps > 0) "$eps ep" else "1 Ep"} ${m.seasonYear ?: ""}".trim(),
+                                                color = arcane.text2,
+                                                fontSize = 12.sp,
+                                                modifier = Modifier.padding(top = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (i < order.lastIndex) {
+                                        Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- more like this tab ----------
+                    if (tab == "more") {
+                        val recs = media?.recommendations?.edges?.mapNotNull { it.mediaRecommendation }.orEmpty()
+                        if (recs.isEmpty()) {
+                            Text(
+                                "Nothing is available here yet.",
+                                color = arcane.text2,
+                                fontSize = 14.sp,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        } else {
+                            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                for (chunk in recs.chunked(2)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        chunk.forEach { m ->
+                                            Column(Modifier.weight(1f).clickable { onOpenMedia(m.id) }) {
+                                                Box(
+                                                    Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(arcane.surface2),
+                                                ) {
+                                                    AsyncImage(
+                                                        m.coverImage.best(),
+                                                        contentDescription = m.title.display(),
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                }
+                                                Text(
+                                                    m.title.display(),
+                                                    color = arcane.text,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(top = 6.dp),
+                                                )
+                                                Text(
+                                                    "${formatLabelOf(m.format)} ${m.seasonYear ?: ""}".trim(),
+                                                    color = arcane.text2,
+                                                    fontSize = 12.sp,
+                                                )
+                                            }
+                                        }
+                                        if (chunk.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------- comments ----------
+                    if (commentsOpen) {
+                        Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+                            Text("${comments.size} Comments", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    Modifier.size(32.dp).clip(CircleShape).background(arcane.surface2),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("G", color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    var composerFocused by remember { mutableStateOf(false) }
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .drawBehind {
+                                                val sw = 1.dp.toPx()
+                                                val y = size.height - sw / 2
+                                                drawLine(
+                                                    if (composerFocused) arcane.text else arcane.line,
+                                                    Offset(0f, y),
+                                                    Offset(size.width, y),
+                                                    strokeWidth = sw,
+                                                )
+                                            }
+                                            .padding(bottom = 6.dp),
+                                    ) {
+                                        BasicTextField(
+                                            value = commentText,
+                                            onValueChange = { commentText = it },
+                                            textStyle = TextStyle(color = arcane.text, fontSize = 14.sp),
+                                            cursorBrush = SolidColor(arcane.text),
+                                            modifier = Modifier.fillMaxWidth().onFocusChanged { composerFocused = it.isFocused },
+                                            decorationBox = { inner ->
+                                                Box {
+                                                    if (commentText.isEmpty()) {
+                                                        Text(
+                                                            "Add a comment (stored on this device only)...",
+                                                            color = arcane.text2,
+                                                            fontSize = 14.sp,
+                                                        )
+                                                    }
+                                                    inner()
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (commentText.isNotBlank()) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                "Cancel",
+                                                color = arcane.text,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(100.dp))
+                                                    .clickable { commentText = "" }
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                "Comment",
+                                                color = arcane.brandText,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(100.dp))
+                                                    .background(arcane.brand)
+                                                    .clickable { addComment() }
+                                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                comments.forEach { c ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Box(
+                                            Modifier.size(32.dp).clip(CircleShape).background(arcane.surface2),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("G", color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("@guest", color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                Text(timeAgoLabel(c.at), color = arcane.text2, fontSize = 13.sp)
+                                            }
+                                            Text(
+                                                c.text,
+                                                color = arcane.text,
+                                                fontSize = 14.sp,
+                                                lineHeight = 20.sp,
+                                                modifier = Modifier.padding(top = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(32.dp))
                 }
             }
+        }
 
-            // recommendations (relations)
-            item {
-                val recs = media?.recommendations?.edges?.mapNotNull { it.mediaRecommendation }.orEmpty()
-                if (recs.isNotEmpty()) {
-                    Text(
-                        "Recommended for you",
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        items(recs.size) { i ->
-                            val r = recs[i]
-                            com.arcane.ui.components.PosterCard(
-                                title = r.title.display(),
-                                cover = r.coverImage.best(),
-                                score = r.averageScore?.toString() ?: "",
-                                onClick = { onOpenMedia(r.id) },
+        // go-to-top pill
+        if (showTop) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 96.dp)
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.surface)
+                    .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
+                    .clickable { scope.launch { scrollState.animateScrollTo(0) } }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                WebIcon("chevron-up", size = 16.dp, color = arcane.text)
+                Text("Top", color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        /* ---------------- sheets & dialogs ---------------- */
+
+        // audio track sheet
+        WebBottomSheet(visible = audioSheet, onDismiss = { audioSheet = false }, title = "Audio track") {
+            Text(
+                "Playing $actualAudio on ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"} • availability per server.",
+                color = arcane.text2,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            listOf(
+                Triple("sub", "Sub (Japanese)", subAvailable),
+                Triple("hardsub", "Hardsub (Japanese)", hardAvailable),
+                Triple("dub", "Dub (English)", dubAvailable),
+            ).forEach { (lane, label, available) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        switchAudio(lane)
+                        audioSheet = false
+                    }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = arcane.text, fontSize = 15.sp)
+                        if (!available) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "— not found for this episode, staying on what plays",
+                                color = arcane.text2,
+                                fontSize = 12.sp,
                             )
                         }
                     }
-                }
-                Spacer(Modifier.height(30.dp))
-            }
-        }
-    }
-
-    // servers sheet
-    if (showServers) {
-        ServerSheet(
-            servers = servers,
-            currentId = currentServer?.id,
-            onPick = { s -> failedIds = failedIds; currentServer = s; showServers = false },
-            onClose = { showServers = false },
-            audioLang = settings.audioLang,
-        )
-    }
-
-    // meetube DownloadPicker — quality rows ("Ask each time" preset)
-    if (downloadPickerFor != null) {
-        val s = downloadPickerFor!!
-        androidx.compose.ui.window.Dialog(onDismissRequest = { downloadPickerFor = null }) {
-            Surface(
-                color = Color(0xF2212121),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            ) {
-                Column(Modifier.padding(vertical = 8.dp)) {
-                    Text(
-                        "Download • Episode $currentEpisode",
-                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                    listOf(
-                        "best" to "Best available",
-                        "1080p" to "1080p",
-                        "720p" to "720p",
-                        "480p" to "480p",
-                        "360p" to "360p",
-                    ).forEach { (id, label) ->
-                        Text(
-                            label,
-                            color = Color.White, fontSize = 14.sp,
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable {
-                                    downloadPickerFor = null
-                                    queueDownload(s, id)
-                                }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                        )
+                    if (audioLang == lane) {
+                        Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
-    }
-}
 
-/* ---------------- description (YouTube-style, Show more) ---------------- */
-
-@Composable
-private fun DescriptionBlock(
-    media: Media?,
-    episode: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    serverCount: Int,
-    onServers: () -> Unit,
-    onRefreshServers: () -> Unit,
-    onDownload: () -> Unit,
-    audioLang: String,
-    onAudioLang: (String) -> Unit,
-) {
-    val arcane = LocalArcaneColors.current
-    val title = media?.title?.display() ?: "Loading…"
-    val native = media?.title?.native
-    val score = media?.averageScore?.let { "$it%" }
-    val meta = listOfNotNull(
-        score,
-        media?.format?.lowercase()?.replaceFirstChar { it.uppercase() },
-        media?.episodes?.let { "$it ep" },
-        media?.studios?.main()?.firstOrNull(),
-        media?.seasonYear?.toString(),
-    ).joinToString(" • ")
-    val htmlDesc = (media?.description ?: "")
-        .replace(Regex("<br\\s*/?>"), "\n")
-        .replace(Regex("</p>"), "\n\n")
-        .replace(Regex("<[^>]+>"), "")
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&amp;", "&")
-        .trim()
-
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(
-            title,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 22.sp,
-        )
-        if (native != null && native != title) {
-            Text(native, color = arcane.secondaryText, fontSize = 12.5.sp, modifier = Modifier.padding(top = 1.dp))
-        }
-
-        // collapsed meta + 3-line preview + "...more" (YouTube pattern)
-        AnimatedVisibility(visible = !expanded, enter = fadeIn(), exit = fadeOut()) {
-            Column(Modifier.clickable { onToggle() }.padding(top = 4.dp)) {
-                Text(meta, color = arcane.secondaryText, fontSize = 12.5.sp)
-                if (htmlDesc.isNotEmpty()) {
-                    Text(
-                        htmlDesc,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 13.sp, lineHeight = 18.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-                Text(
-                    "...more",
-                    color = arcane.secondaryText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
-            }
-        }
-
-        // expanded panel
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(Modifier.padding(top = 6.dp)) {
-                Text(meta, color = arcane.secondaryText, fontSize = 12.5.sp)
-                if (htmlDesc.isNotEmpty()) {
-                    Text(
-                        htmlDesc,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 13.sp, lineHeight = 18.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-                val genres = media?.genres.orEmpty()
-                if (genres.isNotEmpty()) {
-                    Text(
-                        genres.joinToString("  "),
-                        color = com.arcane.core.theme.YTBlue,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-                Text(
-                    "Show less",
-                    color = arcane.secondaryText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable { onToggle() }.padding(top = 10.dp),
-                )
-            }
-        }
-
-        // action row
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val saved = Lists.get(media?.id ?: 0) != null
-            ActionPill(
-                label = if (saved) "✓ In My List" else "+ My List",
-                filled = saved,
+        // server sheet
+        WebBottomSheet(visible = serverSheet, onDismiss = { serverSheet = false }, title = "Servers") {
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    pickServer("")
+                    serverSheet = false
+                    toast.show("Server: Auto")
+                }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                media?.let {
-                    if (saved) Lists.remove(it.id) else Lists.upsert(
-                        com.arcane.core.store.LocalListEntry(
-                            mediaId = it.id,
-                            status = "watching",
-                            progress = episode,
-                            updatedAt = com.arcane.core.store.nowMs(),
-                            title = it.title.display(),
-                            cover = it.coverImage.best(),
-                        ),
-                    )
+                Text(t("watch_auto"), color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                if (serverId.isEmpty()) {
+                    Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            ActionPill("⤓ Download", filled = false) { onDownload() }
-            ActionPill("⚡ Servers ($serverCount)", filled = false) { onServers() }
-            ActionPill("↻ Refresh", filled = false) { onRefreshServers() }
-        }
-
-        // audio lane toggle
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("sub" to "SUB", "hardsub" to "HARDSUB", "dub" to "DUB").forEach { (lang, label) ->
-                Box(
-                    Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(if (audioLang == lang) YTRed else arcane.chipBg)
-                        .clickable { onAudioLang(lang) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+            servers.forEach { s ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        pickServer(s.id)
+                        serverSheet = false
+                        toast.show("Server: ${s.label}")
+                    }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        label,
-                        color = if (audioLang == lang) Color.White else MaterialTheme.colorScheme.onBackground,
-                        fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
+                        "${s.group} · ${s.label}",
+                        color = arcane.text,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (selected?.id == s.id) {
+                        Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
+            }
+            if (servers.isEmpty()) {
+                Text(
+                    if (resolving) t("watch_preparing") else t("watch_servers_auto"),
+                    color = arcane.text2,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            }
+        }
+
+        // download sheet
+        WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
+            Text(t("dl_queue"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DlPill(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
+                DlPill(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
+                DlPill(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
+            }
+
+            Text(t("dl_storage"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DlPill(t("dl_internal"), dlStorage == "internal", Modifier.weight(1f)) { dlStorage = "internal" }
+                DlPill(t("dl_external"), dlStorage == "external", Modifier.weight(1f)) { dlStorage = "external" }
+            }
+
+            Text(t("dl_quality"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DlPill("1080p", dlQuality == "1080p") { dlQuality = "1080p" }
+                DlPill("720p", dlQuality == "720p") { dlQuality = "720p" }
+                DlPill("480p", dlQuality == "480p") { dlQuality = "480p" }
+                DlPill(t("dl_best"), dlQuality == "auto") { dlQuality = "auto" }
+            }
+
+            Text(t("dl_audio_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DlPill("Sub", dlAudio == "sub") { dlAudio = "sub" }
+                DlPill("Hardsub", dlAudio == "hardsub") { dlAudio = "hardsub" }
+                DlPill("Dub", dlAudio == "dub") { dlAudio = "dub" }
+                DlPill(t("dl_both"), dlAudio == "both") { dlAudio = "both" }
+            }
+            if (dlAudio == "both") {
+                Text(
+                    "When servers carry both lanes, the dub and the sub are queued together — with the selected subtitles.",
+                    color = arcane.text2,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            Text(t("dl_subs_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DlPill(t("dl_sub_orig"), dlSubs == "original") { dlSubs = "original" }
+                DlPill("English", dlSubs == "english") { dlSubs = "english" }
+                DlPill("日本語", dlSubs == "japanese") { dlSubs = "japanese" }
+                DlPill(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
+            }
+
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (downloaded != null) {
+                    PillButton(
+                        label = t("dl_delete"),
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        DownloadManager.remove(downloaded!!)
+                        toast.show(t("dl_removed"))
+                        dlSheet = false
+                    }
+                }
+                PillButton(
+                    label = if (downloaded != null) t("dl_redownload") else t("dl_start"),
+                    primary = true,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (dlQueue == "1") doDownload() else doDownloadBatch()
+                }
+            }
+            if (dlQueue != "1" && total > 1) {
+                PillButton(
+                    label = if (dlBusy) (dlMsg.ifBlank { t("dl_queuing") }) else "${t("dl_all")} — " +
+                        (if (dlQueue == "5") "EP $currentEpisode–${minOf(total, currentEpisode + 4)}" else "$total EP"),
+                    primary = false,
+                    enabled = !dlBusy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) {
+                    doDownloadBatch()
+                }
+            }
+        }
+
+        // share sheet
+        WebBottomSheet(visible = shareSheet, onDismiss = { shareSheet = false }, title = "Sharing text") {
+            Text(
+                "Check out this anime on ARCANE: /watch?v=$mediaId&ep=$currentEpisode",
+                color = arcane.text,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(arcane.surface)
+                    .padding(12.dp),
+            )
+            PillButton(
+                label = "Share",
+                primary = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                shareSheet = false
+                toast.show("Address copied to clipboard!")
+            }
+        }
+
+        // description sheet
+        if (descOpen && media != null) {
+            DescriptionSheet(
+                media = media!!,
+                title = title,
+                total = total,
+                currentEpisode = currentEpisode,
+                inList = listEntry != null,
+                onToggleList = { toggleList() },
+                onOpenDetail = onOpenDetail,
+                onOpenMedia = onOpenMedia,
+                lang = lang,
+                onClose = { descOpen = false },
+            )
+        }
+
+        // episode kebab sheet
+        WebBottomSheet(visible = kebabEp != null, onDismiss = { kebabEp = null }, title = "Episode ${kebabEp ?: ""} options") {
+            val n = kebabEp
+            SheetOptionRow(t("watch_mark_watched"), false) {
+                if (n != null) markWatched(n, true)
+                kebabEp = null
+            }
+            SheetOptionRow(t("watch_mark_unwatched"), false) {
+                if (n != null) markWatched(n, false)
+                kebabEp = null
+            }
+            SheetOptionRow("Download", false) {
+                kebabEp = null
+                dlSheet = true
+            }
+            SheetOptionRow("Share", false) {
+                kebabEp = null
+                shareSheet = true
             }
         }
     }
 }
 
+/* ---------------- pieces ---------------- */
+
 @Composable
-private fun ActionPill(label: String, filled: Boolean, onClick: () -> Unit) {
+private fun IconCircle(name: String, filled: Boolean = false, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Box(
+        Modifier.size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        WebIcon(name, size = 20.dp, color = arcane.text, filled = filled)
+    }
+}
+
+@Composable
+private fun ActionChip(label: String, icon: String, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.clip(RoundedCornerShape(100.dp))
+            .background(arcane.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        WebIcon(icon, size = 16.dp, color = arcane.text)
+        Text(label, color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
     Text(
         label,
-        color = if (filled) Color.White else MaterialTheme.colorScheme.onBackground,
-        fontSize = 12.sp,
+        color = if (active) arcane.brandText else arcane.text,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (filled) YTRed else arcane.chipBg)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .clip(RoundedCornerShape(100.dp))
+            .background(if (active) arcane.brand else arcane.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
 
-/* ---------------- server picker ---------------- */
+@Composable
+private fun DlPill(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Text(
+        label,
+        color = if (active) arcane.brandText else arcane.text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier
+            .clip(RoundedCornerShape(100.dp))
+            .background(if (active) arcane.brand else arcane.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
 
 @Composable
-private fun ServerSheet(
-    servers: List<ResolvedServer>,
-    currentId: String?,
-    onPick: (ResolvedServer) -> Unit,
-    onClose: () -> Unit,
-    audioLang: String,
+private fun SheetOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (selected) {
+            Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    n: Int,
+    current: Int,
+    thumb: String,
+    title: String,
+    subline: String,
+    hidden: Boolean,
+    progress: Float?,
+    onOpen: () -> Unit,
+    onKebab: () -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { onClose() }) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.width(150.dp).aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2)
+                .clickable(onClick = onOpen),
         ) {
-            Column(Modifier.padding(vertical = 14.dp)) {
-                Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Servers", color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.weight(1f))
-                    Text("✕", color = arcane.secondaryText, modifier = Modifier.clickable { onClose() }.padding(6.dp))
+            if (!hidden && thumb.isNotEmpty()) {
+                AsyncImage(
+                    thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (hidden) {
+                Box(
+                    Modifier.fillMaxSize().background(Color(0xD9000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Episode $n", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
-                LazyColumn(Modifier.heightIn(max = 440.dp)) {
-                    items(servers.size) { i ->
-                        val s = servers[i]
-                        val selected = s.id == currentId
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                                .clickable { onPick(s) }
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    s.label,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                                Text(
-                                    "${s.group} • ${s.type.uppercase()} • ${s.quality}",
-                                    color = arcane.secondaryText, fontSize = 12.sp,
-                                )
+            }
+            Text(
+                "EP $n",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(bottom = 4.dp, end = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            if (progress != null) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).background(Color(0x4DFFFFFF)),
+                ) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(arcane.text))
+                }
+            }
+        }
+        Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
+            Text(
+                title,
+                color = arcane.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(subline, color = arcane.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onKebab),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
+        }
+    }
+}
+
+@Composable
+private fun MetaRow(label: String, value: String) {
+    val arcane = LocalArcaneColors.current
+    if (value.isBlank()) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, color = arcane.text2, fontSize = 13.sp, modifier = Modifier.width(110.dp))
+        Text(value, color = arcane.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
+    val arcane = LocalArcaneColors.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value,
+            color = arcane.text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(label, color = arcane.text2, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/** YouTube-style description sheet (web DescriptionSheet). */
+@Composable
+private fun DescriptionSheet(
+    media: Media,
+    title: String,
+    total: Int,
+    currentEpisode: Int,
+    inList: Boolean,
+    onToggleList: () -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onOpenMedia: (Int) -> Unit,
+    lang: String,
+    onClose: () -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val description = stripHtmlOf(media.description).ifBlank { "No description available yet." }
+    val sd = media.startDate
+    val sdMonth = sd?.month
+    val sdDay = sd?.day
+    val sdYear = sd?.year
+    val statDateValue = when {
+        sdMonth != null -> MONTHS_SHORT[sdMonth - 1] + (sdDay?.let { " $it" } ?: "")
+        sdYear != null -> sdYear.toString()
+        else -> "—"
+    }
+    val statDateLabel = sdYear?.toString() ?: "Aired"
+    val na = media.nextAiringEpisode
+    val seasonValue = media.season?.let { s ->
+        (s.take(1) + s.drop(1).lowercase() + " " + (media.seasonYear?.toString() ?: "")).trim()
+    } ?: ""
+
+    WebBottomSheet(visible = true, onDismiss = onClose, title = title) {
+        // channel row
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CoverAvatar(url = media.coverImage.best(), size = 40.dp, onClick = { onOpenDetail(media.id) })
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = arcane.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("${compactNumber(media.popularity?.toLong())} members", color = arcane.text2, fontSize = 12.sp)
+            }
+            Text(
+                if (inList) I18n.t(lang, "watch_remove_from_list") else I18n.t(lang, "watch_add_to_list"),
+                color = if (inList) arcane.text else arcane.brandText,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(if (inList) arcane.surface2 else arcane.brand)
+                    .clickable { onToggleList() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+
+        // stats row: Likes | Views | Aired
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatCell("—", "Likes", Modifier.weight(1f))
+            VerticalLine()
+            StatCell(compactNumber(media.popularity?.toLong()), "Views", Modifier.weight(1f))
+            VerticalLine()
+            StatCell(statDateValue, statDateLabel, Modifier.weight(1f))
+        }
+
+        // description card
+        Column(
+            Modifier.fillMaxWidth().padding(top = 16.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(arcane.surface)
+                .padding(16.dp),
+        ) {
+            Text(
+                description,
+                color = arcane.text,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                maxLines = if (expanded) 400 else 6,
+                overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+            )
+            Text(
+                if (expanded) I18n.t(lang, "watch_show_less") else I18n.t(lang, "watch_see_more"),
+                color = arcane.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp)
+                    .clip(RoundedCornerShape(100.dp))
+                    .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 10.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            if (expanded) {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    MetaRow("Format", formatLabelOf(media.format))
+                    MetaRow("Status", statusLabelOf(media.status))
+                    MetaRow("Season", seasonValue)
+                    MetaRow(
+                        "Episodes",
+                        if (na != null) "$total (airing — EP ${na.episode} in ${countdownLabel(na.timeUntilAiring)})" else total.toString(),
+                    )
+                    MetaRow("Duration", formatDurationLabel(media.duration))
+                    MetaRow("Studios", media.studios?.main()?.joinToString(", ") ?: "")
+                    MetaRow("Genres", media.genres.joinToString(", "))
+                    MetaRow("Start date", startDateLabelOf(media.startDate))
+                    MetaRow("Average score", media.averageScore?.let { "$it%" } ?: "")
+                    MetaRow("Popularity", media.popularity?.let { compactNumber(it.toLong()) } ?: "")
+                    if (media.externalLinks.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text("Watch on", color = arcane.text2, fontSize = 13.sp, modifier = Modifier.width(110.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (link in media.externalLinks.take(8)) {
+                                    Text(
+                                        link.site ?: link.url ?: "",
+                                        color = arcane.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(100.dp))
+                                            .background(arcane.surface2)
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    )
+                                }
                             }
-                            Text(
-                                when (s.audio) {
-                                    "dub" -> "DUB"
-                                    "hardsub" -> "HARD"
-                                    else -> "SUB"
-                                },
-                                color = if (s.audio == "dub") com.arcane.core.theme.YTBlue else arcane.secondaryText,
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun VerticalLine() {
+    val arcane = LocalArcaneColors.current
+    Box(Modifier.width(1.dp).height(28.dp).background(arcane.line))
+}
+
+/** Franchise watch order — walk PREQUELs to the root, then follow SEQUELs. */
+private suspend fun buildWatchOrder(mediaId: Int, self: Media?): List<Media> {
+    val seen = mutableSetOf(mediaId)
+    val chain = mutableListOf<Media>()
+    var cur = mediaId
+    for (i in 0 until 12) {
+        val m = runCatching { fetchMedia(cur) }.getOrNull() ?: break
+        val pre = m.relations?.edges
+            ?.firstOrNull { it.relationType == "PREQUEL" && it.node != null && it.node.id !in seen }
+            ?.node ?: break
+        seen.add(pre.id)
+        chain.add(0, pre)
+        cur = pre.id
+    }
+    val center = self ?: runCatching { fetchMedia(mediaId) }.getOrNull() ?: return emptyList()
+    chain.add(center)
+    cur = mediaId
+    for (i in 0 until 40) {
+        val m = runCatching { fetchMedia(cur) }.getOrNull() ?: break
+        val seq = m.relations?.edges
+            ?.firstOrNull { it.relationType == "SEQUEL" && it.node != null && it.node.id !in seen }
+            ?.node ?: break
+        seen.add(seq.id)
+        chain.add(seq)
+        cur = seq.id
+    }
+    return chain
 }

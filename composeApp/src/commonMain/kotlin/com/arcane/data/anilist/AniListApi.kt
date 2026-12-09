@@ -417,6 +417,23 @@ suspend fun fetchViewer(): User? {
     return runCatching { JSON.decodeFromJsonElement(User.serializer(), v) }.getOrNull()
 }
 
+/** Next airing episode for one media (notifications bell, web getNextAiringFor). */
+suspend fun nextAiringFor(mediaId: Int): NextAiringEpisode? {
+    val cached = com.arcane.data.providers.cacheGet("naired:$mediaId") as? NextAiringEpisode
+    if (cached != null) return cached
+    val q = """
+      query (${"$"}id: Int) {
+        Media(id: ${"$"}id, type: ANIME) { nextAiringEpisode { airingAt timeUntilAiring episode } }
+      }
+    """
+    val data = graphql(q, JsonObject(mapOf("id" to JsonPrimitive(mediaId)))) ?: return null
+    val m = data["Media"]?.jsonObject ?: return null
+    val na = m["nextAiringEpisode"] ?: return null
+    val ep = runCatching { JSON.decodeFromJsonElement(NextAiringEpisode.serializer(), na.jsonObject) }.getOrNull() ?: return null
+    com.arcane.data.providers.cacheSet("naired:$mediaId", ep, 10 * 60 * 1000L)
+    return ep
+}
+
 suspend fun fetchMediaListCollection(userId: Int, type: String = "ANIME"): MediaListCollection {
     val q = """
       query (${"$"}userId: Int, ${"$"}type: MediaType) {

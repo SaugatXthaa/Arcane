@@ -129,13 +129,35 @@ data class MangaProgress(
 @Serializable
 data class LocalListEntry(
     val mediaId: Int,
-    val status: String,                      // watching|planning|completed|paused|dropped|rewatching
+    val status: String,                      // watching|completed|plan|on_hold|dropped|rewatching (web values)
     val progress: Int = 0,
     val updatedAt: Long = 0,
     val title: String = "",
     val cover: String = "",
     val type: String = "ANIME",
+    val score: Int = 0,                      // 0-10 (web score buttons)
+    val episodes: Int = 0,
 )
+
+/** Web SaveToList status vocabulary — exact labels & pill color families. */
+object ListStatus {
+    val ALL = listOf("watching", "completed", "plan", "on_hold", "dropped", "rewatching")
+    fun label(status: String): String = when (status) {
+        "watching" -> "Watching"
+        "completed" -> "Completed"
+        "plan" -> "Plan to watch"
+        "on_hold" -> "On hold"
+        "dropped" -> "Dropped"
+        "rewatching" -> "Rewatching"
+        else -> status
+    }
+    /** Normalizes legacy native values to the web vocabulary. */
+    fun normalize(s: String): String = when (s) {
+        "planning", "plan_to_watch" -> "plan"
+        "paused" -> "on_hold"
+        else -> s
+    }
+}
 
 @Serializable
 data class SearchHistoryEntry(val q: String, val at: Long)
@@ -235,15 +257,24 @@ object SearchHistory {
 
 @Serializable
 data class AppSettings(
-    // appearance (ytkace theme family)
+    // appearance — web: theme dark|light|system (+ native oled kept for compat)
     val themeMode: String = "dark",                 // dark|light|oled|system
     val dynamicColor: Boolean = false,
-    // playback
+    val ambientMode: Boolean = false,               // web experimental: ambient glow
+    val expVolumeBoost: Boolean = false,            // web experimental: volume boost
+    val discordRpc: Boolean = false,                // web experimental
+    val shareWatching: Boolean = false,             // web experimental
+    // content — web /settings/content
+    val hideSpoilers: Boolean = false,              // hide episode titles/thumbs until 80% watched
+    val adultEcchi: Boolean = false,                // show ecchi content
+    // playback — web /settings/player
+    val playerEngine: String = "default",           // default|desuka
     val audioLang: String = "sub",                  // sub|hardsub|dub
     val defaultServer: String = "auto",
     val autoplayNext: Boolean = true,
     val autoSkipIntro: Boolean = false,
     val autoSkipOutro: Boolean = false,
+    val pauseHistory: Boolean = false,              // web: Pause watch history
     val defaultSpeed: Float = 1f,
     val playerGestures: Boolean = true,
     val swipeBrightness: Boolean = true,
@@ -253,39 +284,185 @@ data class AppSettings(
     val backgroundPlayback: Boolean = true,
     val pipEnabled: Boolean = true,
     val defaultQuality: String = "auto",
-    val hlsMode: Boolean = true,                    // ytkace HLS playback mode
+    val hlsMode: Boolean = true,
     val volumeBoost: Float = 1f,
-    // downloads (meeteube DownloadOptions)
+    // web gesture controls (player settings page)
+    val volBrightGestures: Boolean = true,
+    val fullscreenSwipe: Boolean = true,
+    val holdGesture: Boolean = true,
+    val holdAction: String = "fast_forward",        // fast_forward|pause|seek
+    val holdSpeedRate: Float = 2.0f,
+    val holdSeekSeconds: Int = 10,
+    val doubleTapSkip: Boolean = true,
+    val doubleTapSeconds: Int = 10,
+    val swipeSeek: Boolean = true,
+    val seekRange: Int = 90,                        // 30|60|90|180|300|0=whole video
+    val twoFingerTap: Boolean = true,
+    val edgeZone: Int = 30,                         // percent 10..50
+    val showSkipButton: Boolean = true,
+    val autoPip: Boolean = true,
+    // web: default subtitle language (player settings)
+    val subLangDefault: String = "English",         // English|Japanese|None
+    // Desuka MPV — web ds* fields
+    val dsShaderMode: Int = 0,
+    val dsDeband: Boolean = false,
+    val dsThumbnail: Boolean = true,
+    val dsWatchLater: Boolean = true,
+    val dsCursorAutohide: Boolean = true,
+    val dsToast: Boolean = true,
+    val dsOsdDuration: Int = 1500,                  // 800|1500|2500|4000
+    val dsVolumeBar: String = "Vertical",           // Vertical|Horizontal
+    val dsUiLanguage: String = "English",           // English|Español
+    val dsCompactMode: Boolean = false,
+    val dsShowShaderButton: Boolean = false,
+    val dsShowSubEditButton: Boolean = false,
+    val dsShowInfoButton: Boolean = false,
+    val dsShowScreenshotButton: Boolean = false,
+    val dsVolumeInit: Int = 100,                    // 0|25|50|75|100
+    val dsAudioDelay: String = "0.0",               // -0.5|-0.2|0.0|0.2|0.5
+    val dsSubScale: Int = 100,                      // 50..200
+    val dsSubPos: Int = 90,                         // 10..100
+    // downloads — web /settings/downloads
     val downloadOverWifiOnly: Boolean = false,
     val downloadStorage: String = "internal",       // internal|sd
     val downloadQuality: String = "ask",            // ask|best|2160p|1440p|1080p|720p|480p|360p
     val downloadSubtitles: Boolean = true,
-    val smartOffline: Boolean = false,               // meetube Smart Offline
-    // subtitles
+    val smartOffline: Boolean = false,
+    val dlDefaultQuality: String = "1080p",         // web: 1080p|720p|480p
+    val dlParallel: Int = 4,
+    // notifications — web /settings/notifications
+    val notifAnnouncements: Boolean = true,
+    val notifNewEpisodes: Boolean = true,
+    val notifAppUpdates: Boolean = true,
+    // subtitles — web /settings/subtitles
     val subLanguage: String = "en",
     val subTranslate: Boolean = false,
     val subTranslateTo: String = "en",
     val subSize: Float = 1f,
     val subColor: String = "#FFFFFF",
     val subBg: Boolean = true,
-    // network
+    val subFontFamily: String = "Default",          // Default|Trebuchet|Inter|Open Sans|Verdana|Georgia|Courier New
+    val subFontWeight: String = "normal",           // normal|bold
+    val subFontSize: Int = 100,                     // 50..200 (%)
+    val subVertical: Int = 90,                      // 0..100 (%)
+    val subOutline: Int = 2,                        // 0..4 (dp)
+    val subBgOpacity: Int = 25,                     // 0..100 (%)
+    val subTextColor: String = "#ffffff",
+    val subOutlineColor: String = "#000000",
+    val subDelaySec: Float = 0f,                    // 0|+0.5|+1|+2|-0.5|-1|-2
+    // network — web /settings/network
     val antiBlockDns: Boolean = false,
     // search
     val searchVisibility: Boolean = true,
-    // appearance (meetube accents + themes)
-    val accentPalette: String = "ember",           // ember|sakura|sunset|honey|jade|ocean|amethyst|pearl
-    // manga reader
-    val readerMode: String = "rtl",                 // rtl|ltr|vertical
-    val readerFit: String = "fit",                  // fit|zoom|fill
-    val readerPageAnim: String = "3d",              // 3d|slide|none
+    // manga — web /settings/manga + manga-reader
+    val mangaPageTurn: String = "curl",             // curl|paged|scroll|webtoon
+    val mangaReadingDirection: String = "rtl",      // rtl|ltr
+    val mangaAutoTurnSec: Int = 0,                  // 0|3|5|8|12
+    val mangaVolumeTurn: Boolean = true,
+    val mangaTapZones: Boolean = true,
+    val mangaEInk: Boolean = false,
+    val mangaGap: Int = 8,
+    val mangaCrop: Int = 0,                         // 0..30 (%)
+    val mangaFit: String = "width",                 // width|screen|original
+    val mangaDownloadParallel: Int = 3,             // 1|2|3|4|6
+    val mangaDownloadQuality: String = "original",  // original|compressed
+    val mangaIncognito: Boolean = false,
+    val mangaLangFilter: String = "All languages",
+    val mangaSourcesPinned: List<String> = emptyList(),
+    val mangaSourcesDisabled: List<String> = emptyList(),
+    val mangaSourcesInstalled: List<String> = emptyList(),
+    val readerMode: String = "rtl",                 // legacy: rtl|ltr|vertical
+    val readerFit: String = "fit",                  // legacy: fit|zoom|fill
+    val readerPageAnim: String = "3d",              // legacy: 3d|slide|none
     val readerBrightness: Float = 1f,
     val readerUseVolumeKeys: Boolean = true,
     val readerSettingsInMenu: Boolean = true,
+    // navigation — web /settings/navigation (ordered hrefs; empty = default)
+    val navTabs: List<String> = emptyList(),
+    // profile — web /profile
+    val profileName: String = "Guest",
+    val profileAvatar: String = "a01",
     // misc
+    val haptics: Boolean = true,
     val incognito: Boolean = false,
     val language: String = "en",
     val voiceSearch: Boolean = true,
+    // backup — web /settings/backup
+    val backupFrequency: String = "Never",          // Never|Daily|Weekly|Monthly
+    val backupIncludeList: Boolean = true,
+    val lastBackupAt: Long = 0,
+    // connections — web /settings/connections
+    val anilistClientId: String = "",
+    val malClientId: String = "",
+    val googleClientId: String = "",
+    val appleClientId: String = "",
+    val facebookAppId: String = "",
+    val anilistUserName: String = "",
+    val malUserName: String = "",
+    // providers
+    val phoenixServers: String = "",
+    // appearance (meetube accents + themes)
+    val accentPalette: String = "ember",
 )
+
+/** Generic key-value store — comments, likes, notification seen-state, misc. */
+object Kv {
+    private const val FILE = "arcane_kv.json"
+    private var cached: MutableMap<String, String>? = null
+
+    private fun map(): MutableMap<String, String> {
+        val c = cached
+        if (c != null) return c
+        val el = DataStore.readJsonElement(FILE)
+        val m = el?.let {
+            runCatching {
+                DataStore.json.decodeFromString<Map<String, String>>(
+                    kotlinx.serialization.builtins.MapSerializer(
+                        kotlinx.serialization.builtins.serializer<String>(),
+                        kotlinx.serialization.builtins.serializer<String>(),
+                    ),
+                    it.toString(),
+                )
+            }.getOrNull()
+        }?.toMutableMap() ?: mutableMapOf()
+        cached = m
+        return m
+    }
+
+    fun get(key: String): String? = map()[key]
+
+    fun put(key: String, value: String) {
+        val m = map()
+        m[key] = value
+        val ser = kotlinx.serialization.builtins.MapSerializer(
+            kotlinx.serialization.builtins.serializer<String>(),
+            kotlinx.serialization.builtins.serializer<String>(),
+        )
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+    }
+
+    fun remove(key: String) {
+        val m = map()
+        m.remove(key)
+        val ser = kotlinx.serialization.builtins.MapSerializer(
+            kotlinx.serialization.builtins.serializer<String>(),
+            kotlinx.serialization.builtins.serializer<String>(),
+        )
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+    }
+
+    /** Clear every key whose name starts with one of the given prefixes (resetAll). */
+    fun clearPrefixes(prefixes: List<String>) {
+        val m = map()
+        val keys = m.keys.filter { k -> prefixes.any { k.startsWith(it) } }
+        keys.forEach { m.remove(it) }
+        val ser = kotlinx.serialization.builtins.MapSerializer(
+            kotlinx.serialization.builtins.serializer<String>(),
+            kotlinx.serialization.builtins.serializer<String>(),
+        )
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+    }
+}
 
 object Settings {
     private const val FILE = "arcane_settings.json"

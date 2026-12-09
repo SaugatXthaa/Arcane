@@ -1,61 +1,79 @@
 package com.arcane.player
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arcane.core.store.Settings
+import com.arcane.core.store.nowMs
 import com.arcane.core.theme.Glass
 import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.core.theme.YTRed
-import com.arcane.core.theme.YTTextSecondary
+import com.arcane.data.providers.ResolvedServer
+import com.arcane.ui.components.LocalToast
+import com.arcane.ui.components.WebIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The ARCANE player — the full YouTube (ytkace) player experience rebuilt on
- * MeeTube's measured player spec: tap to show/hide controls (3.5s auto-hide),
- * double-tap seek with the accumulating "10 seconds ››" burst pill, hold for
- * 2× speed, horizontal drag seek preview, left-vertical brightness /
- * right-vertical volume with the centered level pill, glass bottom pills
- * (time · speed · quality · CC · servers), MeeTube seek-bar geometry,
- * quality/speed/subtitles settings sheet, PiP, landscape fullscreen,
- * skip intro, and the MeeTube up-next countdown card.
+ * The ARCANE player — web parity port of components/player/Player.tsx:
+ * top gradient "EP n/total • title" + server glass chip, YouTube bottom bar
+ * (3dp seek bar with buffered/played/thumb, play, next, mute+volume, time,
+ * CC, PiP, settings popup, fullscreen), double-tap seek ripples (+n s / −n s),
+ * hold-2x (fast_forward | pause | seek), swipe-to-seek HUD, edge volume /
+ * brightness lens, two-finger tap play/pause, 3s auto-hide, skip Intro/Outro
+ * pills, up-next 5s countdown overlay and the full settings menu
+ * (Servers / Audio track / Subtitles / Speed / Quality / Queue / Loop).
  */
 
 fun formatTime(ms: Long): String {
@@ -63,10 +81,13 @@ fun formatTime(ms: Long): String {
     val h = total / 3600
     val m = (total % 3600) / 60
     val sec = total % 60
-    return if (h > 0) "$h:${twoDigits(m)}:${twoDigits(sec)}" else "${twoDigits(m)}:${twoDigits(sec)}"
+    return if (h > 0) "$h:${twoPad(m)}:${twoPad(sec)}" else "$m:${twoPad(sec)}"
 }
 
-fun twoDigits(n: Int): String = if (n < 10) "0$n" else "$n"
+private fun twoPad(n: Int): String = if (n < 10) "0$n" else "$n"
+
+private fun speedLabel(s: Float): String =
+    if (s == 1f) "Normal" else "${if (s % 1f == 0f) s.toInt() else s}x"
 
 /** Host surface the watch screen provides to the player. */
 interface PlayerHost {
@@ -76,7 +97,7 @@ interface PlayerHost {
     fun hasNext(): Boolean
     fun hasPrev(): Boolean
     fun introWindow(): Pair<Long, Long>?   // seconds
-    fun outroWindow(): Pair<Long, Long>
+    fun outroWindow(): Pair<Long, Long>    // seconds, (0, 0) = none
     fun onProgressSave(positionMs: Long, durationMs: Long)
     fun onEpisodeEnded()
     fun serverLabel(): String
@@ -85,7 +106,22 @@ interface PlayerHost {
     fun title(): String
     fun onQualityPicked(q: String)
     fun onPipEntered()
+
+    /* web-parity extras — default bodies keep OfflinePlayerScreen untouched */
+    fun serverGroup(): String = ""
+    fun servers(): List<ResolvedServer> = emptyList()
+    fun serverId(): String = ""
+    fun onPickServer(id: String) {}
+    fun serversLoading(): Boolean = false
+    fun onAudioPick(lang: String) {}
+    fun audioLang(): String = "sub"
+    fun epNumber(): Int = 0
+    fun totalEps(): Int = 0
+    fun onGoEp(n: Int) {}
 }
+
+private data class DtapRipple(val forward: Boolean, val at: Long, val sec: Int)
+private data class SwipeHud(val deltaSec: Double, val targetSec: Double)
 
 @Composable
 fun ArcanePlayer(
@@ -96,680 +132,768 @@ fun ArcanePlayer(
 ) {
     val state by engine.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
+    val toast = LocalToast.current
+    val arcane = LocalArcaneColors.current
 
     var controlsVisible by remember { mutableStateOf(true) }
-    var centerFlash by remember { mutableStateOf<String?>(null) }   // play/pause/next/prev flash
-    var seekPreview by remember { mutableStateOf<SeekPreviewData?>(null) }
-    var brightnessOverlay by remember { mutableStateOf<Float?>(null) }
-    var volumeOverlay by remember { mutableStateOf<Float?>(null) }
-    var ripples by remember { mutableStateOf(listOf<SeekRipple>()) }
-    // meetube SeekBurstPill — double taps accumulate "10 seconds ››"
-    var burstSeconds by remember { mutableStateOf(0) }
-    var burstForward by remember { mutableStateOf(true) }
-    var burstAt by remember { mutableStateOf(0L) }
-    // meetube hold-for-2x
-    var hold2x by remember { mutableStateOf(false) }
-    var preHoldSpeed by remember { mutableStateOf(1f) }
-    var pressHeld by remember { mutableStateOf(false) }
-    // meetube NextCountdown — "Up next in N" card over the ended episode
-    var nextCountdown by remember { mutableStateOf(false) }
-    var countdownSec by remember { mutableStateOf(10) }
-    var settingsSheet by remember { mutableStateOf<SettingsSheet?>(null) }
-    var zoomMode by remember { mutableStateOf("fit") }               // fit|fill|zoom
+    var menu by remember { mutableStateOf<String?>(null) }   // null | root | servers | audio | subs | speed | quality | queue
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubFrac by remember { mutableStateOf(0f) }
+    var ripples by remember { mutableStateOf(listOf<DtapRipple>()) }
+    var holding2x by remember { mutableStateOf(false) }
+    var holdSeekSide by remember { mutableStateOf<String?>(null) }
+    var swipeHud by remember { mutableStateOf<SwipeHud?>(null) }
+    var brightLens by remember { mutableStateOf<Int?>(null) }
+    var upNext by remember { mutableStateOf(false) }
+    var countdownSec by remember { mutableIntStateOf(5) }
+    var fullscreen by remember { mutableStateOf(startFullscreen) }
+    var suppressTap by remember { mutableStateOf(false) }
+    var endedHandled by remember { mutableStateOf(false) }
     var showSkipIntro by remember { mutableStateOf(false) }
+    var showSkipOutro by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var lastSavedPos by remember { mutableStateOf(-1L) }
-    val density = LocalDensity.current
+    // drag session
+    var dragMode by remember { mutableIntStateOf(0) }        // 0 none | 1 seek | 2 brightness | 3 volume
+    var dragStart by remember { mutableStateOf(Offset.Zero) }
+    var dragT0 by remember { mutableStateOf(0.0) }
+    var dragVol0 by remember { mutableStateOf(0f) }
+    var dragBright0 by remember { mutableStateOf(0.5f) }
 
-    // auto-hide controls — meetube AUTO_HIDE_MS 3.5s
-    LaunchedEffect(controlsVisible, state.playing, state.buffering) {
-        if (controlsVisible && state.playing && settingsSheet == null && !hold2x) {
-            delay(3500)
-            if (settingsSheet == null && !hold2x) controlsVisible = false
+    LaunchedEffect(startFullscreen) { if (startFullscreen) enterImmersiveFullscreen() }
+
+    // auto-hide controls — 3s while playing (web Player.tsx AUTOHIDE)
+    LaunchedEffect(controlsVisible, state.playing, menu, holding2x, upNext, scrubbing) {
+        if (!state.playing) {
+            controlsVisible = true
+            return@LaunchedEffect
         }
-        if (!state.playing) controlsVisible = true
+        if (!controlsVisible || menu != null || holding2x || upNext || scrubbing) return@LaunchedEffect
+        delay(3000)
+        if (menu == null && !holding2x && !upNext && !scrubbing) controlsVisible = false
     }
 
-    // center flash clear
-    LaunchedEffect(centerFlash) {
-        if (centerFlash != null) {
-            delay(600)
-            centerFlash = null
+    // up-next countdown 5 → 0, then advance (web parity)
+    LaunchedEffect(upNext) {
+        if (!upNext) return@LaunchedEffect
+        countdownSec = 5
+        while (countdownSec > 0) {
+            delay(1000)
+            if (!upNext) return@LaunchedEffect
+            countdownSec -= 1
         }
+        upNext = false
+        host.onNextEpisode()
     }
 
-    // seek burst pill clears after the double-tap window goes quiet (meeteube 1.5s watchdog)
-    LaunchedEffect(burstAt) {
-        if (burstAt > 0L) {
-            delay(1500)
-            burstSeconds = 0
-        }
-    }
-
-    // hold-for-2x release guard
-    LaunchedEffect(hold2x) {
-        if (hold2x) {
-            delay(4000)
-            if (hold2x) { hold2x = false; engine.setSpeed(preHoldSpeed) }
-        }
-    }
-
-    // skip intro/outro visibility + up-next countdown (meeteube NextCountdown)
-    var episodeEndedHandled by remember { mutableStateOf(false) }
-    fun beginNext() {
-        if (host.hasNext()) {
-            // MeeTube: 10s countdown card; Play now / Replay / Cancel
-            countdownSec = 10
-            nextCountdown = true
-        } else {
+    // ended → final save + episode-ended + up-next overlay
+    LaunchedEffect(state.ended, state.durationMs) {
+        if (state.ended && !endedHandled && state.durationMs > 0) {
+            endedHandled = true
+            host.onProgressSave(state.durationMs, state.durationMs)
             host.onEpisodeEnded()
+            if (Settings.current.autoplayNext && host.hasNext()) upNext = true
+        }
+        if (!state.ended && state.positionMs < 2000) endedHandled = false
+    }
+
+    // progress save — every 5s while playing + on pause (unmount handled below)
+    LaunchedEffect(state.playing) {
+        while (state.playing) {
+            delay(5000)
+            val s = engine.state.value
+            if (s.playing && s.durationMs > 0) host.onProgressSave(s.positionMs, s.durationMs)
         }
     }
+    LaunchedEffect(state.playing) {
+        if (!state.playing) {
+            val s = engine.state.value
+            if (s.durationMs > 0 && s.positionMs > 0) host.onProgressSave(s.positionMs, s.durationMs)
+        }
+    }
+
+    // skip intro/outro windows + auto-skip (settings.autoSkipIntro)
     LaunchedEffect(state.positionMs, state.durationMs) {
+        val posSec = state.positionMs / 1000.0
         val intro = host.introWindow()
-        showSkipIntro = intro != null &&
-            state.positionMs / 1000 >= intro.first &&
-            state.positionMs / 1000 <= intro.second &&
-            state.playing
         val outro = host.outroWindow()
-        val outroHit = state.durationMs > 0 && outro.second > 0 &&
-            state.positionMs / 1000 >= outro.second
-        val tailHit = state.durationMs > 0 &&
-            state.durationMs - state.positionMs in 1..2500
-        if ((outroHit || tailHit) && !episodeEndedHandled) {
-            episodeEndedHandled = true
-            beginNext()
+        val s = Settings.current
+        if (s.autoSkipIntro && intro != null && intro.second > intro.first &&
+            posSec >= intro.first - 0.35 && posSec < intro.second - 0.35
+        ) {
+            engine.seekTo(intro.second * 1000)
+            toast.show("Skipped opening")
         }
-        // reset the latch when a fresh episode starts
-        if (state.durationMs > 0 && state.positionMs < 2000) episodeEndedHandled = false
-        // throttled progress save (every ~4s, not every poll tick)
-        if (state.durationMs > 0 && kotlin.math.abs(state.positionMs - lastSavedPos) >= 4000) {
-            lastSavedPos = state.positionMs
-            host.onProgressSave(state.positionMs, state.durationMs)
+        if (s.autoSkipIntro && outro.second > outro.first && host.hasNext() &&
+            posSec >= outro.first - 0.35 && posSec < outro.second - 0.35
+        ) {
+            engine.seekTo(outro.second * 1000)
+            toast.show("Skipped ending")
         }
-        if (state.ended && !episodeEndedHandled) {
-            episodeEndedHandled = true
-            beginNext()
-        }
+        showSkipIntro = s.showSkipButton && intro != null && intro.second > intro.first &&
+            posSec >= intro.first - 1 && posSec < intro.second - 1
+        showSkipOutro = s.showSkipButton && outro.second > outro.first && host.hasNext() &&
+            posSec >= outro.first - 1 && posSec < outro.second - 1
     }
-    // countdown ticker
-    LaunchedEffect(nextCountdown) {
-        if (nextCountdown) {
-            while (countdownSec > 0 && nextCountdown) {
-                delay(1000)
-                if (nextCountdown) countdownSec -= 1
-            }
-            if (nextCountdown && countdownSec <= 0) {
-                nextCountdown = false
-                episodeEndedHandled = false
-                host.onNextEpisode()
-            }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { exitImmersiveFullscreen() }
+            val s = engine.state.value
+            if (s.durationMs > 0 && s.positionMs > 3000) host.onProgressSave(s.positionMs, s.durationMs)
         }
     }
 
     Box(modifier.background(Color.Black).onSizeChanged { size = it }) {
         PlayerSurface(engine, Modifier.fillMaxSize())
 
-        // gestures layer
-        val gesture = Modifier.pointerInput(state.durationMs, settingsSheet) {
-            detectTapGestures(
-                onTap = {
-                    if (settingsSheet != null) {
-                        settingsSheet = null
-                    } else {
-                        controlsVisible = !controlsVisible
-                    }
-                },
-                // meetube hold-for-2× (HOLD_SPEED = 2f, engages after 400 ms)
-                onPress = {
-                    val pressed = this
-                    val s = com.arcane.core.store.Settings.current
-                    if (s.playerGestures && state.durationMs > 0 && !state.ended) {
-                        val released = kotlinx.coroutines.withTimeoutOrNull(400) {
-                            pressed.awaitRelease(); true
-                        }
-                        if (released == null) {
-                            preHoldSpeed = state.speed
-                            hold2x = true
-                            engine.setSpeed(2f)
-                            playerHaptic()
-                            pressed.awaitRelease()
-                            hold2x = false
-                            engine.setSpeed(preHoldSpeed)
-                        }
-                    } else {
-                        pressed.awaitRelease()
-                    }
-                },
-                onDoubleTap = { offset ->
-                    if (settingsSheet != null) {
-                        settingsSheet = null
-                        return@detectTapGestures
-                    }
-                    if (com.arcane.core.store.Settings.current.doubleTapSeek && state.durationMs > 0) {
-                        val stepSec = com.arcane.core.store.Settings.current.seekStepSec
-                        val step = (stepSec * 1000).toLong()
-                        val forward = offset.x > size.width / 2
-                        engine.seekBy(if (forward) step else -step)
-                        playerHaptic()
-                        ripples = ripples + SeekRipple(forward, com.arcane.core.store.nowMs())
-                        // meetube SeekBurstPill: same-direction taps accumulate
-                        if (burstSeconds > 0 && burstForward == forward) {
-                            burstSeconds += stepSec
-                        } else {
-                            burstSeconds = stepSec
-                        }
-                        burstForward = forward
-                        burstAt = com.arcane.core.store.nowMs()
-                    }
-                },
-            )
-        }.pointerInput(state.durationMs) {
-            detectDragGestures(
-                onDragStart = { offset ->
-                    if (settingsSheet != null) return@detectDragGestures
-                },
-                onDragEnd = {
-                    seekPreview?.let { engine.seekTo(it.targetMs, playAfter = true) }
-                    seekPreview = null
-                    brightnessOverlay = null
-                    volumeOverlay = null
-                    if (state.playing) {
-                        scope.launch { delay(1500); if (brightnessOverlay == null && volumeOverlay == null) controlsVisible = false }
-                    }
-                },
-                onDragCancel = {
-                    seekPreview = null
-                    brightnessOverlay = null
-                    volumeOverlay = null
-                },
-            ) { change, dragAmount ->
-                change.consume()
-                if (settingsSheet != null) return@detectDragGestures
-                val pos = change.position
-                val width = size.width.toFloat()
-                val height = size.height.toFloat()
-                val s = com.arcane.core.store.Settings.current
-
-                if (s.playerGestures && height > 0 && width > 0 && seekPreview == null &&
-                    (abs(dragAmount.y) > abs(dragAmount.x) * 1.4f) && pos.x > width * 0.25f && pos.x < width * 0.75f
-                ) {
-                    // center vertical drag → zoom cycle
-                    if (dragAmount.y < -8 && zoomMode != "zoom") { zoomMode = if (zoomMode == "fit") "fill" else "zoom"; centerFlash = "ZOOM ${zoomMode.uppercase()}" }
-                } else if (s.playerGestures && s.swipeBrightness && seekPreview == null && volumeOverlay == null &&
-                    abs(dragAmount.y) > abs(dragAmount.x) * 1.4f && pos.x <= width * 0.25f
-                ) {
-                    val cur = brightnessOverlay ?: getSystemBrightness()
-                    val next = (cur + dragAmount.y / (height * 1.4f)).coerceIn(0f, 1f)
-                    brightnessOverlay = next
-                    setSystemBrightness(next)
-                } else if (s.playerGestures && s.swipeVolume && seekPreview == null && brightnessOverlay == null &&
-                    abs(dragAmount.y) > abs(dragAmount.x) * 1.4f && pos.x >= width * 0.75f
-                ) {
-                    val cur = volumeOverlay ?: engine.state.value.volume
-                    val next = (cur - dragAmount.y / (height * 1.4f)).coerceIn(0f, 2f)
-                    volumeOverlay = next
-                    engine.setVolume(next)
-                } else if (state.durationMs > 0 && abs(dragAmount.x) > abs(dragAmount.y) * 1.4f) {
-                    // horizontal drag → seek preview
-                    val totalMs = state.durationMs
-                    val deltaMs = (dragAmount.x / width * totalMs * 1.1f).toLong()
-                    val target = (state.positionMs + deltaMs).coerceIn(0, totalMs)
-                    seekPreview = SeekPreviewData(
-                        targetMs = target,
-                        deltaMs = target - state.positionMs,
-                        xFraction = pos.x / width,
+        // ---------- gesture layer (double-tap / hold / swipe / edge zones) ----------
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(menu) {
+                    detectTapGestures(
+                        onTap = {
+                            if (menu != null) {
+                                menu = null
+                                return@detectTapGestures
+                            }
+                            if (!suppressTap) controlsVisible = !controlsVisible
+                        },
+                        onDoubleTap = { off ->
+                            if (menu != null) {
+                                menu = null
+                                return@detectTapGestures
+                            }
+                            val s = Settings.current
+                            val w = size.width.coerceAtLeast(1).toFloat()
+                            val stepSec = s.doubleTapSeconds.coerceIn(5, 60)
+                            val forward = off.x > w * 0.65f
+                            val back = off.x < w * 0.35f
+                            if (s.doubleTapSeek && state.durationMs > 0 && (forward || back)) {
+                                engine.seekBy(((if (forward) stepSec else -stepSec) * 1000).toLong())
+                                playerHaptic()
+                                ripples = ripples + DtapRipple(forward, nowMs(), stepSec)
+                            } else {
+                                engine.togglePlayPause()
+                            }
+                        },
+                        onPress = {
+                            val s = Settings.current
+                            val downX = currentEvent.changes.firstOrNull()?.position?.x ?: 0f
+                            val released = withTimeoutOrNull(500L) { awaitRelease(); true }
+                            if (released == null && s.holdGesture && state.durationMs > 0 && !state.ended) {
+                                suppressTap = true
+                                when (s.holdAction) {
+                                    "pause" -> {
+                                        engine.pause()
+                                        controlsVisible = true
+                                        awaitRelease()
+                                    }
+                                    "seek" -> {
+                                        val fwd = downX > size.width / 2f
+                                        holdSeekSide = if (fwd) "fwd" else "back"
+                                        val stepMs = s.holdSeekSeconds.coerceAtLeast(1) * 1000L * (if (fwd) 1L else -1L)
+                                        val job = scope.launch {
+                                            while (true) {
+                                                engine.seekBy(stepMs)
+                                                delay(400)
+                                            }
+                                        }
+                                        awaitRelease()
+                                        job.cancel()
+                                        holdSeekSide = null
+                                    }
+                                    else -> {
+                                        val pre = engine.state.value.speed
+                                        holding2x = true
+                                        engine.setSpeed(s.holdSpeedRate.coerceIn(0.25f, 5f))
+                                        playerHaptic()
+                                        awaitRelease()
+                                        engine.setSpeed(if (pre > 0f) pre else 1f)
+                                        holding2x = false
+                                    }
+                                }
+                                scope.launch { delay(350); suppressTap = false }
+                            }
+                        },
                     )
                 }
-            }
-        }
-        Box(gesture.fillMaxSize())
-
-        // double-tap ripples
-        ripples.forEach { ripple ->
-            key(ripple.at) {
-                RippleArc(forward = ripple.forward, modifier = Modifier.fillMaxSize()) {
-                    ripples = ripples.filterNot { it == ripple }
+                .pointerInput(state.durationMs, menu) {
+                    detectDragGestures(
+                        onDragStart = { off ->
+                            if (menu != null) return@detectDragGestures
+                            dragStart = off
+                            dragT0 = engine.state.value.positionMs / 1000.0
+                            dragVol0 = engine.state.value.volume
+                            dragBright0 = runCatching { getSystemBrightness() }.getOrDefault(0.5f)
+                            dragMode = 0
+                        },
+                        onDragEnd = {
+                            if (dragMode == 1) {
+                                swipeHud?.let { engine.seekTo((it.targetSec * 1000).toLong()) }
+                                swipeHud = null
+                            }
+                            brightLens = null
+                            dragMode = 0
+                        },
+                        onDragCancel = {
+                            swipeHud = null
+                            brightLens = null
+                            dragMode = 0
+                        },
+                    ) { change, _ ->
+                        change.consume()
+                        if (menu != null) return@detectDragGestures
+                        val s = Settings.current
+                        val w = size.width.coerceAtLeast(1).toFloat()
+                        val h = size.height.coerceAtLeast(1).toFloat()
+                        if (dragMode == 0) {
+                            val dx = change.position.x - dragStart.x
+                            val dy = change.position.y - dragStart.y
+                            if (abs(dx) > 14f && abs(dx) > abs(dy)) {
+                                dragMode = 1
+                            } else if (abs(dy) > 14f && abs(dy) > abs(dx)) {
+                                val zone = s.edgeZone.coerceIn(10, 50) / 100f
+                                dragMode = when {
+                                    s.volBrightGestures && s.swipeVolume && dragStart.x > w * (1f - zone) -> 3
+                                    s.volBrightGestures && s.swipeBrightness && dragStart.x < w * zone -> 2
+                                    else -> 0
+                                }
+                            }
+                        }
+                        when (dragMode) {
+                            1 -> {
+                                if (s.swipeSeek && state.durationMs > 0) {
+                                    val rangeSec = if (s.seekRange > 0) s.seekRange.toDouble() else maxOf(30.0, state.durationMs / 1000.0)
+                                    val target = (dragT0 + (change.position.x - dragStart.x) / maxOf(200f, w) * rangeSec)
+                                        .coerceIn(0.0, state.durationMs / 1000.0 - 0.5)
+                                    swipeHud = SwipeHud(target - dragT0, target)
+                                }
+                            }
+                            2 -> {
+                                val next = (dragBright0 + (dragStart.y - change.position.y) / h).coerceIn(0.2f, 1f)
+                                brightLens = (next * 100).roundToInt()
+                                runCatching { setSystemBrightness(next) }
+                            }
+                            3 -> {
+                                val next = (dragVol0 + (dragStart.y - change.position.y) / h * 1.5f).coerceIn(0f, 1f)
+                                engine.setMuted(false)
+                                engine.setVolume(next)
+                            }
+                        }
+                    }
                 }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var twoFingers = false
+                        var finished = false
+                        while (!finished) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } >= 2) twoFingers = true
+                            if (event.changes.none { it.pressed }) finished = true
+                        }
+                        if (twoFingers && Settings.current.twoFingerTap) {
+                            suppressTap = true
+                            engine.togglePlayPause()
+                            scope.launch { delay(350); suppressTap = false }
+                        }
+                    }
+                },
+        )
+
+        // ---------- double-tap ripples ----------
+        ripples.forEach { r ->
+            key(r.at) {
+                DtapRippleBubble(r) { ripples = ripples.filterNot { it.at == r.at } }
             }
         }
 
         // buffering spinner
-        if (state.buffering && state.error == null) {
+        if (state.buffering && state.playing && state.error == null) {
             CircularProgressIndicator(
                 color = Color.White,
-                strokeWidth = 3.dp,
-                modifier = Modifier.align(Alignment.Center).size(52.dp),
+                strokeWidth = 4.dp,
+                modifier = Modifier.align(Alignment.Center).size(48.dp),
             )
         }
 
-        // error
-        state.error?.let { err ->
-            Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Playback error", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-                    Text(err, color = YTTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+        // error hint — the watch page auto-falls-back to the next server
+        state.error?.let {
+            Box(
+                Modifier.align(Alignment.Center)
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(Glass.PlayerPill)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text("Playback error — switching server…", color = Color.White, fontSize = 13.sp)
+            }
+        }
+
+        // swipe-to-seek HUD
+        swipeHud?.let { hud ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(Glass.PlayerPill)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        "SWITCH SERVER",
-                        color = YTRed, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        modifier = Modifier.clickable { host.onServersClicked() }.padding(8.dp),
+                        "${if (hud.deltaSec >= 0) "+" else "−"}${abs(hud.deltaSec).roundToInt()}s",
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        formatTime((hud.targetSec * 1000).toLong()),
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
                     )
                 }
             }
         }
 
-        // seek preview bubble
-        seekPreview?.let { sp ->
-            SeekPreviewBubble(sp, Modifier.align(if (sp.xFraction < 0.12f) Alignment.BottomStart else if (sp.xFraction > 0.88f) Alignment.BottomEnd else Alignment.BottomCenter))
-        }
-
-        // meetube SeekBurstPill — accumulating "20 seconds ››"
-        if (burstSeconds > 0) {
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
-                    .background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) {
-                Text(
-                    "$burstSeconds seconds ${if (burstForward) "››" else "‹‹"}",
-                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                )
+        // hold-to-seek indicator
+        holdSeekSide?.let { side ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(112.dp).clip(CircleShape).background(Glass.PlayerPill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        WebIcon(if (side == "fwd") "chevron-right" else "chevron-left", size = 30.dp, color = Color.White)
+                        Text(
+                            "${if (side == "fwd") "+" else "−"}${Settings.current.holdSeekSeconds.coerceAtLeast(1)}s",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
 
-        // meetube hold-for-2x top pill
-        if (hold2x) {
+        // brightness lens (left-edge vertical drag)
+        brightLens?.let { pct ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(100.dp)).background(Glass.PlayerPill)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text("Brightness $pct%", color = Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+
+        // hold-2x pill
+        if (holding2x) {
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
-                    .background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = 56.dp)
+                    .clip(RoundedCornerShape(100.dp)).background(Glass.PlayerPill)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("▶", color = Color.White, fontSize = 12.sp)
-                Spacer(Modifier.width(6.dp))
-                Text("2x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("2x speed", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                WebIcon("chevron-right", size = 14.dp, color = Color.White)
             }
         }
 
-        // brightness overlay indicator — meetube level pill (top center)
-        brightnessOverlay?.let { b ->
-            LevelPill(
-                icon = if (b <= 0.02f) "◐" else if (b > 0.66f) "☀" else "◔",
-                value = b,
-                display = "${(b * 100).toInt()}%",
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
-            )
-        }
-        volumeOverlay?.let { v ->
-            LevelPill(
-                icon = if (v <= 0f) "🔇" else if (v < 0.7f) "🔉" else "🔊",
-                value = (v / 2f).coerceIn(0f, 1f),
-                display = "${((v / 2f) * 100).toInt()}%",
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
-            )
-        }
-
-        // center flash (play/pause feedback)
-        centerFlash?.let { flash ->
-            Text(
-                flash, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.Center)
-                    .background(Color(0x88000000), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            )
-        }
-
-        // skip intro button
-        AnimatedVisibility(
-            visible = showSkipIntro,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 84.dp),
-        ) {
-            Text(
-                "SKIP INTRO",
-                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .background(Color(0xD9000000), RoundedCornerShape(8.dp))
-                    .border1()
+        // skip pills
+        if ((showSkipIntro || showSkipOutro) && controlsVisible) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 96.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(Glass.PlayerPill)
                     .clickable {
-                        host.introWindow()?.let { engine.seekTo(it.second * 1000 + 500) }
-                        showSkipIntro = false
+                        if (showSkipIntro) {
+                            host.introWindow()?.let { engine.seekTo(it.second * 1000) }
+                        } else {
+                            host.outroWindow()?.let { engine.seekTo(it.second * 1000) }
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
-
-        // meetube NextCountdown — up-next card over the ended episode
-        if (nextCountdown) {
-            Column(
-                Modifier.align(Alignment.Center)
-                    .background(Color(0xF2101010), RoundedCornerShape(16.dp))
-                    .border1()
-                    .padding(16.dp)
-                    .width(240.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Up next", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
                 Text(
-                    host.title(),
-                    color = Color(0x99FFFFFF), fontSize = 12.sp,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier.clickable {
-                            nextCountdown = false
-                            episodeEndedHandled = false
-                            host.onNextEpisode()
-                        }
-                            .background(Color.White, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Play now", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Box(
-                        Modifier.clickable {
-                            nextCountdown = false
-                            episodeEndedHandled = false
-                            engine.seekTo(0)
-                            engine.play()
-                        }
-                            .background(Color(0x24FFFFFF), RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Replay", color = Color.White, fontSize = 12.5.sp)
-                    }
-                    Box(
-                        Modifier.clickable {
-                            nextCountdown = false
-                            episodeEndedHandled = false
-                        }
-                            .background(Color(0x24FFFFFF), RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Cancel", color = Color.White, fontSize = 12.5.sp)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0x33FFFFFF), RoundedCornerShape(1.dp))) {
-                    Box(
-                        Modifier.fillMaxHeight()
-                            .fillMaxWidth(countdownSec / 10f)
-                            .background(YTRed, RoundedCornerShape(1.dp)),
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("Up next in ${countdownSec.coerceAtLeast(0)}", color = Color(0x99FFFFFF), fontSize = 11.sp)
-            }
-        }
-
-        // controls overlay
-        AnimatedVisibility(
-            visible = controlsVisible || settingsSheet != null,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            ControlsOverlay(
-                engine = engine,
-                host = host,
-                settingsSheet = settingsSheet,
-                onSettings = { settingsSheet = it },
-                onCloseSettings = { settingsSheet = null },
-                onFlash = { centerFlash = it },
-                zoomMode = zoomMode,
-                onZoom = { zoomMode = it },
-            )
-        }
-    }
-}
-
-private fun Modifier.border1(): Modifier = this.then(
-    Modifier.drawBehind {
-        drawRoundRect(
-            color = Color(0x66FFFFFF),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-    }
-)
-
-data class SeekPreviewData(val targetMs: Long, val deltaMs: Long, val xFraction: Float)
-data class SeekRipple(val forward: Boolean, val at: Long)
-sealed class SettingsSheet {
-    data object Main : SettingsSheet()
-    data object Quality : SettingsSheet()
-    data object Speed : SettingsSheet()
-    data object Subtitles : SettingsSheet()
-}
-
-@Composable
-private fun SeekPreviewBubble(sp: SeekPreviewData, modifier: Modifier) {
-    val delta = if (sp.deltaMs >= 0) "+${formatTime(sp.deltaMs)}" else "-${formatTime(-sp.deltaMs)}"
-    Column(modifier.padding(bottom = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            Text(
-                "$delta (${formatTime(sp.targetMs)})",
-                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-/** MeeTube level pill — icon + 120×4 dp bar + percentage, top center. */
-@Composable
-private fun LevelPill(icon: String, value: Float, display: String, modifier: Modifier) {
-    Row(modifier) {
-        Row(
-            Modifier.background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(icon, color = Color.White, fontSize = 14.sp)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.width(120.dp).height(4.dp).background(Color(0x55FFFFFF), RoundedCornerShape(2.dp))) {
-                Box(
-                    Modifier.fillMaxHeight().width(120.dp * value.coerceIn(0f, 1f))
-                        .background(Color.White, RoundedCornerShape(2.dp)),
+                    if (showSkipIntro) "Skip Intro »" else "Skip Outro »",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                display,
-                color = Color.White, fontSize = 12.sp,
-                modifier = Modifier.width(38.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            )
         }
-    }
-}
 
-/** YouTube double-tap ripple arc (semi-circle arrows on the tapped side). */
-@Composable
-private fun RippleArc(forward: Boolean, modifier: Modifier, onDone: () -> Unit) {
-    var progress by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
-        animate(0f, 1f, animationSpec = tween(450)) { v, _ -> progress = v }
-        onDone()
-    }
-    val alpha = (1f - progress).coerceIn(0f, 1f)
-    Canvas(modifier) {
-        val radius = size.height * 0.32f * (0.6f + 0.5f * progress)
-        val cx = if (forward) size.width * 0.82f else size.width * 0.18f
-        val cy = size.height / 2f
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0x33FFFFFF).copy(alpha = 0.33f * alpha), Color.Transparent),
-                center = Offset(cx, cy), radius = radius,
-            ),
-            radius = radius, center = Offset(cx, cy),
-        )
-        // arc strokes (YouTube's double-arrow ripple)
-        for (r in intArrayOf(0, 1)) {
-            val rr = radius * (0.55f + 0.14f * r)
-            val sweep = 100f * alpha
-            val start = if (forward) -50f else 130f
-            drawArc(
-                color = Color.White.copy(alpha = 0.9f * alpha),
-                startAngle = start, sweepAngle = if (forward) sweep else -sweep, useCenter = false,
-                topLeft = Offset(cx - rr, cy - rr), size = androidx.compose.ui.geometry.Size(rr * 2, rr * 2),
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ControlsOverlay(
-    engine: PlayerEngine,
-    host: PlayerHost,
-    settingsSheet: SettingsSheet?,
-    onSettings: (SettingsSheet) -> Unit,
-    onCloseSettings: () -> Unit,
-    onFlash: (String) -> Unit,
-    zoomMode: String,
-    onZoom: (String) -> Unit,
-) {
-    val state by engine.state.collectAsState()
-    val settings = com.arcane.core.store.Settings.current
-
-    Box(Modifier.fillMaxSize()) {
-        if (settingsSheet != null) {
-            // dim behind sheets
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { onCloseSettings() })
-            SettingsSheets(
-                engine = engine,
-                sheet = settingsSheet,
-                onSheet = onSettings,
-                onClose = onCloseSettings,
-                settings = settings,
-                zoomMode = zoomMode,
-                onZoom = onZoom,
-            )
-        } else {
-            // top gradient + bar
-            Column(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+        // up-next overlay
+        if (upNext) {
+            Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "✕",
-                            color = Color.White, fontSize = 20.sp,
-                            modifier = Modifier.clickable { host.onBack() }.padding(12.dp),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                host.title(),
-                                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${host.episodeLabel()}  •  ${host.serverLabel()}",
-                                color = Color(0xCCFFFFFF), fontSize = 12.sp,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (com.arcane.player.isPipSupported() && com.arcane.core.store.Settings.current.pipEnabled) {
-                            Text(
-                                "⧉", color = Color.White, fontSize = 18.sp,
-                                modifier = Modifier.clickable {
-                                    com.arcane.player.tryEnterPip()
-                                    host.onPipEntered()
-                                }.padding(12.dp),
-                            )
-                        }
-                        Text(
-                            "⚙", color = Color.White, fontSize = 18.sp,
-                            modifier = Modifier.clickable { onSettings(SettingsSheet.Main) }.padding(12.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.weight(1f))
-
-                // center transport (visible when paused or briefly)
-                if (!state.playing && !state.buffering) {
-                    Row(
-                        Modifier.align(Alignment.CenterHorizontally),
-                        horizontalArrangement = Arrangement.spacedBy(40.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text("Up next in ${countdownSec.coerceAtLeast(0)}s", color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(Color.White)
+                            .clickable { upNext = false; host.onNextEpisode() },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (host.hasPrev()) {
-                            Text(
-                                "⏮", color = Color.White, fontSize = 26.sp,
-                                modifier = Modifier.clickable { host.onPrevEpisode(); onFlash("Previous episode") }.padding(8.dp),
-                            )
+                        WebIcon("skip-forward", size = 22.dp, color = Color.Black)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(100.dp)).background(Color(0x26FFFFFF))
+                                .clickable { upNext = false; engine.seekTo(0) }
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text("Cancel", color = Color.White, fontSize = 13.sp)
                         }
                         Box(
-                            Modifier.size(64.dp).background(Color(0x66000000), CircleShape).clickable {
-                                engine.play()
-                                onFlash("Play")
-                            },
+                            Modifier.clip(RoundedCornerShape(100.dp)).background(Color(0x26FFFFFF))
+                                .clickable { upNext = false; Settings.update { it.copy(autoplayNext = false) } }
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text("Turn off autoplay", color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- top gradient + title ----------
+        AnimatedVisibility(
+            visible = controlsVisible || menu != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent)))
+                    .padding(start = 48.dp, end = 12.dp, top = 10.dp, bottom = 22.dp),
+            ) {
+                Text(
+                    "${host.episodeLabel()} • ${host.title()}",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val grp = host.serverGroup()
+                val lbl = host.serverLabel()
+                if (grp.isNotEmpty() && lbl.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(Glass.GlassTint)
+                            .border(0.5.dp, Glass.Stroke, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text("$grp · $lbl", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        // ---------- bottom bar ----------
+        AnimatedVisibility(
+            visible = controlsVisible || menu != null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                    .pointerInput(Unit) { detectTapGestures { } }   // bar taps never toggle controls (web stopPropagation)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                SeekBarRow(
+                    durationMs = state.durationMs,
+                    bufferedMs = state.bufferedMs,
+                    positionMs = state.positionMs,
+                    scrubbing = scrubbing,
+                    scrubFrac = scrubFrac,
+                    onScrubbingChange = { scrubbing = it },
+                    onScrubChange = { scrubFrac = it },
+                    onSeek = { frac -> engine.seekTo((frac * state.durationMs).toLong()) },
+                )
+                val shownMs = if (scrubbing) (scrubFrac.coerceIn(0f, 1f) * state.durationMs).toLong() else state.positionMs
+                val volIcon = when {
+                    state.muted || state.volume <= 0f -> "volume-x"
+                    state.volume < 0.5f -> "volume-1"
+                    else -> "volume-2"
+                }
+                val subsAvailable = state.subtitleTracks.any { it != "off" }
+                val subsOn = state.selectedSubtitle != "off"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                ) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.togglePlayPause() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon(if (state.playing) "pause" else "play", size = 22.dp, color = Color.White, filled = true)
+                    }
+                    if (host.hasNext()) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { host.onNextEpisode() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("▶", color = Color.White, fontSize = 26.sp)
+                            WebIcon("skip-forward", size = 20.dp, color = Color.White)
                         }
-                        if (host.hasNext()) {
+                    }
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.setMuted(!state.muted) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon(volIcon, size = 20.dp, color = Color.White)
+                    }
+                    Slider(
+                        value = if (state.muted) 0f else state.volume.coerceIn(0f, 1f),
+                        onValueChange = { v ->
+                            engine.setVolume(v)
+                            engine.setMuted(v <= 0.01f)
+                        },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.width(64.dp).height(24.dp),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
+                        ),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "${formatTime(shownMs)} / ${formatTime(state.durationMs)}",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    // CC — tinted red when subs are on
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                val tracks = state.subtitleTracks.filter { it != "off" }
+                                if (tracks.isNotEmpty()) {
+                                    engine.selectSubtitle(if (state.selectedSubtitle != "off") "off" else tracks.first())
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon(
+                            "subtitles",
+                            size = 20.dp,
+                            color = if (subsOn) arcane.red else Color.White,
+                            modifier = Modifier.alpha(if (subsAvailable) 1f else 0.5f),
+                        )
+                    }
+                    // PiP
+                    if (isPipSupported() && Settings.current.pipEnabled) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                    runCatching { tryEnterPip() }
+                                    host.onPipEntered()
+                                    toast.show("Playing in miniplayer")
+                                    host.onBack()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WebIcon("pip", size = 20.dp, color = Color.White)
+                        }
+                    }
+                    // settings
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                menu = if (menu == null) "root" else null
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon("settings", size = 20.dp, color = Color.White)
+                    }
+                    // fullscreen
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                runCatching {
+                                    if (fullscreen) exitImmersiveFullscreen() else enterImmersiveFullscreen()
+                                    fullscreen = !fullscreen
+                                }.onFailure { toast.show("Fullscreen is not available") }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon(if (fullscreen) "minimize" else "maximize", size = 20.dp, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        // ---------- settings popup (bottom-right) ----------
+        if (menu != null) {
+            val density = LocalDensity.current
+            val maxMenuH = with(density) { (size.height.coerceAtLeast(1) * 0.62f).toDp() }
+            val activeServer = host.servers().firstOrNull { it.id == host.serverId() }
+            val laneLabel = when (activeServer?.audio) {
+                "dub" -> "Dub"
+                "hardsub" -> "Hardsub"
+                "sub" -> "Sub"
+                else -> when (host.audioLang()) {
+                    "dub" -> "Dub"
+                    "hardsub" -> "Hardsub"
+                    else -> "Sub"
+                }
+            }
+            val qualityMax = state.qualities.filter { it != "auto" }
+                .mapNotNull { it.filter { c -> c.isDigit }.toIntOrNull() }
+                .maxOrNull()
+            val qualityValue = if (state.quality == "auto") {
+                if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto"
+            } else state.quality
+            val epN = host.epNumber()
+            val totalE = host.totalEps()
+            Column(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 56.dp)
+                    .width(240.dp)
+                    .heightIn(max = maxMenuH)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xF21C1C1C))
+                    .pointerInput(Unit) { detectTapGestures { } }    // taps inside the menu never fall through (web stopPropagation)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+            ) {
+                when (menu) {
+                    "servers" -> {
+                        MenuHeader("Servers") { menu = "root" }
+                        MenuItem("Auto (best available)", host.serverId().isEmpty()) {
+                            host.onPickServer("")
+                            menu = null
+                        }
+                        host.servers().forEach { s ->
+                            MenuItem("${s.group} · ${s.label}", host.serverId() == s.id) {
+                                host.onPickServer(s.id)
+                                menu = null
+                            }
+                        }
+                        if (host.serversLoading()) {
                             Text(
-                                "⏭", color = Color.White, fontSize = 26.sp,
-                                modifier = Modifier.clickable { host.onNextEpisode(); onFlash("Next episode") }.padding(8.dp),
+                                "Resolving more servers…",
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                }
-
-                // bottom gradient + meetube pill row + seek bar
-                Box(
-                    Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Column {
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            // meetube time pill (position / duration)
-                            Box(
-                                Modifier.background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                Text(
-                                    "${formatTime(state.positionMs)} / ${formatTime(state.durationMs)}",
-                                    color = Color.White, fontSize = 11.5.sp,
-                                    style = androidx.compose.ui.text.TextStyle(
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
+                    "audio" -> {
+                        MenuHeader("Audio track") { menu = "root" }
+                        val anySub = host.servers().any { it.audio == "sub" }
+                        val anyHard = host.servers().any { it.audio == "hardsub" }
+                        val anyDub = host.servers().any { it.audio == "dub" }
+                        MenuItem(if (anySub) "Sub" else "Sub — no sub server found", laneLabel == "Sub") {
+                            host.onAudioPick("sub")
+                            menu = null
+                        }
+                        MenuItem(if (anyHard) "Hardsub" else "Hardsub — no hardsub server found", laneLabel == "Hardsub") {
+                            host.onAudioPick("hardsub")
+                            menu = null
+                        }
+                        MenuItem(if (anyDub) "Dub" else "Dub — no dub server found", laneLabel == "Dub") {
+                            host.onAudioPick("dub")
+                            menu = null
+                        }
+                        Text(
+                            "Switching moves to a server that carries the chosen lane and keeps your position.",
+                            color = Color.White.copy(alpha = 0.5f),
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    "queue" -> {
+                        MenuHeader("Queue — up next") { menu = "root" }
+                        if (totalE > 0 && epN in 1 until totalE) {
+                            ((epN + 1)..minOf(totalE, epN + 10)).forEach { n ->
+                                MenuItem("Episode $n", false) {
+                                    host.onGoEp(n)
+                                    menu = null
+                                }
                             }
-                            Pill("${state.speed}×") { onSettings(SettingsSheet.Speed) }
-                            Pill(state.quality.uppercase()) { onSettings(SettingsSheet.Quality) }
-                            Pill("CC") { onSettings(SettingsSheet.Subtitles) }
-                            Spacer(Modifier.weight(1f))
-                            Pill("SERVERS") { host.onServersClicked() }
-                            if (state.loop) {
-                                Text("LOOP", color = YTRed, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(6.dp))
-                            }
+                        } else {
                             Text(
-                                "⤢", color = Color.White, fontSize = 18.sp,
-                                modifier = Modifier
-                                    .clickable { com.arcane.player.enterImmersiveFullscreen() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                "Last episode of the season.",
+                                color = Color.White.copy(alpha = 0.6f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
-                        SeekBarRow(engine, state)
+                    }
+                    "speed" -> {
+                        MenuHeader("Playback speed") { menu = "root" }
+                        listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                            MenuItem(speedLabel(s), abs(state.speed - s) < 0.01f) {
+                                engine.setSpeed(s)
+                                menu = null
+                            }
+                        }
+                    }
+                    "quality" -> {
+                        MenuHeader("Quality") { menu = "root" }
+                        MenuItem(if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto", state.quality == "auto") {
+                            engine.setQuality("auto")
+                            menu = null
+                        }
+                        state.qualities.filter { it != "auto" }.forEach { q ->
+                            MenuItem(q, state.quality == q) {
+                                engine.setQuality(q)
+                                menu = null
+                            }
+                        }
+                    }
+                    "subs" -> {
+                        MenuHeader("Subtitles") { menu = "root" }
+                        val tracks = state.subtitleTracks.filter { it != "off" }
+                        if (tracks.isEmpty()) {
+                            Text(
+                                "No subtitle tracks on this server — switch servers from the Servers row to get subs.",
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        MenuItem("Off", state.selectedSubtitle == "off") {
+                            engine.selectSubtitle("off")
+                            menu = null
+                        }
+                        tracks.forEach { t ->
+                            MenuItem(t, state.selectedSubtitle == t) {
+                                engine.selectSubtitle(t)
+                                menu = null
+                            }
+                        }
+                    }
+                    else -> {
+                        if (host.servers().isNotEmpty()) {
+                            MenuRow("antenna", "Servers", activeServer?.label?.takeIf { it.isNotBlank() } ?: "Auto") { menu = "servers" }
+                        }
+                        MenuRow("volume-2", "Audio track", laneLabel) { menu = "audio" }
+                        val subsAvailable = state.subtitleTracks.any { it != "off" }
+                        val subsOn = state.selectedSubtitle != "off"
+                        MenuRow("subtitles", "Subtitles", if (subsAvailable) (if (subsOn) "On" else "Off") else "None on this server") { menu = "subs" }
+                        MenuRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
+                        MenuRow("settings", "Quality", qualityValue) { menu = "quality" }
+                        MenuRow("list-video", "Queue", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
+                        MenuRow("rotate-cw", "Loop episode", if (state.loop) "On" else "Off") {
+                            engine.setLoop(!state.loop)
+                            toast.show(if (!state.loop) "Looping this episode" else "Loop off")
+                        }
                     }
                 }
             }
@@ -777,193 +901,161 @@ private fun ControlsOverlay(
     }
 }
 
+/** Double-tap ripple — glass circle + "+n s" / "−n s" on the tapped side. */
 @Composable
-private fun SeekBarRow(engine: PlayerEngine, state: PlayerState) {
-    var dragging by remember { mutableStateOf(false) }
-    var dragPos by remember { mutableStateOf(0f) }
-    var barWidth by remember { mutableStateOf(1f) }
-    val scope = rememberCoroutineScope()
-    val arcane = LocalArcaneColors.current
-    val density = LocalDensity.current
-
-    // MeeTube PlayerTimeBar geometry: 2 dp track, 8 dp while dragging,
-    // 12/28 dp scrubber, buffered white 50%, unplayed white 20%,
-    // played accent with the pink gradient tail over the last 40 dp.
-    Box(
-        Modifier.fillMaxWidth().height(30.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val trackHeight = if (dragging) 8.dp else 2.dp
-        val thumbSize = if (dragging) 28.dp else 12.dp
-        val playedFrac = if (dragging) (dragPos / barWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
-            else if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
-        val bufferedFrac = if (state.durationMs > 0) state.bufferedMs.toFloat() / state.durationMs else 0f
-
-        Box(
-            Modifier.fillMaxWidth()
-                .height(trackHeight)
-                .background(Color(0x33FFFFFF), RoundedCornerShape(trackHeight / 2)),
+private fun DtapRippleBubble(r: DtapRipple, onDone: () -> Unit) {
+    var alpha by remember { mutableStateOf(1f) }
+    LaunchedEffect(Unit) {
+        animate(1f, 0f, animationSpec = tween(600)) { v, _ -> alpha = v }
+        onDone()
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = if (r.forward) Alignment.CenterEnd else Alignment.CenterStart) {
+        Column(
+            Modifier
+                .graphicsLayer { this.alpha = alpha }
+                .padding(horizontal = 40.dp)
+                .size(96.dp)
+                .clip(CircleShape)
+                .background(Color(0x33FFFFFF)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            // buffered — white 50%
-            Box(
-                Modifier.fillMaxHeight().fillMaxWidth(bufferedFrac.coerceIn(0f, 1f))
-                    .background(Color(0x80FFFFFF), RoundedCornerShape(trackHeight / 2)),
-            )
-            // played — accent + pink tail
-            Box(
-                Modifier.fillMaxHeight().fillMaxWidth(playedFrac)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(arcane.accent, Color(0xFFFF2791))
-                        ),
-                        RoundedCornerShape(trackHeight / 2),
-                    ),
+            WebIcon(if (r.forward) "chevron-right" else "chevron-left", size = 26.dp, color = Color.White)
+            Spacer(Modifier.height(2.dp))
+            Text("${if (r.forward) "+" else "−"}${r.sec}s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/**
+ * Web seek-bar geometry: 3dp track (5dp while scrubbing), white/30 base,
+ * white/50 buffered, brand played fill, 13dp brand thumb (while scrubbing).
+ */
+@Composable
+private fun SeekBarRow(
+    durationMs: Long,
+    bufferedMs: Long,
+    positionMs: Long,
+    scrubbing: Boolean,
+    scrubFrac: Float,
+    onScrubbingChange: (Boolean) -> Unit,
+    onScrubChange: (Float) -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    val currentFrac by rememberUpdatedState(scrubFrac)
+    var barW by remember { mutableIntStateOf(0) }
+    val playedFrac = if (scrubbing) scrubFrac.coerceIn(0f, 1f)
+        else if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val bufferedFrac = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    if (scrubbing && durationMs > 0) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(
+                formatTime((scrubFrac.coerceIn(0f, 1f) * durationMs).toLong()),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xCC323232)).padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        // scrubber dot (px-exact offset — meetube 12/28 dp)
-        val thumbPx = with(density) { thumbSize.toPx() }
+    }
+
+    Box(
+        Modifier.fillMaxWidth().height(26.dp).onSizeChanged { barW = it.width },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
-            Modifier.offset { androidx.compose.ui.unit.IntOffset(
-                (barWidth * playedFrac - thumbPx / 2).roundToInt().coerceIn(
-                    -(thumbPx / 2).roundToInt(),
-                    (barWidth - thumbPx / 2).roundToInt(),
-                ), 0
-            ) }
-                .size(thumbSize)
-                .background(Color.White, CircleShape),
-        )
-        // drag surface (touch band well beyond the track — meetube TOUCH_*)
+            Modifier.fillMaxWidth()
+                .height(if (scrubbing) 5.dp else 3.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0x4DFFFFFF)),
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(bufferedFrac).background(Color(0x80FFFFFF)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(playedFrac).background(arcane.brand))
+        }
+        if (scrubbing) {
+            Box(
+                Modifier
+                    .offset { IntOffset((barW * playedFrac).roundToInt() - 6.dp.roundToPx(), 0) }
+                    .size(13.dp)
+                    .clip(CircleShape)
+                    .background(arcane.brand),
+            )
+        }
         Box(
-            Modifier.fillMaxWidth().height(30.dp)
-                .pointerInput(state.durationMs) {
+            Modifier.fillMaxWidth().height(26.dp)
+                .pointerInput(durationMs) {
                     detectDragGestures(
                         onDragStart = { off ->
-                            dragging = true
-                            barWidth = size.width.toFloat()
-                            dragPos = off.x
+                            if (durationMs <= 0) return@detectDragGestures
+                            onScrubbingChange(true)
+                            onScrubChange((off.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
                         },
                         onDrag = { change, _ ->
+                            if (durationMs <= 0) return@detectDragGestures
                             change.consume()
-                            dragPos = change.position.x.coerceIn(0f, size.width.toFloat())
+                            onScrubChange((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
                         },
                         onDragEnd = {
-                            val frac = (dragPos / barWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            engine.seekTo((frac * state.durationMs).toLong())
-                            dragging = false
+                            if (durationMs > 0) onSeek(currentFrac.coerceIn(0f, 1f))
+                            onScrubbingChange(false)
                         },
-                        onDragCancel = { dragging = false },
+                        onDragCancel = { onScrubbingChange(false) },
                     )
                 }
-                .pointerInput(state.durationMs) {
+                .pointerInput(durationMs) {
                     detectTapGestures { off ->
-                        val frac = (off.x / size.width).coerceIn(0f, 1f)
-                        engine.seekTo((frac * state.durationMs).toLong())
+                        if (durationMs > 0) onSeek((off.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f))
                     }
                 },
         )
     }
 }
 
-/** meetube bottom-pill (glass disc, r=100) helper. */
 @Composable
-private fun Pill(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.background(Glass.PlayerPill, RoundedCornerShape(100.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+private fun MenuRow(icon: String, label: String, value: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
-@Composable
-private fun SettingsSheets(
-    engine: PlayerEngine,
-    sheet: SettingsSheet,
-    onSheet: (SettingsSheet) -> Unit,
-    onClose: () -> Unit,
-    settings: com.arcane.core.store.AppSettings,
-    zoomMode: String,
-    onZoom: (String) -> Unit,
-) {
-    val state by engine.state.collectAsState()
-    Surface(
-        color = Color(0xF2212121),
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            when (sheet) {
-                SettingsSheet.Main -> {
-                    SheetRow("QUALITY", state.quality.uppercase()) { onSheet(SettingsSheet.Quality) }
-                    SheetRow("SPEED", "${state.speed}×") { onSheet(SettingsSheet.Speed) }
-                    SheetRow("SUBTITLES", if (state.selectedSubtitle == "off") "Off" else state.selectedSubtitle) { onSheet(SettingsSheet.Subtitles) }
-                    SheetRow("LOOP", if (state.loop) "On" else "Off") { engine.setLoop(!state.loop) }
-                    SheetRow("ZOOM", zoomMode.uppercase()) {
-                        onZoom(if (zoomMode == "fit") "fill" else if (zoomMode == "fill") "zoom" else "fit")
-                    }
-                    SheetRow("AUTOPLAY NEXT", if (settings.autoplayNext) "On" else "Off") {
-                        com.arcane.core.store.Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
-                    }
-                }
-                SettingsSheet.Quality -> {
-                    SheetHeader("Quality") { onSheet(SettingsSheet.Main) }
-                    state.qualities.forEach { q ->
-                        SheetCheck(q, state.quality == q) { engine.setQuality(q); onClose() }
-                    }
-                }
-                SettingsSheet.Speed -> {
-                    SheetHeader("Playback speed") { onSheet(SettingsSheet.Main) }
-                    listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { sp ->
-                        SheetCheck(if (sp == 1f) "Normal" else "${sp}×", state.speed == sp) { engine.setSpeed(sp); onClose() }
-                    }
-                }
-                SettingsSheet.Subtitles -> {
-                    SheetHeader("Subtitles") { onSheet(SettingsSheet.Main) }
-                    if (state.subtitleTracks.isEmpty()) {
-                        Text("No subtitle tracks on this server", color = YTTextSecondary, fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-                    }
-                    SheetCheck("Off", state.selectedSubtitle == "off") { engine.selectSubtitle("off"); onClose() }
-                    state.subtitleTracks.filter { it != "off" }.forEach { label ->
-                        SheetCheck(label, state.selectedSubtitle == label) { engine.selectSubtitle(label); onClose() }
-                    }
-                }
-            }
+        WebIcon(icon, size = 18.dp, color = Color.White)
+        Spacer(Modifier.width(12.dp))
+        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (!value.isNullOrBlank()) {
+            Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Spacer(Modifier.width(6.dp))
         }
+        WebIcon("chevron-right", size = 14.dp, color = Color.White.copy(alpha = 0.6f))
     }
 }
 
 @Composable
-private fun SheetHeader(title: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
-        Text("‹", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { onBack() }.padding(10.dp))
-        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun SheetRow(label: String, value: String, onClick: () -> Unit) {
+private fun MenuHeader(label: String, onBack: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onBack)
+            .drawBehind { drawLine(Color(0x26FFFFFF), Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        WebIcon("chevron-left", size = 18.dp, color = Color.White)
+        Spacer(Modifier.width(12.dp))
         Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.weight(1f))
-        Text(value, color = YTTextSecondary, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun SheetCheck(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun MenuItem(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 20.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (selected) "✓" else " ", color = YTRed, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
-        Text(label, color = if (selected) Color.White else Color(0xCCFFFFFF), fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
+        Text(if (selected) "✓" else "", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
+        Text(label, color = Color.White, fontSize = 14.sp)
     }
 }

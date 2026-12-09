@@ -2,11 +2,13 @@ package com.arcane.ui.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,189 +21,335 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.core.theme.YTRed
-import com.arcane.core.theme.YTGreen
-import com.arcane.data.calendar.CalendarDay
-import com.arcane.data.calendar.CalendarEntry
-import com.arcane.data.calendar.currentWeekStart
-import com.arcane.data.calendar.fetchWeek
-import com.arcane.data.calendar.weekDays
-import kotlinx.datetime.LocalDate
+import com.arcane.data.anilist.AiringScheduleEdge
+import com.arcane.data.anilist.fetchWeekSchedule
+import com.arcane.ui.components.rememberScrollHide
+import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 
 /**
- * Schedule — the airing calendar with exact local times.
- * Day columns follow the DEVICE timezone (JST showtimes convert exactly),
- * "Aired"/"Upcoming" reflect the real epoch vs now, and day boundaries are
- * local — the Dec 8 → Dec 9 leak is impossible by construction.
+ * Airing schedule — web /schedule parity. Anchored to the DEVICE's local
+ * calendar (never UTC): a 15-day strip (today-7 .. today+7) groups by local
+ * midnight, the selected day loads via AniList airingSchedules (epoch
+ * seconds) and each row re-checks "aired" vs "upcoming" every 30 s.
  */
 
-private val DOW = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+private val DOW_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+private val DOW_LONG = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+private val MONTHS_SHORT = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private val MONTHS_LONG = listOf(
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+
+/** web compactNumber — 1.2M / 845K style. */
+private fun compact(n: Int?): String {
+    if (n == null) return ""
+    val d = n.toDouble()
+    fun trim1(v: Double): String {
+        val s = "%.1f".format(v)
+        return if (s.endsWith(".0")) s.dropLast(2) else s
+    }
+    return when {
+        n >= 1_000_000_000 -> "${trim1(d / 1e9)}B"
+        n >= 1_000_000 -> "${trim1(d / 1e6)}M"
+        n >= 1_000 -> "${trim1(d / 1e3)}K"
+        else -> n.toString()
+    }
+}
+
+/** web stripHtml — drop tags, unescape the common entities. */
+private fun stripHtml(html: String?): String {
+    if (html == null) return ""
+    return html
+        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("</?(?!br)[^>]+>", RegexOption.IGNORE_CASE), "")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+}
 
 @Composable
-fun ScheduleScreen(onOpenAnime: (Int) -> Unit) {
+fun ScheduleScreen(
+    onOpenAnime: (Int) -> Unit,
+    onScrollHide: (Boolean) -> Unit,
+) {
     val arcane = LocalArcaneColors.current
-    val today: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
-    var weekOffset by remember { mutableIntStateOf(0) }
-    var days by remember { mutableStateOf<List<CalendarDay>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    val listState = rememberLazyListState()
+    val hideState = rememberScrollHide(listState)
+    LaunchedEffect(hideState.hidden) { onScrollHide(hideState.hidden) }
 
-    LaunchedEffect(weekOffset) {
-        loading = days.isEmpty()
-        val start = kotlinx.datetime.LocalDate.fromEpochDays(currentWeekStart(today).toEpochDays() + weekOffset)
-        val nowSec = kotlinx.datetime.Clock.System.now().epochSeconds
-        days = runCatching { fetchWeek(start, nowSec) }.getOrDefault(emptyList())
-        loading = false
-        if (selectedDay == null && weekOffset == 0) selectedDay = today
+    val tz = remember { TimeZone.currentSystemDefault() }
+    val today = remember { Clock.System.todayIn(tz) }
+    var selected by remember { mutableStateOf(today) }
+    var items by remember { mutableStateOf<List<AiringScheduleEdge>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var now by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+
+    val stripDays = remember(today) { (-7..7).map { today.plus(it, DateTimeUnit.DAY) } }
+
+    // flip "upcoming" → "aired" live as each airing time passes (30 s cadence)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = Clock.System.now().toEpochMilliseconds()
+        }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        // header
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Schedule", color = MaterialTheme.colorScheme.onBackground, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "‹",
-                color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp,
-                modifier = Modifier.clickable { weekOffset -= 1 }.padding(8.dp),
-            )
-            Text(
-                if (weekOffset == 0) "This week" else if (weekOffset < 0) "Past" else "Upcoming",
-                color = arcane.secondaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 6.dp),
-            )
-            Text(
-                "›",
-                color = MaterialTheme.colorScheme.onBackground, fontSize = 22.sp,
-                modifier = Modifier.clickable { weekOffset += 1 }.padding(8.dp),
-            )
-        }
+    // LOCAL day window: [local midnight, next local midnight) — epoch SECONDS
+    LaunchedEffect(selected) {
+        items = null
+        error = null
+        val from = selected.atStartOfDayIn(tz).epochSeconds
+        val to = selected.plus(1, DateTimeUnit.DAY).atStartOfDayIn(tz).epochSeconds
+        runCatching { fetchWeekSchedule(from, to) }
+            .onSuccess { items = it.sortedBy { e -> e.airingAt } }
+            .onFailure { error = it.message ?: "Failed to load schedule" }
+    }
 
-        // day selector
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 58.dp, bottom = 96.dp),
         ) {
-            val start = kotlinx.datetime.LocalDate.fromEpochDays(currentWeekStart(today).toEpochDays() + weekOffset)
-            weekDays(start).forEach { date ->
-                val isToday = date == today
-                val isSelected = selectedDay == date
-                val hasItems = days.firstOrNull { it.date == date }?.entries?.isNotEmpty() == true
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .background(
-                            when {
-                                isSelected -> YTRed
-                                isToday -> arcane.chipSelectedBg
-                                else -> arcane.chipBg
-                            },
-                        )
-                        .clickable { selectedDay = date }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        DOW[date.dayOfWeek.ordinal.coerceIn(0, 6)],
-                        color = if (isSelected) Color.White else if (isToday) MaterialTheme.colorScheme.onBackground else arcane.secondaryText,
-                        fontSize = 11.sp,
-                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal,
-                    )
-                    Text(
-                        "${date.dayOfMonth}",
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onBackground,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (hasItems) {
-                        Box(Modifier.size(4.dp).clip(CircleShape).background(if (isSelected) Color.White else YTRed))
-                    } else {
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
+            // ---- page title (first scroll item) ----
+            item(key = "title") {
+                Text(
+                    "Airing schedule",
+                    color = arcane.text,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 24.dp, bottom = 20.dp),
+                )
             }
-        }
 
-        if (loading && days.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = YTRed)
-            }
-        } else {
-            val viewDate = selectedDay ?: today
-            val day = days.firstOrNull { it.date == viewDate }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (day == null || day.entries.isEmpty()) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
-                            Text("No episodes on this day", color = arcane.secondaryText, fontSize = 14.sp)
+            // ---- 15-day strip ----
+            item(key = "strip") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    stripDays.forEach { d ->
+                        val isToday = d == today
+                        val isActive = d == selected
+                        val chipText = if (isActive) {
+                            if (arcane.isDark) Color.Black else Color.White
+                        } else arcane.text
+                        Column(
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isActive) arcane.chipSelectedBg else arcane.chipBg.copy(alpha = 0.24f)
+                                )
+                                .clickable { selected = d }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    DOW_SHORT[d.dayOfWeek.isoDayNumber - 1],
+                                    color = chipText,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (isToday) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "today",
+                                        color = chipText.copy(alpha = 0.7f),
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                            Text(
+                                "${MONTHS_SHORT[d.monthNumber - 1]} ${d.dayOfMonth}",
+                                color = chipText.copy(alpha = 0.7f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
                         }
                     }
-                } else {
-                    item {
-                        Text(
-                            "${DOW[viewDate.dayOfWeek.ordinal.coerceIn(0, 6)]}, ${viewDate.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)} ${viewDate.dayOfMonth}" +
-                                " — local time",
-                            color = arcane.secondaryText, fontSize = 12.5.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                }
+            }
+
+            // ---- selected-day header ----
+            item(key = "day-header") {
+                Text(
+                    "${DOW_LONG[selected.dayOfWeek.isoDayNumber - 1]}, " +
+                        "${MONTHS_LONG[selected.monthNumber - 1]} ${selected.dayOfMonth}",
+                    color = arcane.text2,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 16.dp),
+                )
+            }
+
+            // ---- error ----
+            if (error != null) {
+                item(key = "error") {
+                    Text(
+                        error ?: "",
+                        color = Color(0xFFF87171),
+                        fontSize = 14.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    )
+                }
+            }
+
+            // ---- loading skeletons ----
+            if (items == null && error == null) {
+                items(6, key = { "skel-$it" }) { i ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .width(168.dp)
+                                .aspectRatio(16f / 9f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
                         )
-                    }
-                    items(day.entries.size) { i ->
-                        ScheduleRow(day.entries[i], onOpenAnime)
+                        Column(Modifier.weight(1f)) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.66f)
+                                    .height(20.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(arcane.surface2),
+                            )
+                            Box(
+                                Modifier
+                                    .padding(top = 8.dp)
+                                    .fillMaxWidth(0.33f)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(arcane.surface2),
+                            )
+                        }
                     }
                 }
-                item { Spacer(Modifier.height(24.dp)) }
             }
+
+            // ---- schedule rows ----
+            items?.let { list ->
+                if (list.isEmpty()) {
+                    item(key = "empty-day") {
+                        Text(
+                            "Nothing scheduled for this day.",
+                            color = arcane.text2,
+                            fontSize = 14.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),
+                        )
+                    }
+                } else {
+                    items(list.size, key = { "${list[it].media?.id ?: 0}-${list[it].episode}-$it" }) { i ->
+                        ScheduleRow(list[i], now, onOpenAnime)
+                    }
+                }
+            }
+
+            item(key = "bottom-spacer") { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
 
+/** one airing row — local HH:MM + aired/upcoming, 168dp cover with EP badge, info. */
 @Composable
-private fun ScheduleRow(entry: CalendarEntry, onOpenAnime: (Int) -> Unit) {
+private fun ScheduleRow(
+    edge: AiringScheduleEdge,
+    nowMs: Long,
+    onOpenAnime: (Int) -> Unit,
+) {
     val arcane = LocalArcaneColors.current
-    val hh = entry.local.hour
-    val mm = entry.local.minute
+    val media = edge.media ?: return
+    val ldt = Instant.fromEpochSeconds(edge.airingAt).toLocalDateTime(TimeZone.currentSystemDefault())
+    val time = "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
+    val aired = edge.airingAt * 1000 <= nowMs
+
     Row(
-        Modifier.fillMaxWidth().clickable { if (entry.mediaId > 0) onOpenAnime(entry.mediaId) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // exact local time
+        // time column
         Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(time, color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(
-                com.arcane.player.twoDigits(hh) + ":" + com.arcane.player.twoDigits(mm),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            )
-            Text(
-                if (entry.aired) "AIRED" else "UPCOMING",
-                color = if (entry.aired) YTGreen else arcane.secondaryText,
-                fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
+                if (aired) "aired" else "upcoming",
+                color = if (aired) Color(0xFF34D399) else arcane.text2,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
+        // cover + EP badge
         Box(
-            Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+            Modifier
+                .width(168.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2)
+                .clickable { onOpenAnime(media.id) },
         ) {
             AsyncImage(
-                model = entry.cover,
-                contentDescription = entry.title,
+                media.coverImage.best(),
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().background(arcane.chipBg),
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                "EP ${edge.episode}",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
-        Column(Modifier.padding(start = 12.dp)) {
+        // info
+        Column(Modifier.weight(1f)) {
             Text(
-                entry.title,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                media.title.display(),
+                color = arcane.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 21.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { onOpenAnime(media.id) },
             )
             Text(
-                "Episode ${entry.episode}",
-                color = if (entry.aired) YTGreen else YTRed,
-                fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                "${compact(media.popularity)} views • ${media.studios?.main()?.firstOrNull() ?: "Unknown Studio"}",
+                color = arcane.text2,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                stripHtml(media.description).take(90) + "\u2026",
+                color = arcane.text2,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
     }

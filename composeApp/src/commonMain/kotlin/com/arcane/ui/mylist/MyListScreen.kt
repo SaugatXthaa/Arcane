@@ -1,555 +1,466 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-
 package com.arcane.ui.mylist
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
+import com.arcane.core.store.ListStatus
 import com.arcane.core.store.Lists
 import com.arcane.core.store.LocalListEntry
+import com.arcane.core.store.nowMs
 import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.core.theme.YTRed
+import com.arcane.ui.components.LocalToast
+import com.arcane.ui.components.WebChip
+import com.arcane.ui.components.WebIcon
+import com.arcane.ui.components.rememberScrollHide
+import kotlinx.coroutines.launch
 
 /**
- * Library — redesigned after SCANCORE's LibraryPage:
- * media switcher (Anime / Manga), search + sort + view toolbar,
- * category chips with counts (All / Watching / Plan to watch / On hold /
- * Completed / Dropped), CoverCard grid with the 4 px white continue bar,
- * compact grid with title-in-cover, list rows, and a long-press context
- * menu (move to list / remove). Everything else stays ARCANE's own dark
- * YouTube-style design.
+ * My List — web /my-list parity. "My List" h1 + Import / export pill,
+ * status chips with live counts (All / Watching / Plan to watch / Completed /
+ * On hold / Dropped), 2-column EntryCard grid (16:9 cover, EP badge, status
+ * pill, bottom progress bar, score/episode meta, "Watched next episode"),
+ * per-card overflow menu (move to status / score 0-10 / remove) and the
+ * AniList sync hook when a token is present.
  */
 
-private data class LibEntry(
-    val entry: LocalListEntry,
-    val progressPct: Float,
-    val progressLabel: String,
+private val TABS = listOf(
+    "all" to "All",
+    "watching" to "Watching",
+    "plan" to "Plan to watch",
+    "completed" to "Completed",
+    "on_hold" to "On hold",
+    "dropped" to "Dropped",
 )
+
+/** web statusPillClass text colors (SaveToList.tsx). */
+private fun statusTextColor(s: String): Color = when (s) {
+    "watching" -> Color(0xFF22C55E)      // green-500
+    "completed" -> Color(0xFF60A5FA)     // blue-400
+    "plan" -> Color(0xFFEAB308)          // yellow-500
+    "on_hold" -> Color(0xFFFB923C)       // orange-400
+    "dropped" -> Color(0xFFF87171)       // red-400
+    "rewatching" -> Color(0xFFC084FC)    // purple-400
+    else -> Color(0xFF22C55E)
+}
+
+/** web statusPillClass backgrounds — {color}-700/20 family at 20% alpha. */
+private fun statusBgColor(s: String): Color = when (s) {
+    "watching" -> Color(0x3315803D)      // green-700 20%
+    "completed" -> Color(0x331D4ED8)     // blue-700 20%
+    "plan" -> Color(0x33CA8A04)          // yellow-600 20%
+    "on_hold" -> Color(0x33EA580C)       // orange-600 20%
+    "dropped" -> Color(0x33B91C1C)       // red-700 20%
+    "rewatching" -> Color(0x337E22CE)    // purple-700 20%
+    else -> Color(0x3315803D)
+}
+
+/** web status → AniList MediaListStatus. */
+private fun anilistStatus(web: String): String = when (web) {
+    "watching" -> "CURRENT"
+    "completed" -> "COMPLETED"
+    "plan" -> "PLANNING"
+    "on_hold" -> "PAUSED"
+    "dropped" -> "DROPPED"
+    "rewatching" -> "REPEATING"
+    else -> "CURRENT"
+}
 
 @Composable
 fun MyListScreen(
     onOpenAnime: (Int) -> Unit,
-    onOpenManga: (String) -> Unit = {},
+    onOpenManga: (String) -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onOpenImportExport: () -> Unit,
+    onScrollHide: (Boolean) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
-    var media by remember { mutableStateOf("anime") }          // anime | manga
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("updates") }         // updates|recent|title|unread
-    var view by remember { mutableStateOf("grid") }            // grid|compact|list
-    var category by remember { mutableStateOf("all") }
-    var all by remember { mutableStateOf(Lists.all()) }
-    var menuFor by remember { mutableStateOf<LocalListEntry?>(null) }
-    var sortMenu by remember { mutableStateOf(false) }
-    var viewMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val hideState = rememberScrollHide(listState)
+    LaunchedEffect(hideState.hidden) { onScrollHide(hideState.hidden) }
 
-    LaunchedEffect(Unit) { all = Lists.all() }
+    var tab by remember { mutableStateOf("all") }
+    var entries by remember { mutableStateOf(Lists.all()) }
+    fun refresh() { entries = Lists.all() }
 
-    val entries = remember(all, media, query, sort, category) {
-        buildLibrary(all, media, query, sort, category)
+    val counts = remember(entries) {
+        val c = mutableMapOf<String, Int>("all" to entries.size)
+        for (e in entries) {
+            val s = ListStatus.normalize(e.status)
+            c[s] = (c[s] ?: 0) + 1
+        }
+        c
     }
+    val sorted = remember(entries, tab) {
+        entries
+            .filter { tab == "all" || ListStatus.normalize(it.status) == tab }
+            .sortedByDescending { it.updatedAt }
+    }
+    val rows = remember(sorted) { sorted.chunked(2) }
 
-    val animeCount = all.count { it.type != "MANGA" }
-    val mangaCount = all.count { it.type == "MANGA" }
-
-    val categories = listOf(
-        "all" to "All",
-        "watching" to (if (media == "anime") "Watching" else "Reading"),
-        "planning" to (if (media == "anime") "Plan to watch" else "Plan to read"),
-        "paused" to "On hold",
-        "completed" to "Completed",
-        "dropped" to "Dropped",
-    )
-
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        Column(Modifier.fillMaxSize()) {
-            // ---- PageHeader ----
-            Column(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) {
-                Text(
-                    "Library",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                )
-                val subtitle = if (media == "anime") "$animeCount saved" else "$mangaCount saved"
-                Text(subtitle, color = arcane.secondaryText, fontSize = 13.sp)
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 58.dp, bottom = 96.dp),
+        ) {
+            // ---- header row: "My List" + Import / export pill ----
+            item(key = "header") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "My List",
+                        color = arcane.text,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "Import / export",
+                        color = arcane.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(arcane.surface)
+                            .clickable { onOpenImportExport() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(10.dp))
 
-            // ---- media switcher (Segmented) ----
-            Row(
-                Modifier.padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(50))
-                    .background(arcane.chipBg),
-            ) {
-                listOf("anime" to "Anime", "manga" to "Manga").forEach { (id, label) ->
-                    val selected = media == id
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-                            .combinedClickable(onClick = { media = id })
-                            .padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center,
+            // ---- status chips with live counts ----
+            item(key = "tabs") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TABS.forEach { (id, label) ->
+                        val count = counts[id] ?: 0
+                        val text = if (count > 0) "$label ($count)" else label
+                        WebChip(label = text, active = tab == id) { tab = id }
+                    }
+                }
+            }
+
+            if (sorted.isEmpty()) {
+                // ---- empty state ----
+                item(key = "empty") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 96.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            label,
-                            color = if (selected)
-                                MaterialTheme.colorScheme.background
-                            else MaterialTheme.colorScheme.onBackground,
-                            fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // ---- toolbar: search + sort + view (scancore phone layout) ----
-            Row(
-                Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.weight(1f)
-                        .clip(RoundedCornerShape(50))
-                        .background(arcane.chipBg)
-                        .padding(horizontal = 14.dp, vertical = 0.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🔍", color = arcane.secondaryText, fontSize = 13.sp)
-                        androidx.compose.foundation.text.BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 13.sp,
-                            ),
-                            cursorBrush = Brush.verticalGradient(listOf(YTRed, YTRed)),
-                            decorationBox = { inner ->
-                                Box {
-                                    if (query.isEmpty()) {
-                                        Text(
-                                            "Filter library",
-                                            color = arcane.secondaryText, fontSize = 13.sp,
-                                        )
-                                    }
-                                    inner()
-                                }
-                            },
-                            modifier = Modifier.padding(start = 8.dp).padding(vertical = 10.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                ToolbarButton("↕") { sortMenu = true }
-                Spacer(Modifier.width(8.dp))
-                ToolbarButton(if (view == "grid") "▦" else if (view == "compact") "⊞" else "☰") { viewMenu = true }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // ---- category chips (scancore ChipRow) ----
-            Row(
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Spacer(Modifier.width(8.dp))
-                categories.forEach { (id, label) ->
-                    val count = all.count {
-                        val isManga = it.type == "MANGA"
-                        (if (media == "anime") !isManga else isManga) &&
-                            (id == "all" || it.status == id || (id == "watching" && it.status == "rewatching"))
-                    }
-                    Chip2(
-                        label = label,
-                        detail = count.toString(),
-                        selected = category == id,
-                        onClick = { category = id },
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-
-            // ---- content ----
-            if (entries.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("☰", color = arcane.secondaryText, fontSize = 40.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            if (query.isNotEmpty()) "Nothing matches"
-                            else "Nothing saved here yet",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                            "Your list is empty",
+                            color = arcane.text,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            "Open any series page and choose a list to keep it here.",
-                            color = arcane.secondaryText, fontSize = 12.5.sp,
-                            modifier = Modifier.padding(top = 6.dp),
+                            "Save anime with the \u201CSave\u201D button on any watch page. Your progress, statuses and scores stay on this device.",
+                            color = arcane.text2,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 12.dp).padding(horizontal = 24.dp),
                         )
-                    }
-                }
-            } else when (view) {
-                "list" -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(entries, key = { it.entry.mediaId.toString() + it.entry.type }) { e ->
-                        ListRow(e) { openEntry(e, onOpenAnime, onOpenManga) }
-                    }
-                    item { Spacer(Modifier.height(24.dp)) }
-                }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(if (view == "grid") 2 else 3),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(entries, key = { it.entry.mediaId.toString() + it.entry.type }) { e ->
-                        CoverCard(e, compact = view == "compact", onLongPress = { menuFor = e.entry }) {
-                            openEntry(e, onOpenAnime, onOpenManga)
+                        Box(
+                            Modifier
+                                .padding(top = 24.dp)
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(arcane.brand)
+                                .clickable { }
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                "Find something to watch",
+                                color = arcane.brandText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
                     }
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
-                        Spacer(Modifier.height(24.dp))
+                }
+            } else {
+                // ---- 2-column EntryCard grid (chunked rows) ----
+                items(rows.size, key = { "row-$it" }) { i ->
+                    val pair = rows[i]
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 32.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        EntryCard(pair[0], Modifier.weight(1f), onOpenAnime, onOpenDetail) { refresh() }
+                        if (pair.size > 1) {
+                            EntryCard(pair[1], Modifier.weight(1f), onOpenAnime, onOpenDetail) { refresh() }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        // ---- long-press context menu (scancore SeriesMenu) ----
-        menuFor?.let { target ->
-            Box(
-                Modifier.fillMaxSize()
-                    .background(Color(0x66000000))
-                    .combinedClickable(onClick = { menuFor = null }),
-            )
-            androidx.compose.material3.Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.Center).width(260.dp),
-            ) {
-                Column(Modifier.padding(vertical = 6.dp)) {
-                    Text(
-                        target.title.ifEmpty { "Series" },
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                    categories.filter { it.first != "all" }.forEach { (id, label) ->
-                        Text(
-                            "Move to $label",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 14.sp,
-                            modifier = Modifier.fillMaxWidth()
-                                .combinedClickable {
-                                    Lists.upsert(target.copy(status = id, updatedAt = com.arcane.core.store.nowMs()))
-                                    all = Lists.all()
-                                    menuFor = null
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
-                    Text(
-                        "Remove from library",
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp,
-                        modifier = Modifier.fillMaxWidth()
-                            .combinedClickable {
-                                Lists.remove(target.mediaId, target.type)
-                                all = Lists.all()
-                                menuFor = null
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+/** web EntryCard — cover, badges, progress bar, meta, next-episode button, overflow menu. */
+@Composable
+private fun EntryCard(
+    entry: LocalListEntry,
+    modifier: Modifier = Modifier,
+    onOpenAnime: (Int) -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onUpdated: () -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val status = ListStatus.normalize(entry.status)
+
+    fun update(transform: (LocalListEntry) -> LocalListEntry) {
+        val next = transform(entry).copy(updatedAt = nowMs())
+        Lists.upsert(next)
+        // optional AniList sync when signed in (web pushEntryChange)
+        if (com.arcane.data.anilist.anilistToken != null) {
+            scope.launch {
+                runCatching {
+                    com.arcane.data.anilist.saveMediaListEntry(
+                        next.mediaId,
+                        anilistStatus(ListStatus.normalize(next.status)),
+                        next.progress,
                     )
                 }
             }
         }
-
-        // ---- sort menu ----
-        androidx.compose.material3.DropdownMenu(
-            expanded = sortMenu,
-            onDismissRequest = { sortMenu = false },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 150.dp, end = 12.dp),
-        ) {
-            listOf(
-                "updates" to "New chapters first",
-                "recent" to if (media == "anime") "Recently watched" else "Recently read",
-                "title" to "Title A–Z",
-                "unread" to if (media == "anime") "Most episodes" else "Most unread",
-            ).forEach { (id, label) ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = {
-                        Text(
-                            label,
-                            color = if (sort == id) YTRed else MaterialTheme.colorScheme.onBackground,
-                            fontSize = 14.sp,
-                        )
-                    },
-                    onClick = { sort = id; sortMenu = false },
-                )
-            }
-        }
-        // ---- view menu ----
-        androidx.compose.material3.DropdownMenu(
-            expanded = viewMenu,
-            onDismissRequest = { viewMenu = false },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 150.dp, end = 12.dp),
-        ) {
-            listOf("grid" to "Grid", "compact" to "Compact grid", "list" to "List").forEach { (id, label) ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = {
-                        Text(
-                            label,
-                            color = if (view == id) YTRed else MaterialTheme.colorScheme.onBackground,
-                            fontSize = 14.sp,
-                        )
-                    },
-                    onClick = { view = id; viewMenu = false },
-                )
-            }
-        }
+        onUpdated()
     }
-}
 
-private fun openEntry(e: LibEntry, onOpenAnime: (Int) -> Unit, onOpenManga: (String) -> Unit) {
-    if (e.entry.type == "MANGA") onOpenManga(e.entry.mediaId.toString())
-    else onOpenAnime(e.entry.mediaId)
-}
+    val progressFraction =
+        (entry.progress.toFloat() / (if (entry.episodes > 0) entry.episodes else 9999)).coerceIn(0f, 1f)
+    val epLabel = if (entry.episodes > 0) entry.episodes.toString() else "?"
 
-@Composable
-private fun ToolbarButton(icon: String, onClick: () -> Unit) {
-    val arcane = LocalArcaneColors.current
-    Box(
-        Modifier.size(40.dp)
-            .clip(RoundedCornerShape(50))
-            .background(arcane.chipBg)
-            .combinedClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(icon, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp)
-    }
-}
-
-/** scancore Chip — pill with label + faint detail counter. */
-@Composable
-private fun Chip2(label: String, detail: String, selected: Boolean, onClick: () -> Unit) {
-    val arcane = LocalArcaneColors.current
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) MaterialTheme.colorScheme.onBackground else arcane.chipBg)
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            label,
-            color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
-            fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        )
-        Text(
-            detail,
-            color = if (selected) MaterialTheme.colorScheme.background.copy(alpha = 0.7f) else arcane.secondaryText,
-            fontSize = 11.sp,
-        )
-    }
-}
-
-/** scancore CoverCard — 1.5 cover, +N badge, white continue bar, title below. */
-@Composable
-private fun CoverCard(e: LibEntry, compact: Boolean, onLongPress: () -> Unit, onClick: () -> Unit) {
-    val arcane = LocalArcaneColors.current
-    Column {
+    Column(modifier) {
+        // ---- cover ----
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(1.5f)
-                .clip(RoundedCornerShape(if (compact) 10.dp else 14.dp))
-                .background(arcane.chipBg)
-                .combinedClickable(onClick = onClick, onLongClick = onLongPress),
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2)
+                .clickable { onOpenAnime(entry.mediaId) },
         ) {
             AsyncImage(
-                model = e.entry.cover,
-                contentDescription = e.entry.title,
+                entry.cover,
+                contentDescription = entry.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            // continue bar — 4 px white on scrim (scancore)
-            if (e.progressPct > 0f) {
+            // {progress}/{episodes||?} EP — bottom-right
+            Text(
+                "${entry.progress}/$epLabel EP",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            // status pill — top-left
+            Text(
+                ListStatus.label(status),
+                color = statusTextColor(status),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 6.dp, top = 6.dp)
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(statusBgColor(status))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+            // bottom progress bar — brand on white/30
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(Color(0x4DFFFFFF)),
+            ) {
                 Box(
-                    Modifier.align(Alignment.BottomStart)
-                        .padding(8.dp)
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x73000000)),
-                ) {
-                    Box(
-                        Modifier.fillMaxHeight()
-                            .fillMaxWidth(e.progressPct.coerceIn(0.04f, 1f))
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White),
-                    )
-                }
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progressFraction)
+                        .background(arcane.brand),
+                )
             }
-            // title inside cover — compact grid (scancore gradient overlay)
-            if (compact) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color(0xD1000000)))
-                        )
-                        .align(Alignment.BottomCenter)
-                        .padding(8.dp),
+        }
+
+        // ---- title / meta / actions ----
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    color = arcane.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 22.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { onOpenDetail(entry.mediaId) },
+                )
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (entry.score > 0) {
+                        Text("\u2605", color = arcane.text2, fontSize = 13.sp)
+                        Spacer(Modifier.width(3.dp))
+                        Text("${entry.score}", color = arcane.text2, fontSize = 13.sp)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text("Ep ${entry.progress}", color = arcane.text2, fontSize = 13.sp)
+                }
+                Row(
+                    Modifier
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(arcane.surface)
+                        .clickable { update { it.copy(progress = it.progress + 1) } }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    WebIcon("plus", size = 14.dp, color = arcane.text)
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        e.entry.title.ifEmpty { "Series" },
-                        color = Color.White,
-                        fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        "Watched next episode",
+                        color = arcane.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
-        }
-        if (!compact) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                e.entry.title.ifEmpty { "Series" },
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                e.progressLabel,
-                color = arcane.secondaryText,
-                fontSize = 12.5.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
+            Box(
+                Modifier
+                    .padding(start = 4.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable { menuOpen = !menuOpen },
+                contentAlignment = Alignment.Center,
+            ) {
+                WebIcon("more-vertical", size = 18.dp, color = arcane.text)
+            }
 
-/** scancore CoverList row — 80 dp, 7-radius cover, 3 px monochrome bar. */
-@Composable
-private fun ListRow(e: LibEntry, onClick: () -> Unit) {
-    val arcane = LocalArcaneColors.current
-    Row(
-        Modifier.fillMaxWidth()
-            .combinedClickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(46.dp).height(64.dp).clip(RoundedCornerShape(7.dp))) {
-            AsyncImage(
-                model = e.entry.cover,
-                contentDescription = e.entry.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().background(arcane.chipBg),
-            )
-        }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(
-                e.entry.title.ifEmpty { "Series" },
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                e.progressLabel,
-                color = arcane.secondaryText, fontSize = 12.5.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (e.progressPct > 0f) {
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier.width(220.dp).height(3.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(Color(0x1FFFFFFF)),
+            // ---- overflow menu (move to / score / remove) ----
+            if (menuOpen) {
+                Popup(
+                    alignment = Alignment.TopEnd,
+                    offset = with(density) { IntOffset(0, 38.dp.roundToPx()) },
+                    onDismissRequest = { menuOpen = false },
+                    properties = PopupProperties(focusable = true),
                 ) {
-                    Box(
-                        Modifier.fillMaxHeight()
-                            .fillMaxWidth(e.progressPct.coerceIn(0.04f, 1f))
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(MaterialTheme.colorScheme.onBackground),
-                    )
+                    Column(
+                        Modifier
+                            .width(208.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (arcane.isDark) Color(0xEE1C1C1C) else Color(0xEEFFFFFF))
+                            .border(0.5.dp, arcane.line, RoundedCornerShape(12.dp))
+                            .padding(vertical = 8.dp),
+                    ) {
+                        ListStatus.ALL.filter { it != status }.forEach { s ->
+                            Text(
+                                "Move to ${ListStatus.label(s)}",
+                                color = arcane.text,
+                                fontSize = 14.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        update { it.copy(status = s) }
+                                        menuOpen = false
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(arcane.line),
+                        )
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text("Score", color = arcane.text2, fontSize = 12.sp)
+                            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(0, 2, 4, 6, 8, 10).forEach { s ->
+                                    Box(
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(if (entry.score == s) arcane.brand else arcane.surface2)
+                                            .clickable {
+                                                update { it.copy(score = s) }
+                                                menuOpen = false
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "$s",
+                                            color = if (entry.score == s) arcane.brandText else arcane.text,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(arcane.line),
+                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    Lists.remove(entry.mediaId)
+                                    toast.show("Removed from your list")
+                                    menuOpen = false
+                                    onUpdated()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            WebIcon("trash-2", size = 15.dp, color = Color(0xFFF87171))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Remove from list", color = Color(0xFFF87171), fontSize = 14.sp)
+                        }
+                    }
                 }
             }
         }
-    }
-}
-
-/* ---------------- data shaping ---------------- */
-
-private fun buildLibrary(
-    all: List<LocalListEntry>,
-    media: String,
-    query: String,
-    sort: String,
-    category: String,
-): List<LibEntry> {
-    val scoped = all.filter { entry ->
-        val isManga = entry.type == "MANGA"
-        val inMedia = if (media == "anime") !isManga else isManga
-        val inCategory = category == "all" ||
-            entry.status == category ||
-            (category == "watching" && entry.status == "rewatching")
-        val inQuery = query.isBlank() ||
-            entry.title.contains(query, ignoreCase = true)
-        inMedia && inCategory && inQuery
-    }
-    val shaped = scoped.map { entry ->
-        // real continue-progress from local watch history (anime) / reader (manga)
-        val pct = if (entry.type == "MANGA") {
-            // chapter totals vary per source — continue bar shows for anime only
-            val mp = com.arcane.ui.manga.MangaReaderStore.progressFor(entry.mediaId.toString())
-            0f
-        } else {
-            val wp = com.arcane.core.store.Progress.all()
-                .filter { it.anilistId == entry.mediaId }
-                .maxByOrNull { it.updatedAt }
-            if (wp != null && wp.durationSec > 0) {
-                (wp.positionSec / wp.durationSec).toFloat().coerceIn(0f, 1f)
-            } else 0f
-        }
-        val label = when {
-            entry.progress <= 0 -> if (entry.type == "MANGA") "Manga" else "Anime"
-            entry.type == "MANGA" -> "Chapter ${entry.progress}"
-            else -> "Episode ${entry.progress}"
-        }
-        LibEntry(entry, pct, label)
-    }
-    return when (sort) {
-        "recent" -> shaped.sortedByDescending { it.entry.updatedAt }
-        "title" -> shaped.sortedBy { it.entry.title.lowercase() }
-        "unread" -> shaped.sortedByDescending { it.entry.progress }
-        else -> shaped.sortedByDescending { it.entry.updatedAt }   // updates
     }
 }

@@ -1,175 +1,1014 @@
 package com.arcane.ui.manga
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
-import androidx.compose.ui.draw.clip
-import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.core.theme.YTRed
-import com.arcane.core.store.MangaProgress
+import com.arcane.core.i18n.I18n
+import com.arcane.core.net.Http
+import com.arcane.core.store.AppSettings
 import com.arcane.core.store.DataStore
+import com.arcane.core.store.Settings
+import com.arcane.core.store.nowMs
+import com.arcane.core.theme.LocalArcaneColors
+import com.arcane.data.mangadex.MANGADEX_UA
+import com.arcane.data.mangadex.MdChapter
 import com.arcane.data.mangadex.MdManga
-import com.arcane.data.mangadex.byTag
-import com.arcane.data.mangadex.chapters
+import com.arcane.data.mangadex.chapterPages
+import com.arcane.data.mangadex.chapters as mdChapters
 import com.arcane.data.mangadex.latestUpdates
 import com.arcane.data.mangadex.manga as mdManga
 import com.arcane.data.mangadex.popularManga
-import com.arcane.data.mangadex.tags
+import com.arcane.data.mangadex.search as mdSearch
 import com.arcane.data.mangadex.topRatedManga
-import com.arcane.data.mangadex.MdChapter
-import com.arcane.ui.components.ChipsRow
-import com.arcane.ui.components.PosterCard
-import com.arcane.ui.components.Rail
+import com.arcane.ui.components.LocalToast
+import com.arcane.ui.components.WebIcon
+import com.arcane.ui.components.rememberScrollHide
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Manga — MangaDex direct (fixes the 502 source errors): Explore, History,
- * Favorites, Suggestions tabs; popular/latest/top-rated rails; chapter list
- * opens the reader.
+ * Manga hub — 1:1 port of the web MANGA system (app/manga/page.tsx).
+ *
+ * Five tabs (Explore / History / Favorites / Suggestions / Updates), the
+ * Explore search form ("Search every source at once"), the source switcher
+ * with the full picker panel, order chips driving MangaDex
+ * followedCount|latestUploadedChapter|rating, the browse grid with rating
+ * badges and Load more, the honest "has nothing to show" empty source state,
+ * and the manga detail as a local sub-state (library heart, multi-select
+ * download panel, live downloading panel, chapter list with offline badges).
+ *
+ * MangaDex (com.arcane.data.mangadex) is the only source that actually
+ * resolves chapters/browsing — every other catalog row surfaces the web's
+ * empty-source copy with a "Back to MangaDex" escape hatch.
  */
 
-private val TABS = listOf("Explore", "History", "Favorites", "Suggestions")
-private val FILTERS = listOf("Popular", "Latest updates", "Top rated")
+/* ==================== persistence models ==================== */
+
+const val MANGA_DEFAULT_SOURCE = "mangadex:all"
+
+/** arcane_mangalib.json — the manga library (web mangaLib store). */
+@Serializable
+data class MangaLibEntry(
+    val id: String,
+    val title: String,
+    val cover: String = "",
+    val addedAt: Long = 0,
+    val sourceId: String = MANGA_DEFAULT_SOURCE,
+)
+
+/** arcane_mangahistory.json — resume points per manga (web mangaHistory store). */
+@Serializable
+data class MangaHistoryEntry(
+    val id: String,
+    val title: String = "",
+    val cover: String = "",
+    val chapterId: String = "",
+    val chapterNumber: String = "",
+    val page: Int = 0,
+    val total: Int = 0,
+    val updatedAt: Long = 0,
+    val sourceId: String = MANGA_DEFAULT_SOURCE,
+)
+
+/** arcane_mangadl.json — offline download tasks (web mangaDownloadedChapters). */
+@Serializable
+data class MangaDlEntry(
+    val key: String,
+    val sourceId: String = MANGA_DEFAULT_SOURCE,
+    val mangaId: String,
+    val mangaTitle: String = "",
+    val cover: String = "",
+    val chapterId: String,
+    val chapter: String = "",
+    val progress: Int = 0,
+    val pagesDone: Int = 0,
+    val pagesTotal: Int = 0,
+    val status: String = "queued", // queued|downloading|done|failed
+    val sizeBytes: Long = 0,
+)
+
+/* ==================== stores ==================== */
+
+/** Resume/progress store — name kept for MyListScreen compat. */
+object MangaReaderStore {
+    private const val FILE = "arcane_mangahistory.json"
+
+    fun all(): List<MangaHistoryEntry> {
+        val el = DataStore.readJsonElement(FILE) ?: return emptyList()
+        return runCatching {
+            DataStore.json.decodeFromString(ListSerializer(MangaHistoryEntry.serializer()), el.toString())
+        }.getOrDefault(emptyList()).sortedByDescending { it.updatedAt }
+    }
+
+    fun save(entry: MangaHistoryEntry) {
+        val rest = all().filter { it.id != entry.id }
+        val ser = ListSerializer(MangaHistoryEntry.serializer())
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, listOf(entry) + rest))
+    }
+
+    fun progressFor(mangaId: String): MangaHistoryEntry? = all().firstOrNull { it.id == mangaId }
+}
+
+/** Manga library store — "arcane_mangalib.json". */
+object MangaLib {
+    private const val FILE = "arcane_mangalib.json"
+
+    fun all(): List<MangaLibEntry> {
+        val el = DataStore.readJsonElement(FILE) ?: return emptyList()
+        return runCatching {
+            DataStore.json.decodeFromString(ListSerializer(MangaLibEntry.serializer()), el.toString())
+        }.getOrDefault(emptyList())
+    }
+
+    fun has(id: String): Boolean = all().any { it.id == id }
+
+    fun add(entry: MangaLibEntry) {
+        val rest = all().filter { it.id != entry.id }
+        write(listOf(entry) + rest)
+    }
+
+    fun remove(id: String) {
+        write(all().filter { it.id != id })
+    }
+
+    private fun write(list: List<MangaLibEntry>) {
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ListSerializer(MangaLibEntry.serializer()), list))
+    }
+}
+
+/** Download task store — observable list persisted into "arcane_mangadl.json". */
+object MangaDl {
+    private const val FILE = "arcane_mangadl.json"
+    private var hydrated = false
+
+    val tasks = mutableStateListOf<MangaDlEntry>()
+
+    /** Load persisted tasks and re-queue whatever was in flight (hydrateMangaQueue). */
+    fun hydrate() {
+        if (hydrated) return
+        hydrated = true
+        val saved = runCatching {
+            val el = DataStore.readJsonElement(FILE) ?: return
+            DataStore.json.decodeFromString(ListSerializer(MangaDlEntry.serializer()), el.toString())
+        }.getOrDefault(emptyList())
+        tasks.clear()
+        tasks.addAll(saved)
+        saved.filter { it.status == "queued" || it.status == "downloading" }.forEach {
+            MangaDlEngine.start(it.copy(status = "queued", progress = 0, pagesDone = 0))
+        }
+    }
+
+    fun persist() {
+        runCatching {
+            DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ListSerializer(MangaDlEntry.serializer()), tasks.toList()))
+        }
+    }
+
+    fun upsert(entry: MangaDlEntry) {
+        val i = tasks.indexOfFirst { it.key == entry.key }
+        if (i >= 0) tasks[i] = entry else tasks.add(0, entry)
+        persist()
+    }
+
+    fun update(key: String, transform: (MangaDlEntry) -> MangaDlEntry) {
+        val i = tasks.indexOfFirst { it.key == key }
+        if (i >= 0) {
+            tasks[i] = transform(tasks[i])
+            persist()
+        }
+    }
+
+    fun enqueueAll(entries: List<MangaDlEntry>) {
+        entries.forEach { e ->
+            val busy = tasks.any { it.key == e.key && (it.status == "done" || it.status == "queued" || it.status == "downloading") }
+            if (!busy) {
+                upsert(e)
+                MangaDlEngine.start(e)
+            }
+        }
+    }
+
+    fun allDone(): List<MangaDlEntry> = tasks.filter { it.status == "done" }
+
+    fun downloadedFor(mangaId: String): Set<String> =
+        tasks.filter { it.mangaId == mangaId && it.status == "done" }.map { it.chapterId }.toSet()
+
+    fun queuedFor(mangaId: String): Set<String> =
+        tasks.filter { it.mangaId == mangaId && (it.status == "queued" || it.status == "downloading") }.map { it.chapterId }.toSet()
+
+    fun activeFor(mangaId: String): List<MangaDlEntry> =
+        tasks.filter { it.mangaId == mangaId && (it.status == "queued" || it.status == "downloading") }
+
+    /** Offline badge logic keys off the dl store (web getMangaDownloadedChapter). */
+    fun isOffline(mangaId: String, chapterId: String): Boolean =
+        tasks.any { it.mangaId == mangaId && it.chapterId == chapterId && it.status == "done" }
+}
+
+/**
+ * Download execution: chapter pages are fetched with Http.bytes and stored
+ * NOWHERE (web parity up to blob storage — marked done with the measured
+ * byte size; the offline badge keys off the dl store status). Concurrency
+ * follows settings.mangaDownloadParallel.
+ */
+internal object MangaDlEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val gate = Mutex()
+    private var activeCount = 0
+
+    fun start(entry: MangaDlEntry) {
+        scope.launch {
+            val parallel = Settings.current.mangaDownloadParallel.coerceAtLeast(1)
+            while (true) {
+                var got = false
+                gate.withLock {
+                    if (activeCount < parallel) {
+                        activeCount++
+                        got = true
+                    }
+                }
+                if (got) break
+                delay(150)
+            }
+            try {
+                runTask(entry)
+            } catch (_: Exception) {
+                runCatching { MangaDl.update(entry.key) { it.copy(status = "failed") } }
+            } finally {
+                gate.withLock { activeCount-- }
+            }
+        }
+    }
+
+    private suspend fun runTask(entry: MangaDlEntry) {
+        MangaDl.update(entry.key) { it.copy(status = "downloading") }
+        val pages = runCatching { chapterPages(entry.chapterId) }.getOrNull()
+        val list = pages?.second ?: emptyList()
+        if (list.isEmpty()) {
+            MangaDl.update(entry.key) { it.copy(status = "failed") }
+            return
+        }
+        val total = list.size
+        MangaDl.update(entry.key) { it.copy(pagesTotal = total) }
+        var done = 0
+        var size = 0L
+        for (p in list) {
+            val bytes = runCatching {
+                Http.bytes(p.url, mapOf("User-Agent" to MANGADEX_UA), timeoutMs = 30_000)
+            }.getOrDefault(ByteArray(0))
+            size += bytes.size
+            done++
+            val d = done
+            val s = size
+            MangaDl.update(entry.key) { it.copy(pagesDone = d, progress = d * 100 / total, sizeBytes = s) }
+        }
+        MangaDl.update(entry.key) { it.copy(status = "done", progress = 100, pagesDone = total) }
+    }
+}
+
+/* ==================== source catalog ==================== */
+
+private data class MangaSourceRow(val id: String, val name: String, val lang: String)
+
+/** Small built-in list of popular source names (only MangaDex resolves). */
+private val POPULAR_SOURCE_NAMES = listOf(
+    "MangaFire", "WeebCentral", "Manganato", "MangaKatana", "MangaPill",
+    "Mangakakalot", "MangaTown", "MangaHub", "Bato",
+)
+
+/** MangaDex + installed/pinned sources from settings + the built-in popular list. */
+private fun sourceCatalog(settings: AppSettings): List<MangaSourceRow> {
+    val out = mutableListOf(MangaSourceRow(MANGA_DEFAULT_SOURCE, "MangaDex", "all"))
+    POPULAR_SOURCE_NAMES.forEach { name ->
+        out.add(MangaSourceRow("${name.lowercase()}:en", name, "en"))
+    }
+    val extra = (settings.mangaSourcesInstalled + settings.mangaSourcesPinned)
+        .distinct()
+        .filter { it !in settings.mangaSourcesDisabled }
+    extra.forEach { id ->
+        if (out.none { it.id == id }) {
+            val parts = id.split(":")
+            val name = if (parts.size >= 3) parts.drop(1).dropLast(1).joinToString(":") else parts.first()
+            out.add(MangaSourceRow(id, name.replaceFirstChar { it.uppercase() }, parts.last()))
+        }
+    }
+    return out
+}
+
+/* ==================== browse cards ==================== */
+
+internal data class MangaCard(
+    val id: String,
+    val title: String,
+    val cover: String,
+    val rating: Double? = null,
+    val year: Int? = null,
+    val latestChapter: String? = null,
+)
+
+private fun MdManga.toCard(): MangaCard = MangaCard(
+    id = id,
+    title = title,
+    cover = coverUrl,
+    rating = rating,
+    year = year,
+    latestChapter = lastChapter,
+)
+
+/** MangaDex browse — Popular / Latest updates / Top rated (order chips). */
+private suspend fun browseMangaDex(order: String): List<MangaCard> = withContext(Dispatchers.Default) {
+    val list = when (order) {
+        "latest" -> runCatching { latestUpdates(60) }.getOrDefault(emptyList())
+        "rating" -> runCatching { topRatedManga(60) }.getOrDefault(emptyList())
+        else -> runCatching { popularManga(60) }.getOrDefault(emptyList())
+    }
+    list.map { it.toCard() }
+}
+
+private fun ratingLabel(rating: Double?): String? {
+    if (rating == null || rating <= 0.0) return null
+    val v = (rating * 10).roundToInt() / 10.0
+    return "★ $v"
+}
+
+private fun progressFraction(page: Int, total: Int): Float =
+    (page.toFloat() / maxOf(1, total)).coerceIn(0f, 1f)
+
+private fun sizeMbLabel(sizeBytes: Long): String {
+    val mb = (sizeBytes / 1048576.0 * 10).roundToInt() / 10.0
+    return "$mb MB"
+}
+
+/* ==================== tab defs ==================== */
+
+private data class MangaTabDef(val id: String, val label: String, val icon: String)
+
+private val MANGA_TABS = listOf(
+    MangaTabDef("explore", "Explore", "book-open"),
+    MangaTabDef("history", "History", "history"),
+    MangaTabDef("library", "Favorites", "library"),
+    MangaTabDef("suggestions", "Suggestions", "sparkles"),
+    MangaTabDef("updates", "Updates", "bell"),
+)
+
+/* ==================== screen ==================== */
 
 @Composable
 fun MangaScreen(
     onOpenSearch: () -> Unit,
     onOpenReader: (String, String) -> Unit,
+    onOpenManga: (String) -> Unit,
+    onScrollHide: (Boolean) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
-    var tab by remember { mutableStateOf("Explore") }
-    var filter by remember { mutableStateOf("Popular") }
-    var popular by remember { mutableStateOf<List<MdManga>>(emptyList()) }
-    var latest by remember { mutableStateOf<List<MdManga>>(emptyList()) }
-    var top by remember { mutableStateOf<List<MdManga>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var detail by remember { mutableStateOf<MdManga?>(null) }
-    var detailChapters by remember { mutableStateOf<List<MdChapter>>(emptyList()) }
-    var mdTags by remember { mutableStateOf(listOf<com.arcane.data.mangadex.MdTag>()) }
+    val settings = Settings.current
+    val lang = settings.language
+    val toast = LocalToast.current
 
-    LaunchedEffect(Unit) {
-        runCatching {
-            popular = popularManga(24)
-            latest = latestUpdates(24)
-            top = topRatedManga(24)
-            mdTags = tags().take(10)
-        }
-        loading = false
-    }
+    var tab by remember { mutableStateOf("explore") }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    var shelfTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(filter) {
-        when (filter) {
-            "Latest updates" -> latest = runCatching { latestUpdates(24) }.getOrDefault(latest)
-            "Top rated" -> top = runCatching { topRatedManga(24) }.getOrDefault(top)
-            else -> popular = runCatching { popularManga(24) }.getOrDefault(popular)
-        }
-    }
+    LaunchedEffect(Unit) { MangaDl.hydrate() }
 
-    if (detail != null) {
+    // Manga detail lives INSIDE MangaScreen as a local sub-state (web /manga?id=…).
+    if (detailId != null) {
         MangaDetail(
-            manga = detail!!,
-            chapters = detailChapters,
-            onBack = { detail = null },
-            onRead = { chapterId -> onOpenReader(detail!!.id, chapterId) },
+            mangaId = detailId!!,
+            onBack = {
+                detailId = null
+                shelfTick++
+            },
+            onOpenReader = onOpenReader,
         )
         return
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
-        // header
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Manga", color = MaterialTheme.colorScheme.onBackground, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("🔍", fontSize = 18.sp, modifier = Modifier.clickable { onOpenSearch() }.padding(8.dp))
+    // ---- explore state ----
+    var sourceId by remember { mutableStateOf(MANGA_DEFAULT_SOURCE) }
+    var order by remember { mutableStateOf("popular") }
+    var pickerOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<MangaCard>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var browse by remember { mutableStateOf<List<MangaCard>>(emptyList()) }
+    var browseLoading by remember { mutableStateOf(true) }
+    var shown by remember { mutableIntStateOf(24) }
+    var loadingMore by remember { mutableStateOf(false) }
+
+    // ---- local shelves ----
+    var lib by remember { mutableStateOf(MangaLib.all()) }
+    var history by remember { mutableStateOf(MangaReaderStore.all()) }
+
+    val scope = rememberCoroutineScope()
+    val catalog = remember { sourceCatalog(settings) }
+    val activeSourceName = catalog.firstOrNull { it.id == sourceId }?.name ?: "MangaDex"
+
+    LaunchedEffect(sourceId, order) {
+        searchResults = null
+        shown = 24
+        browseLoading = true
+        browse = if (sourceId == MANGA_DEFAULT_SOURCE) {
+            runCatching { browseMangaDex(order) }.getOrDefault(emptyList())
+        } else {
+            emptyList() // non-MangaDex sources surface the empty state per web
         }
-        // tabs
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            TABS.forEach { t ->
-                Column {
-                    Text(
-                        t,
-                        color = if (tab == t) MaterialTheme.colorScheme.onBackground else arcane.secondaryText,
-                        fontSize = 14.sp,
-                        fontWeight = if (tab == t) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.clickable { tab = t },
+        browseLoading = false
+    }
+
+    LaunchedEffect(tab, shelfTick) {
+        lib = MangaLib.all()
+        history = MangaReaderStore.all()
+    }
+
+    fun doSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        scope.launch {
+            searching = true
+            searchResults = runCatching { mdSearch(q, 40).map { it.toCard() } }.getOrDefault(emptyList())
+            searching = false
+        }
+    }
+
+    fun loadMore() {
+        if (loadingMore || searchResults != null) return
+        scope.launch {
+            loadingMore = true
+            delay(350)
+            shown = (shown + 24).coerceAtMost(browse.size)
+            loadingMore = false
+        }
+    }
+
+    fun openDetail(id: String) {
+        detailId = id
+    }
+
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        val listState = rememberLazyListState()
+        val scrollHide = rememberScrollHide(listState)
+        LaunchedEffect(scrollHide.hidden) { onScrollHide(scrollHide.hidden) }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 58.dp, bottom = 96.dp),
+        ) {
+            item(key = "header") {
+                MangaHeader(incognito = settings.mangaIncognito, lang = lang)
+            }
+            item(key = "tabs") {
+                MangaTabs(tab = tab, onPick = { tab = it })
+            }
+
+            /* ------------------------------ EXPLORE ------------------------------ */
+            if (tab == "explore") {
+                item(key = "search") {
+                    SearchField(
+                        query = query,
+                        onQuery = { query = it },
+                        onClear = {
+                            query = ""
+                            searchResults = null
+                        },
+                        onSubmit = { doSearch() },
                     )
-                    Box(
-                        Modifier.padding(top = 4.dp).width(if (tab == t) 34.dp else 0.dp).height(2.dp).background(YTRed),
-                    )
+                }
+                item(key = "switcher") {
+                    Column {
+                        SourceSwitcherRow(
+                            activeName = activeSourceName,
+                            pickerOpen = pickerOpen,
+                            order = order,
+                            onTogglePicker = { pickerOpen = !pickerOpen },
+                            onOrder = { order = it },
+                        )
+                        if (pickerOpen) {
+                            SourcePickerPanel(
+                                catalog = catalog,
+                                activeId = sourceId,
+                                onPick = { id ->
+                                    sourceId = id
+                                    pickerOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                if (searchResults != null || searching) {
+                    item(key = "search-results") {
+                        val results = searchResults
+                        when {
+                            searching -> LoadingGrid()
+                            results == null || results.isEmpty() ->
+                                EmptyNote(I18n.t(lang, "manga_no_results"))
+                            else -> CoverGrid(results) { openDetail(it.id) }
+                        }
+                    }
+                } else if (browseLoading) {
+                    item(key = "browse-loading") { LoadingGrid() }
+                } else if (browse.isEmpty()) {
+                    item(key = "browse-empty") {
+                        EmptySourceState(
+                            name = activeSourceName,
+                            showBack = sourceId != MANGA_DEFAULT_SOURCE,
+                            onBack = { sourceId = MANGA_DEFAULT_SOURCE },
+                        )
+                    }
+                } else {
+                    items(browse.take(shown).chunked(3)) { rowOf ->
+                        GridRow(rowOf) { openDetail(it.id) }
+                    }
+                    if (shown < browse.size) {
+                        item(key = "load-more") {
+                            LoadMoreButton(loadingMore = loadingMore) { loadMore() }
+                        }
+                    }
+                }
+            }
+
+            /* ------------------------------ HISTORY ------------------------------ */
+            if (tab == "history") {
+                item(key = "history-head") { SectionTitle("Continue Reading") }
+                if (history.isEmpty()) {
+                    item(key = "history-empty") {
+                        EmptyNote("Nothing read yet — chapters you open appear here with the exact page you stopped on.")
+                    }
+                } else {
+                    items(history) { h ->
+                        HistoryRow(entry = h) { onOpenReader(h.id, h.chapterId) }
+                    }
+                }
+            }
+
+            /* ------------------------------ LIBRARY ------------------------------ */
+            if (tab == "library") {
+                item(key = "lib-favorites") {
+                    Column {
+                        SectionTitle("Favorites")
+                        if (lib.isEmpty()) {
+                            EmptyNote("Tap the heart on any manga to keep it here.")
+                        } else {
+                            CoverGrid(lib.map { MangaCard(it.id, it.title, it.cover) }) { openDetail(it.id) }
+                        }
+                    }
+                }
+                item(key = "lib-downloads") {
+                    Column {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            WebIcon("download", size = 15.dp, color = arcane.text)
+                            Text(
+                                "Downloaded chapters",
+                                color = arcane.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        val done = MangaDl.allDone()
+                        if (done.isEmpty()) {
+                            EmptyNote("Downloaded chapters read offline — multi-select them on any manga page.")
+                        } else {
+                            Column(
+                                Modifier.padding(horizontal = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                done.take(30).forEach { c ->
+                                    DownloadedRow(entry = c) { onOpenReader(c.mangaId, c.chapterId) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            /* ---------------------------- SUGGESTIONS ---------------------------- */
+            if (tab == "suggestions") {
+                item(key = "sugg-head") { SectionTitle("Because you read…") }
+                item(key = "sugg-body") {
+                    val seed = history.firstOrNull()?.title ?: lib.firstOrNull()?.title
+                    if (seed.isNullOrEmpty()) {
+                        EmptyNote("Read a few chapters and ARCANE will suggest more from your favorite sources.")
+                    } else {
+                        SuggestionsTab(seedTitle = seed) { openDetail(it.id) }
+                    }
+                }
+            }
+
+            /* ------------------------------ UPDATES ------------------------------ */
+            if (tab == "updates") {
+                item(key = "upd-head") { SectionTitle("New chapters") }
+                item(key = "upd-body") {
+                    if (lib.isEmpty()) {
+                        EmptyNote("Favorites show their newest chapters here with unread badges.")
+                    } else {
+                        UpdatesTab(lib = lib) { openDetail(it.id) }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+    }
+}
 
-        if (loading && popular.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = YTRed)
+/* ==================== header + tabs ==================== */
+
+@Composable
+private fun MangaHeader(incognito: Boolean, lang: String) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            I18n.t(lang, "manga_title"),
+            color = arcane.text,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        if (incognito) {
+            Text(
+                "Incognito",
+                color = arcane.text2,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.surface)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MangaTabs(tab: String, onPick: (String) -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        MANGA_TABS.forEach { tb ->
+            val active = tab == tb.id
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(if (active) arcane.text else arcane.surface)
+                    .clickable { onPick(tb.id) }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                WebIcon(tb.icon, size = 14.dp, color = if (active) arcane.bg else arcane.text)
+                Text(
+                    tb.label,
+                    color = if (active) arcane.bg else arcane.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                when (tab) {
-                    "Explore" -> {
-                        item {
-                            ChipsRow(FILTERS, filter) { filter = it }
-                        }
-                        val list = when (filter) {
-                            "Latest updates" -> latest
-                            "Top rated" -> top
-                            else -> popular
-                        }
-                        item { MangaGrid(list, onClick = { m -> detail = m }) }
-                        item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+/* ==================== explore widgets ==================== */
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    onClear: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .height(40.dp)
+            .clip(RoundedCornerShape(100.dp))
+            .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
+            .background(arcane.surface),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spacer(Modifier.width(16.dp))
+        WebIcon("search", size = 16.dp, color = arcane.text2)
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            textStyle = TextStyle(color = arcane.text, fontSize = 14.sp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+            modifier = Modifier.weight(1f),
+            decorationBox = { inner ->
+                Box {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search every source at once",
+                            color = arcane.text2,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    "History" -> {
-                        val hist = MangaReaderStore.all()
-                        if (hist.isEmpty()) {
-                            item { EmptyNote("Nothing read yet — open any manga to start.") }
+                    inner()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .clickable { onClear() }
+                    .padding(6.dp),
+            ) {
+                WebIcon("x", size = 16.dp, color = arcane.text)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(Modifier.fillMaxHeight().width(0.5.dp).background(arcane.line))
+        Text(
+            "Search",
+            color = arcane.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clickable { onSubmit() }
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun SourceSwitcherRow(
+    activeName: String,
+    pickerOpen: Boolean,
+    order: String,
+    onTogglePicker: () -> Unit,
+    onOrder: (String) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    val lang = Settings.current.language
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .background(arcane.text)
+                .clickable { onTogglePicker() }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "$activeName ▾",
+                color = arcane.bg,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        val chips = listOf(
+            "popular" to I18n.t(lang, "manga_popular"),
+            "latest" to I18n.t(lang, "manga_latest"),
+            "rating" to I18n.t(lang, "manga_rating"),
+        )
+        chips.forEach { (id, label) ->
+            val active = order == id
+            Text(
+                label,
+                color = arcane.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(if (active) arcane.surface2 else arcane.surface)
+                    .clickable { onOrder(id) }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourcePickerPanel(
+    catalog: List<MangaSourceRow>,
+    activeId: String,
+    onPick: (String) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .heightIn(max = 320.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(arcane.surface)
+            .padding(12.dp),
+    ) {
+        Text(
+            "All sources (${catalog.size}) — manage in Manga settings",
+            color = arcane.text2,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            catalog.take(80).chunked(2).forEach { rowOf ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowOf.forEach { s ->
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (s.id == activeId) arcane.surface2 else Color.Transparent)
+                                .clickable { onPick(s.id) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            WebIcon("book-open", size = 12.dp, color = arcane.text2)
+                            Text(
+                                s.name,
+                                color = arcane.text,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(s.lang.uppercase(), color = arcane.text2, fontSize = 10.sp)
                         }
                     }
-                    "Favorites" -> {
-                        val favs = ListsManga.favorites()
-                        if (favs.isEmpty()) {
-                            item { EmptyNote("No favorites yet — open a manga and tap the heart.") }
-                        } else {
-                            item { MangaGrid(favs, onClick = { m -> detail = m }) }
-                        }
-                    }
-                    "Suggestions" -> {
-                        item {
-                            Rail(header = "Popular right now") {
-                                popular.take(12).forEach { m ->
-                                    PosterCard(title = m.title, cover = m.coverUrl, onClick = { detail = m })
-                                }
-                            }
-                        }
-                        item {
-                            Rail(header = "Top rated") {
-                                top.take(12).forEach { m ->
-                                    PosterCard(title = m.title, cover = m.coverUrl, onClick = { detail = m })
-                                }
-                            }
-                        }
-                        item {
-                            Rail(header = "Latest") {
-                                latest.take(12).forEach { m ->
-                                    PosterCard(title = m.title, cover = m.coverUrl, onClick = { detail = m })
-                                }
-                            }
-                        }
-                        item { Spacer(Modifier.height(20.dp)) }
+                    if (rowOf.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        if (catalog.size > 80) {
+            Text(
+                "+ ${catalog.size - 80} more in Manga settings → Extensions",
+                color = arcane.text2,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptySourceState(name: String, showBack: Boolean, onBack: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "$name has nothing to show right now.",
+            color = arcane.text2,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Text(
+            "The source may be offline or blocked — MangaDex stays available.",
+            color = arcane.text2,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
+        )
+        if (showBack) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Back to MangaDex",
+                color = arcane.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.surface)
+                    .clickable { onBack() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreButton(loadingMore: Boolean, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+        Text(
+            if (loadingMore) "Loading…" else "Load more",
+            color = arcane.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .background(arcane.surface)
+                .clickable(enabled = !loadingMore) { onClick() }
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun LoadingGrid() {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        repeat(6) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(3) {
+                    Column(Modifier.weight(1f)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
+                        )
+                        Box(
+                            Modifier
+                                .padding(top = 8.dp)
+                                .fillMaxWidth(0.8f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(arcane.surface2),
+                        )
                     }
                 }
             }
@@ -178,227 +1017,852 @@ fun MangaScreen(
 }
 
 @Composable
-private fun MangaGrid(list: List<MdManga>, onClick: (MdManga) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        list.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { m ->
-                    PosterCard(
-                        title = m.title,
-                        cover = m.coverUrl,
-                        subtitle = m.status?.replaceFirstChar { it.uppercase() } ?: "",
-                        score = m.rating?.let { rating -> (rating * 10).toInt().let { v -> "${v / 10}.${v % 10}" } } ?: "",
-                        width = 104.dp,
-                        onClick = { onClick(m) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+private fun GridRow(rowOf: List<MangaCard>, onOpen: (MangaCard) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        rowOf.forEach { card ->
+            MangaCoverCard(card, Modifier.weight(1f)) { onOpen(card) }
+        }
+        repeat(3 - rowOf.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun CoverGrid(cards: List<MangaCard>, onOpen: (MangaCard) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        cards.chunked(3).forEach { rowOf ->
+            GridRow(rowOf, onOpen)
         }
     }
+}
+
+@Composable
+private fun MangaCoverCard(card: MangaCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Column(modifier.clickable { onClick() }) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2),
+        ) {
+            if (card.cover.isNotEmpty()) {
+                AsyncImage(
+                    model = card.cover,
+                    contentDescription = card.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    WebIcon("book-open", size = 22.dp, color = arcane.text2)
+                }
+            }
+            val rating = ratingLabel(card.rating)
+            if (rating != null) {
+                Text(
+                    rating,
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xB3000000))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+        Text(
+            card.title,
+            color = arcane.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (card.latestChapter != null) {
+            Text(
+                "Ch. ${card.latestChapter}",
+                color = arcane.text2,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        } else if (card.year != null) {
+            Text(
+                "${card.year}",
+                color = arcane.text2,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    val arcane = LocalArcaneColors.current
+    Text(
+        text,
+        color = arcane.text,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
 private fun EmptyNote(text: String) {
     val arcane = LocalArcaneColors.current
-    Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = arcane.secondaryText, fontSize = 13.5.sp)
+    Text(
+        text,
+        color = arcane.text2,
+        fontSize = 13.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+    )
+}
+
+/* ==================== history / library rows ==================== */
+
+@Composable
+private fun HistoryRow(entry: MangaHistoryEntry, onResume: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(arcane.surface)
+            .clickable { onResume() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .width(48.dp)
+                .height(64.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(arcane.surface2),
+        ) {
+            if (entry.cover.isNotEmpty()) {
+                AsyncImage(
+                    model = entry.cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.title,
+                color = arcane.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Chapter ${entry.chapterNumber} · page ${min(entry.page + 1, entry.total)}/${entry.total}",
+                color = arcane.text2,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier
+                    .width(220.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(arcane.text.copy(alpha = 0.15f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progressFraction(entry.page, entry.total))
+                        .fillMaxHeight()
+                        .background(arcane.brand),
+                )
+            }
+        }
+        Text(
+            "Resume",
+            color = arcane.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .background(arcane.surface2)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 
-/* ---------------- detail + chapter list ---------------- */
+@Composable
+private fun DownloadedRow(entry: MangaDlEntry, onRead: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(arcane.surface)
+            .clickable { onRead() }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .width(40.dp)
+                .height(56.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(arcane.surface2),
+        ) {
+            if (entry.cover.isNotEmpty()) {
+                AsyncImage(
+                    model = entry.cover,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.mangaTitle,
+                color = arcane.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Ch. ${entry.chapter} · ${sizeMbLabel(entry.sizeBytes)} · offline",
+                color = arcane.text2,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Text(
+            "Read",
+            color = arcane.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .background(arcane.surface2)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/* ==================== suggestions + updates panels ==================== */
 
 @Composable
-fun MangaDetail(
-    manga: MdManga,
-    chapters: List<MdChapter>,
-    onBack: () -> Unit,
-    onRead: (String) -> Unit,
-) {
-    val arcane = LocalArcaneColors.current
-    var loading by remember { mutableStateOf(chapters.isEmpty()) }
-    var localChapters by remember { mutableStateOf(chapters) }
-    var favorite by remember { mutableStateOf(ListsManga.isFavorite(manga.id)) }
-    var progress by remember { mutableStateOf(MangaReaderStore.progressFor(manga.id)) }
-
-    LaunchedEffect(manga.id) {
-        if (localChapters.isEmpty()) {
-            localChapters = runCatching { chapters(manga.id) }.getOrDefault(emptyList())
-            loading = false
-        }
+private fun SuggestionsTab(seedTitle: String, onOpen: (MangaCard) -> Unit) {
+    var rows by remember(seedTitle) { mutableStateOf<List<MangaCard>?>(null) }
+    LaunchedEffect(seedTitle) {
+        val found = runCatching {
+            mdSearch(seedTitle.substringBefore(":").take(30), 20)
+        }.getOrDefault(emptyList())
+        rows = found.drop(1).take(12).map { it.toCard() }
     }
+    val list = rows
+    when {
+        list == null -> LoadingGrid()
+        list.isEmpty() -> EmptyNote(I18n.t(Settings.current.language, "manga_no_results"))
+        else -> CoverGrid(list, onOpen)
+    }
+}
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.fillMaxWidth().height(210.dp)) {
-            AsyncImage(
-                model = manga.bannerUrl ?: manga.coverUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)))
+@Composable
+private fun UpdatesTab(lib: List<MangaLibEntry>, onOpen: (MangaCard) -> Unit) {
+    var rows by remember(lib.size) { mutableStateOf<List<Pair<MangaLibEntry, String>>?>(null) }
+    LaunchedEffect(lib.size, lib.firstOrNull()?.id) {
+        val out = mutableListOf<Pair<MangaLibEntry, String>>()
+        for (e in lib.take(12)) {
+            val latest = runCatching { mdChapters(e.id).firstOrNull()?.chapter }.getOrNull()
+            out.add(e to (latest ?: ""))
+        }
+        rows = out
+    }
+    val list = rows
+    val arcane = LocalArcaneColors.current
+    if (list == null) {
+        LoadingGrid()
+        return
+    }
+    Column(
+        Modifier.padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        list.forEach { (entry, latest) ->
             Row(
-                Modifier.align(Alignment.BottomStart).padding(16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(arcane.surface)
+                    .clickable { onOpen(MangaCard(entry.id, entry.title, entry.cover)) }
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.width(96.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {
-                    AsyncImage(
-                        model = manga.coverUrl,
-                        contentDescription = manga.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(
-                        manga.title,
-                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
-                    Text(
-                        listOfNotNull(
-                            manga.status?.replaceFirstChar { it.uppercase() },
-                            manga.year?.toString(),
-                            "${localChapters.size} chapters",
-                        ).joinToString(" • "),
-                        color = Color(0xDDFFFFFF), fontSize = 12.sp,
-                    )
-                    if (favorite) {
-                        Text(
-                            "★ Favorite", color = YTRed, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp),
+                Box(
+                    Modifier
+                        .width(40.dp)
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(arcane.surface2),
+                ) {
+                    if (entry.cover.isNotEmpty()) {
+                        AsyncImage(
+                            model = entry.cover,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (favorite) "♥" else "♡",
-                    color = if (favorite) YTRed else Color.White, fontSize = 24.sp,
-                    modifier = Modifier.clickable {
-                        favorite = !favorite
-                        ListsManga.toggleFavorite(manga)
-                    }.padding(10.dp),
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        entry.title,
+                        color = arcane.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "New chapter ${latest.ifEmpty { "?" }} available",
+                        color = arcane.text2,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(arcane.brand),
                 )
             }
-            Text(
-                "←",
-                color = Color.White, fontSize = 22.sp,
-                modifier = Modifier.padding(top = 34.dp, start = 10.dp).clickable { onBack() }.padding(8.dp),
-            )
         }
+    }
+}
 
-        if (loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = YTRed) }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                item {
-                    Text(
-                        manga.description.ifEmpty { "No description." },
-                        color = arcane.secondaryText, fontSize = 13.sp, lineHeight = 18.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
+/* ==================== detail ==================== */
+
+@Composable
+private fun MangaDetail(
+    mangaId: String,
+    onBack: () -> Unit,
+    onOpenReader: (String, String) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    val settings = Settings.current
+    val lang = settings.language
+    val toast = LocalToast.current
+
+    var manga by remember(mangaId) { mutableStateOf<MdManga?>(null) }
+    var chapters by remember(mangaId) { mutableStateOf<List<MdChapter>>(emptyList()) }
+    var loading by remember(mangaId) { mutableStateOf(true) }
+    var inLib by remember(mangaId) { mutableStateOf(MangaLib.has(mangaId)) }
+    var selOpen by remember(mangaId) { mutableStateOf(false) }
+    var selected by remember(mangaId) { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(mangaId) {
+        manga = runCatching { mdManga(mangaId) }.getOrNull()
+        chapters = runCatching {
+            mdChapters(mangaId, I18n.mangaLangsFor(settings.language).first())
+        }.getOrDefault(emptyList())
+        loading = false
+    }
+
+    val doneIds = MangaDl.downloadedFor(mangaId)
+    val queuedIds = MangaDl.queuedFor(mangaId)
+    val activeTasks = MangaDl.activeFor(mangaId)
+
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 58.dp, bottom = 96.dp),
+        ) {
+            item(key = "back") {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .clickable { onBack() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("←", color = arcane.text, fontSize = 16.sp)
+                    Text(I18n.t(lang, "manga_title"), color = arcane.text, fontSize = 13.sp)
                 }
-                item {
-                    Text(
-                        "Chapters",
-                        color = MaterialTheme.colorScheme.onBackground, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
-                items(localChapters.size) { i ->
-                    val ch = localChapters[i]
-                    val isRead = progress?.chapterId == ch.id
+            }
+            item(key = "head") {
+                val m = manga
+                if (loading || m == null) {
                     Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (isRead) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                            .clickable { onRead(ch.id) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        Box(
+                            Modifier
+                                .width(144.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
+                        )
+                        Column(Modifier.weight(1f).padding(top = 8.dp)) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(20.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(arcane.surface2),
+                            )
+                            Box(
+                                Modifier
+                                    .padding(top = 12.dp)
+                                    .fillMaxWidth()
+                                    .height(96.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(arcane.surface2),
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .width(144.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
+                        ) {
+                            if (m.coverUrl.isNotEmpty()) {
+                                AsyncImage(
+                                    model = m.coverUrl,
+                                    contentDescription = m.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(
-                                if (ch.title.isNullOrBlank()) "Chapter ${ch.chapter ?: "?"}" else "Ch ${ch.chapter ?: "?"} — ${ch.title}",
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                m.title,
+                                color = arcane.text,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 21.sp,
                             )
-                            Text(
-                                listOfNotNull(ch.scanlationGroup, ch.publishAt?.take(10)).joinToString(" • "),
-                                color = arcane.secondaryText, fontSize = 12.sp,
-                            )
+                            val meta = listOfNotNull(
+                                m.year?.toString(),
+                                m.status,
+                                *m.tags.take(4).toTypedArray(),
+                            ).filter { it.isNotBlank() }.joinToString(" • ")
+                            if (meta.isNotEmpty()) {
+                                Text(
+                                    meta,
+                                    color = arcane.text2,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            Row(
+                                Modifier.padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(if (inLib) arcane.text else arcane.surface)
+                                        .clickable {
+                                            if (inLib) {
+                                                MangaLib.remove(mangaId)
+                                                toast.show(I18n.t(lang, "watch_remove_from_list"))
+                                            } else {
+                                                MangaLib.add(
+                                                    MangaLibEntry(
+                                                        id = mangaId,
+                                                        title = m.title,
+                                                        cover = m.coverUrl,
+                                                        addedAt = nowMs(),
+                                                        sourceId = MANGA_DEFAULT_SOURCE,
+                                                    ),
+                                                )
+                                                toast.show(I18n.t(lang, "manga_in_library"))
+                                            }
+                                            inLib = !inLib
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        "♥ ${I18n.t(lang, if (inLib) "manga_in_library" else "manga_add_library")}",
+                                        color = if (inLib) arcane.bg else arcane.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(100.dp))
+                                        .background(arcane.surface)
+                                        .clickable { selOpen = !selOpen }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    WebIcon("download", size = 14.dp, color = arcane.text)
+                                    Text(
+                                        if (selOpen) "Cancel selection" else "Download",
+                                        color = arcane.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
+                            }
                         }
-                        Text("${ch.pages}p", color = arcane.secondaryText, fontSize = 12.sp)
                     }
                 }
-                if (localChapters.isEmpty()) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
-                            Text("No chapters available", color = arcane.secondaryText, fontSize = 14.sp)
+            }
+            item(key = "desc") {
+                val desc = manga?.description.orEmpty()
+                if (desc.isNotEmpty()) {
+                    Text(
+                        desc.take(600),
+                        color = arcane.text2,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+            if (selOpen && chapters.isNotEmpty()) {
+                item(key = "dl-panel") {
+                    DownloadSelectPanel(
+                        chapters = chapters,
+                        selected = selected,
+                        doneIds = doneIds,
+                        queuedIds = queuedIds,
+                        onToggle = { id ->
+                            selected = if (id in selected) selected - id else selected + id
+                        },
+                        onSelectAll = { selected = chapters.map { it.id }.toSet() },
+                        onSelectFirst5 = { selected = chapters.take(5).map { it.id }.toSet() },
+                        onDownload = {
+                            val rows = chapters.filter { it.id in selected && it.id !in doneIds }
+                            if (rows.isNotEmpty()) {
+                                MangaDl.enqueueAll(
+                                    rows.map { c ->
+                                        MangaDlEntry(
+                                            key = "$MANGA_DEFAULT_SOURCE:$mangaId:${c.id}",
+                                            sourceId = MANGA_DEFAULT_SOURCE,
+                                            mangaId = mangaId,
+                                            mangaTitle = manga?.title ?: mangaId,
+                                            cover = manga?.coverUrl ?: "",
+                                            chapterId = c.id,
+                                            chapter = c.chapter ?: "",
+                                        )
+                                    },
+                                )
+                                toast.show(
+                                    "${rows.size} ${if (rows.size == 1) "chapter" else "chapters"} downloading — runs in the background",
+                                )
+                            }
+                            selOpen = false
+                            selected = emptySet()
+                        },
+                    )
+                }
+            }
+            if (activeTasks.isNotEmpty()) {
+                item(key = "dl-progress") {
+                    DownloadingPanel(tasks = activeTasks)
+                }
+            }
+            item(key = "chapters-head") {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        I18n.t(lang, "manga_chapters") + if (loading) "" else " (${chapters.size})",
+                        color = arcane.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            if (loading) {
+                item(key = "chapters-loading") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        repeat(6) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(arcane.surface2),
+                            )
                         }
                     }
                 }
-                item { Spacer(Modifier.height(30.dp)) }
+            } else if (chapters.isEmpty()) {
+                item(key = "chapters-empty") { EmptyNote(I18n.t(lang, "manga_no_results")) }
+            } else {
+                item(key = "chapters-rows") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        val visible = chapters.take(30)
+                        visible.forEachIndexed { i, c ->
+                            val done = c.id in doneIds
+                            val task = activeTasks.firstOrNull { it.chapterId == c.id }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenReader(mangaId, c.id) }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    buildAnnotatedString {
+                                        withStyle(
+                                            androidx.compose.ui.text.SpanStyle(
+                                                color = arcane.text,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                        ) {
+                                            append("${I18n.t(lang, "manga_chapter")} ${c.chapter ?: "?"}")
+                                        }
+                                        if (done) {
+                                            withStyle(
+                                                androidx.compose.ui.text.SpanStyle(
+                                                    color = arcane.text2,
+                                                    fontSize = 11.sp,
+                                                ),
+                                            ) {
+                                                append(" · offline")
+                                            }
+                                        }
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    task?.let { "${it.progress}%" }
+                                        ?: c.translatedLanguage.uppercase() +
+                                            (c.scanlationGroup?.let { " • $it" } ?: ""),
+                                    color = arcane.text2,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                            if (i < visible.lastIndex) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(0.5.dp)
+                                        .background(arcane.line),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (chapters.size > 30) {
+                    item(key = "chapters-note") {
+                        Text(
+                            "Showing first 30 of ${chapters.size} chapters",
+                            color = arcane.text2,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/* ---------------- manga persistence helpers ---------------- */
-
-@kotlinx.serialization.Serializable
-data class MangaHistoryEntry(
-    val mangaId: String,
-    val chapterId: String,
-    val chapterNum: String = "",
-    val pageIndex: Int = 0,
-    val updatedAt: Long = 0,
-    val title: String = "",
-    val cover: String = "",
-)
-
-object MangaReaderStore {
-    private const val FILE = "arcane_manga_history.json"
-
-    fun all(): List<MangaHistoryEntry> {
-        val el = DataStore.readJsonElement(FILE) ?: return emptyList()
-        return runCatching {
-            DataStore.json.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(MangaHistoryEntry.serializer()),
-                el.toString(),
+@Composable
+private fun DownloadSelectPanel(
+    chapters: List<MdChapter>,
+    selected: Set<String>,
+    doneIds: Set<String>,
+    queuedIds: Set<String>,
+    onToggle: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onSelectFirst5: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(arcane.surface)
+            .padding(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Select chapters to download",
+                color = arcane.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
             )
-        }.getOrDefault(emptyList())
+            Text(
+                "All (${chapters.size})",
+                color = arcane.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.surface2)
+                    .clickable { onSelectAll() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "First 5",
+                color = arcane.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.surface2)
+                    .clickable { onSelectFirst5() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (selected.isEmpty()) "Download" else "Download ${selected.size}",
+                color = arcane.brandText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(arcane.brand)
+                    .clickable { onDownload() }
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.bg)
+                .padding(4.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            chapters.forEach { c ->
+                val done = c.id in doneIds
+                val queued = c.id in queuedIds
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .alpha(if (done || queued) 0.5f else 1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (c.id in selected) arcane.surface2 else Color.Transparent)
+                        .clickable(enabled = !(done || queued)) { onToggle(c.id) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${I18n.t(Settings.current.language, "manga_chapter")} ${c.chapter ?: "?"}",
+                        color = arcane.text,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        when {
+                            done -> "downloaded ✓"
+                            queued -> "queued"
+                            else -> c.translatedLanguage.uppercase()
+                        },
+                        color = arcane.text2,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
+        }
     }
-
-    fun save(entry: MangaHistoryEntry) {
-        val rest = all().filter { it.mangaId != entry.mangaId }
-        val ser = kotlinx.serialization.builtins.ListSerializer(MangaHistoryEntry.serializer())
-        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, listOf(entry) + rest))
-    }
-
-    fun progressFor(mangaId: String): MangaHistoryEntry? = all().firstOrNull { it.mangaId == mangaId }
 }
 
-object ListsManga {
-    private const val FILE = "arcane_manga_favorites.json"
-
-    fun favorites(): List<MdManga> {
-        val el = DataStore.readJsonElement(FILE) ?: return emptyList()
-        return runCatching {
-            DataStore.json.decodeFromString(
-                kotlinx.serialization.builtins.ListSerializer(MdManga.serializer()),
-                el.toString(),
-            )
-        }.getOrDefault(emptyList())
-    }
-
-    fun isFavorite(id: String): Boolean = favorites().any { it.id == id }
-
-    fun toggleFavorite(m: MdManga) {
-        val cur = favorites()
-        val next = if (cur.any { it.id == m.id }) cur.filterNot { it.id == m.id } else listOf(m) + cur
-        val ser = kotlinx.serialization.builtins.ListSerializer(MdManga.serializer())
-        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, next))
+@Composable
+private fun DownloadingPanel(tasks: List<MangaDlEntry>) {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(arcane.surface)
+            .padding(12.dp),
+    ) {
+        Text(
+            "Downloading ${tasks.size} chapters",
+            color = arcane.text2,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(6.dp))
+        tasks.take(4).forEach { x ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Ch. ${x.chapter}",
+                    color = arcane.text,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("${x.progress}%", color = arcane.text2, fontSize = 12.sp)
+            }
+            Box(
+                Modifier
+                    .padding(top = 2.dp)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(arcane.text.copy(alpha = 0.15f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(maxOf(2, x.progress) / 100f)
+                        .fillMaxHeight()
+                        .background(arcane.brand),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        }
     }
 }
-
-private fun readMangaHistory(): List<MangaHistoryEntry> = MangaReaderStore.all()

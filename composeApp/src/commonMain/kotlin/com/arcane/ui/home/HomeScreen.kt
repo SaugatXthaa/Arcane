@@ -1,44 +1,42 @@
 package com.arcane.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,302 +45,395 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.arcane.core.store.Lists
-import com.arcane.core.store.LocalListEntry
-import com.arcane.core.store.Progress
-import com.arcane.core.store.WatchProgress
+import com.arcane.core.i18n.I18n
+import com.arcane.core.store.Settings
 import com.arcane.core.store.nowMs
+import com.arcane.core.theme.Glass
 import com.arcane.core.theme.LocalArcaneColors
+import com.arcane.data.anilist.AiringScheduleEdge
 import com.arcane.data.anilist.HomeFeed
+import com.arcane.data.anilist.MEDIA_CARD
 import com.arcane.data.anilist.Media
-import com.arcane.data.anilist.anilistToken
 import com.arcane.data.anilist.fetchHomePage
-import com.arcane.data.anilist.saveMediaListEntry
-import com.arcane.ui.components.YtBookmarkIcon
-import com.arcane.ui.components.YtLogoMark
-import com.arcane.ui.components.YtMicIcon
-import com.arcane.ui.components.YtMoreIcon
-import com.arcane.ui.components.YtPlayGlyph
-import com.arcane.ui.components.YtSearchIcon
+import com.arcane.data.anilist.graphql
+import com.arcane.data.anilist.searchAnime
+import com.arcane.ui.components.CoverAvatar
+import com.arcane.ui.components.WebChip
+import com.arcane.ui.components.WebIcon
+import com.arcane.ui.components.rememberScrollHide
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /**
- * Home — the ARCANE home rebuilt to the real YouTube feed layout:
+ * Home — 1:1 port of the web app/page.tsx home feed.
  *
- *   [ARCANE ▶ logo]                    [mic] [search]
- *   Home   Trending   This season  …  (text tabs, red underline)
- *   ┌──────────────────────────────────────────┐
- *   │ full-width 16:9 thumbnail   [EP badge]   │
- *   │ ▬▬▬▬▬ watch progress (continue items) ▬▬ │
- *   └──────────────────────────────────────────┘
- *   (o) @Studio                    🔖  ⋯
- *       Title up to two lines, bold
- *       ▷ 4.3M • 2024
+ * Top to bottom (web parity):
+ *   1. genre ChipBar (first LazyColumn item): All/Action/… — active chip
+ *      inverted, selecting one swaps the sections for a search grid
+ *   2. hero banner — first airing-feed episode, 16:9 black box, gradient,
+ *      "CC" glass pill top-right, "EP n" bottom-right, avatar + title + meta
+ *   3. Trending (flame icon) — 2-col VideoCard grid, shuffled once per load
+ *   4. New episodes — YouTube-style rows from the AniList airing schedule
+ *   5. Popular — shuffled all-time popular grid
+ *   6. Top 10 — rank badge "#{n}", NOT shuffled
+ *   7. Discover more anime — endless paged trending feed + skeletons
+ *   8. footer — the legal/credits block
+ *   9. pull-to-refresh at scroll top (72dp threshold) refetches + reshuffles
  *
- * Header + tabs collapse on scroll down (YouTube hide-on-scroll).
- * The floating glass nav capsule lives in AppRoot — untouched.
+ * The top bar and bottom nav are rendered by AppRoot; this screen reports the
+ * hide-on-scroll state through onScrollHide (web TopBar thresholds).
  */
 
-private val HOME_TABS = listOf(
-    "All", "Trending", "This season", "Top rated", "Upcoming", "Ongoing", "Movies",
+private val HOME_JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+
+/** One airing-schedule row (web AiringScheduleItem). */
+private data class AiringItem(val episode: Int, val airingAt: Long, val media: Media)
+
+/** Web BASE_GENRES — exact chip order. */
+private val HOME_GENRES = listOf(
+    "All", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Romance",
+    "Sci-Fi", "Sports", "Slice of Life", "Supernatural", "Mystery", "Thriller", "Music",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onOpenWatch: (Int, Int) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenVoice: () -> Unit,
-    onOpenAnime: (Int, Int) -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onScrollHide: (Boolean) -> Unit,   // report top-bar hide state (AppRoot chrome)
 ) {
     val arcane = LocalArcaneColors.current
-    val accent = arcane.accent
-    var tab by remember { mutableStateOf("All") }
-    var feed by remember { mutableStateOf<HomeFeed?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var refreshing by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var listTick by remember { mutableIntStateOf(0) }
-    var menuMedia by remember { mutableStateOf<Media?>(null) }
+    val settings = Settings.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val watchProgress = remember(refreshTick) { Progress.all().sortedByDescending { it.updatedAt } }
-    val savedIds = remember(refreshTick, listTick) {
-        Lists.all().filter { it.type == "ANIME" }.map { it.mediaId }.toSet()
-    }
+    val chipScroll = rememberScrollState()
+    val density = LocalDensity.current
 
-    suspend fun load() {
-        loading = feed == null
-        runCatching { fetchHomePage(1) }.getOrNull()?.let { feed = it }
-        loading = false
+    // hide-on-scroll thresholds live in rememberScrollHide (web TopBar/ChipBar)
+    val hideState = rememberScrollHide(listState)
+    LaunchedEffect(hideState.hidden) { onScrollHide(hideState.hidden) }
+
+    fun tr(key: String): String = I18n.t(settings.language, key)
+
+    var chip by remember { mutableStateOf("All") }
+    var home by remember { mutableStateOf<HomeFeed?>(null) }
+    var feed by remember { mutableStateOf<List<AiringItem>>(emptyList()) }
+    var filtered by remember { mutableStateOf<List<Media>?>(null) }
+    var loadingChip by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf<List<Media>>(emptyList()) }
+    var morePage by remember { mutableIntStateOf(0) }
+    var moreLoading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val pullPx = remember { mutableFloatStateOf(0f) }
+
+    // shuffle once per load (web shuffle() on every refreshHome) — refresh counter key
+    val trendingShuffled = remember(home, refreshTick) { home?.trending.orEmpty().shuffled() }
+    val popularShuffled = remember(home, refreshTick) { home?.allTimePopular.orEmpty().shuffled() }
+    val hero = feed.firstOrNull()
+
+    // fresh fetch every time — native skips the web session snapshot cache
+    suspend fun loadAll() {
+        val h = runCatching { fetchHomePage(1) }.getOrNull()
+        home = h
+        val items = runCatching { fetchAiringFeed(Settings.current.adultEcchi) }.getOrDefault(emptyList())
+        val seen = mutableSetOf<Int>()
+        feed = items.filter { seen.add(it.media.id) }.shuffled().take(12)
         refreshing = false
     }
 
-    LaunchedEffect(refreshTick) { load() }
+    LaunchedEffect(refreshTick) { loadAll() }
 
-    // YouTube hide-on-scroll: top chrome collapses when scrolling down,
-    // returns the instant the user scrolls back up.
-    var headerVisible by remember { mutableStateOf(true) }
-    var lastScrollY by remember { mutableIntStateOf(0) }
+    fun loadMore() {
+        if (moreLoading || chip != "All") return
+        moreLoading = true
+        val next = morePage + 1
+        scope.launch {
+            val page = runCatching { discoverPage(next, Settings.current.adultEcchi) }.getOrDefault(emptyList())
+            val seen = more.map { it.id }.toMutableSet()
+            more = more + page.filter { seen.add(it.id) }
+            morePage = next
+            moreLoading = false
+        }
+    }
+
+    // kick the first discover page once the home feed is in
+    LaunchedEffect(home) {
+        if (home != null && more.isEmpty() && !moreLoading) loadMore()
+    }
+
+    // infinite scroll — near the end of the list, load the next page
     LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex * 1_000_000 + listState.firstVisibleItemScrollOffset }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
-            .collect { y ->
-                when {
-                    y - lastScrollY > 12 -> { headerVisible = false; lastScrollY = y }
-                    lastScrollY - y > 12 -> { headerVisible = true; lastScrollY = y }
-                }
+            .collect { last ->
+                if (last < 0 || moreLoading || chip != "All" || more.isEmpty()) return@collect
+                val total = listState.layoutInfo.totalItemsCount
+                if (last >= total - 3) loadMore()
             }
     }
 
-    fun saveTo(mediaId: Int, m: Media, local: String, remote: String) {
-        Lists.upsert(
-            LocalListEntry(
-                mediaId = mediaId,
-                status = local,
-                updatedAt = nowMs(),
-                title = m.title.display(),
-                cover = m.coverImage.best(),
-                type = "ANIME",
-            ),
-        )
-        if (anilistToken != null) {
-            scope.launch { runCatching { saveMediaListEntry(mediaId, remote) } }
+    fun selectGenre(id: String) {
+        chip = id
+        if (id == "All") {
+            filtered = null
+            return
         }
-        listTick++
+        loadingChip = true
+        scope.launch {
+            filtered = runCatching { searchGenre(id, Settings.current.adultEcchi) }.getOrDefault(emptyList())
+            loadingChip = false
+        }
     }
 
-    fun removeSave(mediaId: Int) {
-        Lists.remove(mediaId, "ANIME")
-        listTick++
-    }
+    // pull-to-refresh geometry (web PullToRefresh: threshold 72, max 110)
+    val maxPullPx = with(density) { 110.dp.toPx() }
+    val thresholdPx = with(density) { 72.dp.toPx() }
+    val minShowPx = with(density) { 6.dp.toPx() }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.fillMaxSize()) {
-            // ---- collapsible top chrome (flat YouTube header + tab row) ----
-            AnimatedVisibility(
-                visible = headerVisible,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(WindowInsets.statusBars),
-                ) {
-                    // brand row — flat, no pills (same-to-same YouTube header)
-                    Row(
-                        Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        YtLogoMark(accent)
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            "ARCANE",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Box(
-                            Modifier.size(42.dp).clickable { onOpenVoice() },
-                            contentAlignment = Alignment.Center,
-                        ) { YtMicIcon(MaterialTheme.colorScheme.onBackground) }
-                        Box(
-                            Modifier.size(42.dp).clickable { onOpenSearch() },
-                            contentAlignment = Alignment.Center,
-                        ) { YtSearchIcon(MaterialTheme.colorScheme.onBackground) }
-                    }
-
-                    // category tab row — text tabs with the red underline
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                    ) {
-                        items(HOME_TABS.size) { i ->
-                            val label = HOME_TABS[i]
-                            val selected = label == tab
-                            Box(Modifier.fillMaxHeight()) {
-                                Column(
-                                    Modifier.align(Alignment.Center),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        label,
-                                        color = if (selected) MaterialTheme.colorScheme.onBackground else arcane.secondaryText,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    )
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val pointerId = down.id
+                            var pulling = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null || !change.pressed) break
+                                val dy = change.positionChange().y
+                                val atTop = listState.firstVisibleItemIndex == 0 &&
+                                    listState.firstVisibleItemScrollOffset <= 2
+                                if (!refreshing && dy > 0f && atTop) {
+                                    pulling = true
+                                    pullPx.floatValue = (pullPx.floatValue + dy).coerceIn(0f, maxPullPx)
+                                } else if (pulling && dy < 0f) {
+                                    pulling = false
+                                    pullPx.floatValue = 0f
                                 }
-                                if (selected) {
-                                    Box(
-                                        Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth()
-                                            .height(3.dp)
-                                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                                            .background(accent),
-                                    )
-                                }
+                                if (event.changes.none { it.pressed }) break
+                            }
+                            // release: past the threshold → refetch everything fresh
+                            if (!refreshing && pullPx.floatValue >= thresholdPx) {
+                                pullPx.floatValue = 0f
+                                refreshing = true
+                                refreshTick++
+                            } else {
+                                pullPx.floatValue = 0f
                             }
                         }
                     }
+                },
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 58.dp, bottom = 96.dp),
+        ) {
+            // ---- 1. genre chip bar (first item) ----
+            item(key = "chips") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(chipScroll)
+                        .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HOME_GENRES.forEach { g ->
+                        WebChip(
+                            label = if (g == "All") tr("home_all") else g,
+                            active = g == chip,
+                        ) { selectGenre(g) }
+                    }
                 }
             }
 
-            val currentFeed = feed
-            if (currentFeed == null) {
-                if (loading) {
-                    Column(
-                        Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        CircularProgressIndicator(color = accent)
-                        Spacer(Modifier.weight(1f))
-                    }
+            if (chip != "All") {
+                // ---- genre search grid replaces all sections ----
+                if (loadingChip) {
+                    item(key = "genre_skel") { GridSkeleton() }
                 } else {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "Couldn't load the feed",
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Check your connection and try again",
-                            color = arcane.secondaryText,
-                            fontSize = 13.sp,
-                        )
-                        TextButton(onClick = { refreshTick++ }) { Text("Retry", color = accent) }
-                        Spacer(Modifier.weight(1f))
+                    val list = filtered.orEmpty()
+                    if (list.isEmpty()) {
+                        item(key = "genre_empty") {
+                            Text(
+                                tr("home_no_items"),
+                                color = arcane.text2,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                            )
+                        }
+                    } else {
+                        list.chunked(2).forEachIndexed { i, row ->
+                            item(key = "g$i") {
+                                GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
                     }
                 }
             } else {
-                val f = currentFeed
-                val cont = if (tab == "All") watchProgress.take(8) else emptyList()
-                val contIds = cont.map { it.anilistId }.toSet()
-                val mediaList = mediaFeedFor(f, tab).filter { it.id !in contIds }
+                val h = home
+                if (h == null) {
+                    // ---- initial skeleton: hero box + 8 card skeletons ----
+                    item(key = "skel") {
+                        Column {
+                            SkeletonBox(
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)),
+                            )
+                            Spacer(Modifier.height(28.dp))
+                            GridSkeleton()
+                        }
+                    }
+                } else {
+                    // ---- 2. hero banner (first airing-feed item) ----
+                    item(key = "hero") {
+                        hero?.let {
+                            HeroBanner(
+                                it,
+                                onWatch = { id, ep -> onOpenWatch(id, ep) },
+                                onDetail = onOpenDetail,
+                            )
+                        }
+                    }
 
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                        cont.forEach { wp ->
-                            item(key = "c${wp.anilistId}:${wp.episode}") {
-                                ContinueFeedCard(wp, accent) { onOpenAnime(wp.anilistId, wp.episode) }
+                    // ---- 3. Trending (flame) ----
+                    item(key = "hdr_trending") { SectionHeader(tr("home_trending"), flame = true) }
+                    trendingShuffled.take(16).chunked(2).forEachIndexed { i, row ->
+                        item(key = "t$i") {
+                            GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                        }
+                    }
+
+                    // ---- 4. New episodes (airing schedule rows) ----
+                    if (feed.isNotEmpty()) {
+                        item(key = "gap_feed") { Spacer(Modifier.height(24.dp)) }
+                        item(key = "hdr_feed") { SectionHeader(tr("home_new_episodes")) }
+                        feed.forEachIndexed { i, ep ->
+                            item(key = "f${ep.media.id}:${ep.episode}") {
+                                Column {
+                                    FeedRow(
+                                        ep,
+                                        hideSpoilers = settings.hideSpoilers,
+                                        onWatch = { id, ep -> onOpenWatch(id, ep) },
+                                    )
+                                    if (i < feed.lastIndex) {
+                                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(arcane.line))
+                                    }
+                                }
                             }
                         }
-                        mediaList.forEach { m ->
-                            item(key = "m${m.id}") {
-                                MediaFeedCard(
-                                    m = m,
-                                    accent = accent,
-                                    saved = m.id in savedIds,
-                                    onToggleSave = {
-                                        if (m.id in savedIds) removeSave(m.id) else saveTo(m.id, m, "planning", "PLANNING")
-                                    },
-                                    onMenu = { menuMedia = m },
-                                    onOpen = { onOpenAnime(m.id, 1) },
+                    }
+
+                    // ---- 5. Popular ----
+                    item(key = "gap_popular") { Spacer(Modifier.height(24.dp)) }
+                    item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
+                    popularShuffled.take(16).chunked(2).forEachIndexed { i, row ->
+                        item(key = "p$i") {
+                            GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                        }
+                    }
+
+                    // ---- 6. Top 10 (rank badges, NOT shuffled) ----
+                    item(key = "gap_top") { Spacer(Modifier.height(24.dp)) }
+                    item(key = "hdr_top") { SectionHeader(tr("home_top10")) }
+                    h.topRated.take(10).chunked(2).forEachIndexed { i, row ->
+                        item(key = "top$i") {
+                            GridRow(
+                                row,
+                                firstRank = i * 2,
+                                onWatch = { id -> onOpenWatch(id, 1) },
+                                onDetail = onOpenDetail,
+                            )
+                        }
+                    }
+
+                    // ---- 7. Discover more anime (endless paged feed) ----
+                    item(key = "gap_discover") { Spacer(Modifier.height(24.dp)) }
+                    item(key = "hdr_discover") { SectionHeader(tr("home_discover")) }
+                    if (more.isEmpty()) {
+                        item(key = "disc_skel") { GridSkeleton(rows = 3) }
+                    } else {
+                        more.chunked(2).forEachIndexed { i, row ->
+                            item(key = "d$i") {
+                                GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+                    item(key = "sentinel") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (moreLoading) {
+                                CircularProgressIndicator(
+                                    color = arcane.text2,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
-                        item { Spacer(Modifier.height(118.dp)) }   // clearance above the floating nav
                     }
+
+                    // ---- 8. Footer ----
+                    item(key = "footer") { Footer() }
                 }
             }
-
-        // pull-to-refresh affordance (top) — tap the brand row to refresh
-        androidx.compose.animation.AnimatedVisibility(
-            visible = refreshing,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            CircularProgressIndicator(
-                color = accent,
-                strokeWidth = 3.dp,
-                modifier = Modifier.padding(top = 8.dp).size(28.dp),
-            )
         }
 
-        // ---- My List action sheet (⋯ on each feed card) ----
-        menuMedia?.let { target ->
-            ModalBottomSheet(
-                onDismissRequest = { menuMedia = null },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = if (arcane.isDark) Color(0xFF282828) else Color.White,
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 28.dp),
+        // ---- 9. pull-to-refresh indicator, pinned at the top ----
+        if (refreshing || pullPx.floatValue > minShowPx) {
+            val spin = rememberInfiniteTransition(label = "ptr")
+            val rot by spin.animateFloat(
+                0f, 360f,
+                infiniteRepeatable(tween(850, easing = LinearEasing)),
+                label = "rot",
+            )
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) {
+                val rotation = if (refreshing) rot else (pullPx.floatValue / maxPullPx) * 240f
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(arcane.surface2)
+                        .graphicsLayer { rotationZ = rotation },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        target.title.display(),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    SheetRow("Plan to watch", arcane) { saveTo(target.id, target, "planning", "PLANNING"); menuMedia = null }
-                    SheetRow("Watching", arcane) { saveTo(target.id, target, "watching", "CURRENT"); menuMedia = null }
-                    SheetRow("Completed", arcane) { saveTo(target.id, target, "completed", "COMPLETED"); menuMedia = null }
-                    if (target.id in savedIds) {
-                        SheetRow("Remove from My List", arcane) { removeSave(target.id); menuMedia = null }
+                    Canvas(Modifier.size(18.dp)) {
+                        drawArc(
+                            color = arcane.text2,
+                            startAngle = -90f,
+                            sweepAngle = 290f,
+                            useCenter = false,
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                        )
                     }
                 }
             }
@@ -350,269 +441,516 @@ fun HomeScreen(
     }
 }
 
+/* ---------------------------------------------------------------- */
+/* Sections & rows                                                   */
+/* ---------------------------------------------------------------- */
+
+/** Section title row — 17px bold, optional flame icon (web SectionHeader). */
 @Composable
-private fun SheetRow(label: String, arcane: com.arcane.core.theme.ArcaneColors, onClick: () -> Unit) {
+private fun SectionHeader(title: String, flame: Boolean = false) {
+    val arcane = LocalArcaneColors.current
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onClick() }
-            .padding(vertical = 14.dp, horizontal = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        YtBookmarkIcon(filled = false, color = arcane.secondaryText)
-        Spacer(Modifier.width(16.dp))
-        Text(label, color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        if (flame) {
+            WebIcon("flame", size = 18.dp, color = arcane.text)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(title, color = arcane.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/* ---------------------------------------------------------------- */
-/* Feed cards                                                        */
-/* ---------------------------------------------------------------- */
-
+/** One 2-col grid row of VideoCards (manual chunk — LazyVerticalGrid forbidden). */
 @Composable
-private fun MediaFeedCard(
-    m: Media,
-    accent: Color,
-    saved: Boolean,
-    onToggleSave: () -> Unit,
-    onMenu: () -> Unit,
-    onOpen: () -> Unit,
+private fun GridRow(
+    row: List<Media>,
+    firstRank: Int? = null,
+    onWatch: (Int) -> Unit,
+    onDetail: (Int) -> Unit,
 ) {
-    val badge = m.episodes?.let { "$it EP" } ?: when {
-        m.format == "MOVIE" -> "Movie"
-        m.status == "RELEASING" -> "Airing"
-        else -> ""
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        VideoCard(row[0], firstRank, Modifier.weight(1f), onWatch, onDetail)
+        if (row.size > 1) {
+            VideoCard(row[1], firstRank?.plus(1), Modifier.weight(1f), onWatch, onDetail)
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
     }
-    FeedCard(
-        title = m.title.display(),
-        thumb = m.bannerImage ?: m.coverImage.best(),
-        badge = badge,
-        progress = null,
-        avatarUrl = m.coverImage.best(),
-        handle = m.studios?.main()?.firstOrNull()?.let { "@$it" } ?: "@AniList",
-        views = compactViews(m.popularity),
-        extra = m.seasonYear?.toString() ?: m.startDate?.year?.toString() ?: "",
-        saved = saved,
-        showActions = true,
-        accent = accent,
-        onToggleSave = onToggleSave,
-        onMenu = onMenu,
-        onClick = onOpen,
-    )
+    Spacer(Modifier.height(28.dp))
 }
 
-@Composable
-private fun ContinueFeedCard(wp: WatchProgress, accent: Color, onOpen: () -> Unit) {
-    val remaining = ((wp.durationSec - wp.positionSec) / 60.0).coerceAtLeast(1.0).toInt()
-    FeedCard(
-        title = wp.title.ifEmpty { "Episode ${wp.episode}" },
-        thumb = wp.cover,
-        badge = "EP ${wp.episode}",
-        progress = if (wp.durationSec > 0) (wp.positionSec / wp.durationSec).toFloat() else null,
-        avatarUrl = wp.cover,
-        handle = "Continue watching",
-        views = "",
-        extra = "$remaining min left",
-        saved = false,
-        showActions = false,
-        accent = accent,
-        onClick = onOpen,
-    )
-}
+/* ---------------------------------------------------------------- */
+/* Hero banner                                                       */
+/* ---------------------------------------------------------------- */
 
-/**
- * The YouTube video card, one-to-one: full-width square-cornered 16:9
- * thumbnail, dark duration badge bottom-right, thin red watch-progress bar,
- * bold two-line title, round channel avatar + grey meta lines, and grey
- * action icons on the right.
- */
 @Composable
-private fun FeedCard(
-    title: String,
-    thumb: String,
-    badge: String,
-    progress: Float?,
-    avatarUrl: String,
-    handle: String,
-    views: String,
-    extra: String,
-    saved: Boolean,
-    showActions: Boolean,
-    accent: Color,
-    onToggleSave: () -> Unit = {},
-    onMenu: () -> Unit = {},
-    onClick: () -> Unit = {},
-) {
+private fun HeroBanner(item: AiringItem, onWatch: (Int, Int) -> Unit, onDetail: (Int) -> Unit) {
     val arcane = LocalArcaneColors.current
-    val onBg = MaterialTheme.colorScheme.onBackground
-    Column(Modifier.fillMaxWidth().clickable { onClick() }) {
+    val m = item.media
+    val mins = ((nowMs() / 1000 - item.airingAt) / 60).toInt()
+    val hours = mins / 60
+    val ago = when {
+        mins < 1 -> "just now"
+        mins < 60 -> "$mins mins ago"
+        mins < 1440 -> if (hours == 1) "1 hour ago" else "$hours hours ago"
+        else -> "${mins / 1440} days ago"
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 20.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .background(arcane.chipBg),
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black)
+                .clickable { onWatch(m.id, item.episode) },
         ) {
             AsyncImage(
-                model = thumb,
-                contentDescription = title,
+                m.bannerImage ?: m.coverImage.best(),
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (badge.isNotEmpty()) {
+            // bg-gradient-to-t from-black/70 via-black/10 to-black/30
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color(0x4D000000), Color(0x1A000000), Color(0xB3000000))),
+                ),
+            )
+            LensPill(Modifier.align(Alignment.TopEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {
+                WebIcon("subtitles", size = 13.dp, color = Color.White, strokeWidth = 2.dp)
+                Text("CC", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+            LensPill(Modifier.align(Alignment.BottomEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {
+                Text("EP ${item.episode}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Row(
+            Modifier.padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CoverAvatar(m.coverImage.best(), 38.dp) { onDetail(m.id) }
+            Column(Modifier.weight(1f)) {
                 Text(
-                    badge,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .background(Color(0xB3000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    "${m.title.display()}: Episode ${item.episode}",
+                    color = arcane.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 22.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${m.studios?.main()?.firstOrNull() ?: "Unknown studio"} • ${compactNumber(m.popularity)} views • $ago",
+                    color = arcane.text2,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            if (progress != null && progress > 0.005f) {
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- */
+/* New episodes rows                                                 */
+/* ---------------------------------------------------------------- */
+
+@Composable
+private fun FeedRow(item: AiringItem, hideSpoilers: Boolean, onWatch: (Int, Int) -> Unit) {
+    val arcane = LocalArcaneColors.current
+    val m = item.media
+    val mins = (((nowMs() / 1000 - item.airingAt) / 60).toInt()).coerceAtLeast(1)
+    val ago = when {
+        mins < 60 -> "$mins mins ago"
+        mins < 1440 -> "${mins / 60} hours ago"
+        else -> "${mins / 1440} days ago"
+    }
+    val label = formatLabel(m.format)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onWatch(m.id, item.episode) }
+            .padding(horizontal = 4.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier
+                .width(150.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2),
+        ) {
+            AsyncImage(
+                m.coverImage.best(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                "EP ${item.episode}",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .background(Color(0xCC000000))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+            if (hideSpoilers) {
                 Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color(0x4DFFFFFF)),
+                    Modifier.fillMaxSize().background(Color(0xCC000000)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress.coerceIn(0.02f, 1f))
-                            .background(accent),
+                    Text(
+                        "Episode ${item.episode}",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
+        Column(Modifier.weight(1f)) {
+            Text(
+                "${m.title.display()}: Episode ${item.episode}",
+                color = arcane.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 20.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                m.studios?.main()?.firstOrNull() ?: "Unknown studio",
+                color = arcane.text2,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                if (label.isEmpty()) ago else "$ago • $label",
+                color = arcane.text2,
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
 
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+/* ---------------------------------------------------------------- */
+/* VideoCard (YouTube-style grid card)                               */
+/* ---------------------------------------------------------------- */
+
+@Composable
+private fun VideoCard(
+    m: Media,
+    rank: Int?,
+    modifier: Modifier = Modifier,
+    onWatch: (Int) -> Unit,
+    onDetail: (Int) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Column(modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(arcane.surface2)
+                .clickable { onWatch(m.id) },
         ) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(arcane.chipBg)) {
-                if (avatarUrl.isNotEmpty()) {
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+            AsyncImage(
+                m.bannerImage ?: m.coverImage.best(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (m.status == "RELEASING") {
+                LensPill(Modifier.align(Alignment.TopStart).padding(8.dp), hPad = 6.dp, vPad = 2.dp) {
+                    Text("AIRING", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Column(Modifier.weight(1f).padding(start = 11.dp, end = 6.dp)) {
+            if (rank != null && rank < 10) {
+                // corner rank badge — black-on-inverse (web bg-txt text-bg)
                 Text(
-                    title,
-                    color = onBg,
-                    fontSize = 15.sp,
+                    "#${rank + 1}",
+                    color = arcane.bg,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .clip(RoundedCornerShape(bottomEnd = 8.dp))
+                        .background(arcane.text)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            LensPill(Modifier.align(Alignment.BottomEnd).padding(4.dp), hPad = 4.dp, vPad = 2.dp) {
+                Text(badgeText(m), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Row(
+            Modifier.padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CoverAvatar(m.coverImage.best(), 36.dp) { onDetail(m.id) }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    m.title.display(),
+                    color = arcane.text,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     lineHeight = 19.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { onWatch(m.id) },
                 )
-                if (handle.isNotEmpty()) {
-                    Text(
-                        handle,
-                        color = arcane.secondaryText,
-                        fontSize = 12.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                if (views.isNotEmpty() || extra.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 1.dp)) {
-                        if (views.isNotEmpty()) {
-                            YtPlayGlyph(arcane.secondaryText, Modifier.size(9.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(views, color = arcane.secondaryText, fontSize = 12.5.sp)
-                        }
-                        if (extra.isNotEmpty()) {
-                            Spacer(Modifier.width(if (views.isEmpty()) 0.dp else 5.dp))
-                            Text(
-                                if (views.isEmpty()) extra else "• $extra",
-                                color = arcane.secondaryText,
-                                fontSize = 12.5.sp,
-                            )
-                        }
-                    }
-                }
-            }
-            if (showActions) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(40.dp).clickable { onToggleSave() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        YtBookmarkIcon(filled = saved, color = if (saved) onBg else arcane.secondaryText)
-                    }
-                    Box(
-                        Modifier.size(40.dp).clickable { onMenu() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        YtMoreIcon(arcane.secondaryText)
-                    }
-                }
+                Text(
+                    m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+                    color = arcane.text2,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(viewLine(m), color = arcane.text2, fontSize = 13.sp)
             }
         }
     }
 }
 
 /* ---------------------------------------------------------------- */
-/* Feed composition                                                  */
+/* Footer                                                            */
 /* ---------------------------------------------------------------- */
 
-/** Feed for the selected tab; de-duplicated, adult-filtered upstream. */
-private fun mediaFeedFor(f: HomeFeed, tab: String): List<Media> {
-    val base: List<Media> = when (tab) {
-        "Trending" -> f.trending
-        "This season" -> f.popularThisSeason
-        "Top rated" -> f.topRated
-        "Upcoming" -> f.upcomingNextSeason
-        "Ongoing" -> f.ongoing
-        "Movies" -> f.allTimePopular.filter { it.format == "MOVIE" }
-        else -> interleaveHome(f)
+@Composable
+private fun Footer() {
+    val arcane = LocalArcaneColors.current
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp)) {
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(arcane.line))
+        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 24.dp)) {
+            Text("ARCANE", color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "ARCANE does not host, upload, or store any video content. Streams come from the providers you " +
+                    "configure. Anime titles, artwork, and metadata are fetched from the public AniList and " +
+                    "MyAnimeList catalogs and belong to their respective owners.",
+                color = arcane.text2,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                "Catalog metadata: AniList API • MyAnimeList — your lists, history and settings stay on this device.",
+                color = arcane.text2,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
-    val seen = mutableSetOf<Int>()
-    return base.filter { seen.add(it.id) }
 }
 
-/** YouTube-style variety: rotate the shelves into one mixed feed. */
-private fun interleaveHome(f: HomeFeed): List<Media> {
-    val pools = listOf(
-        f.trending.take(14),
-        f.popularThisSeason.take(14),
-        f.ongoing.take(14),
-        f.topRated.take(14),
-        f.allTimePopular.take(14),
+/* ---------------------------------------------------------------- */
+/* Small shared widgets                                              */
+/* ---------------------------------------------------------------- */
+
+/** glass-lens pill — translucent black + hairline rim, rounded-full. */
+@Composable
+private fun LensPill(
+    modifier: Modifier = Modifier,
+    hPad: Dp = 8.dp,
+    vPad: Dp = 4.dp,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(100.dp))
+            .background(Color(0x73000000))
+            .border(0.5.dp, Glass.Stroke, RoundedCornerShape(100.dp))
+            .padding(horizontal = hPad, vertical = vPad),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
     )
-    val seen = mutableSetOf<Int>()
-    val out = mutableListOf<Media>()
-    val maxLen = pools.maxOf { it.size }
-    for (i in 0 until maxLen) {
-        for (pool in pools) {
-            val m = pool.getOrNull(i) ?: continue
-            if (seen.add(m.id)) out.add(m)
-        }
-    }
-    return out
 }
 
-/** 4.3M / 285K / 912 — YouTube view-count compact format. */
-private fun compactViews(n: Int?): String {
-    val v = n ?: return ""
+@Composable
+private fun SkeletonBox(modifier: Modifier = Modifier) {
+    val arcane = LocalArcaneColors.current
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val pulse by transition.animateFloat(
+        0.35f, 1f,
+        infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    Box(modifier.background(arcane.surface)) {
+        Box(Modifier.fillMaxSize().alpha(pulse).background(arcane.surface2))
+    }
+}
+
+/** Grid skeleton — n rows of 2 YouTube-style card skeletons (web GridSkeleton). */
+@Composable
+private fun GridSkeleton(rows: Int = 4) {
+    Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        repeat(rows) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                SkeletonCard(Modifier.weight(1f))
+                SkeletonCard(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonCard(modifier: Modifier = Modifier) {
+    Column(modifier) {
+        SkeletonBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)))
+        Row(
+            Modifier.padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SkeletonBox(Modifier.size(36.dp).clip(CircleShape))
+            Column(Modifier.weight(1f)) {
+                SkeletonBox(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp)))
+                SkeletonBox(
+                    Modifier.padding(top = 6.dp).fillMaxWidth(0.66f).height(12.dp).clip(RoundedCornerShape(4.dp)),
+                )
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- */
+/* Formatting helpers                                                */
+/* ---------------------------------------------------------------- */
+
+/** Bottom-right thumbnail badge: "{n} EP" | "Movie" | "Airing". */
+private fun badgeText(m: Media): String =
+    m.episodes?.let { "$it EP" } ?: if (m.format == "MOVIE") "Movie" else "Airing"
+
+/** "{compact(popularity)} views" + " • {seasonYear}". */
+private fun viewLine(m: Media): String {
+    val views = "${compactNumber(m.popularity)} views"
+    return m.seasonYear?.let { "$views • $it" } ?: views
+}
+
+/** Web formatLabel: TV Series / TV Short / Movie / Special / OVA / ONA / Music. */
+private fun formatLabel(f: String?): String = when (f) {
+    "TV" -> "TV Series"
+    "TV_SHORT" -> "TV Short"
+    "MOVIE" -> "Movie"
+    "SPECIAL" -> "Special"
+    "OVA" -> "OVA"
+    "ONA" -> "ONA"
+    "MUSIC" -> "Music"
+    else -> ""
+}
+
+/** compactNumber — ≥1e9 B, ≥1e6 M, ≥1e3 K, trailing ".0" stripped. */
+private fun compactNumber(n: Int?): String {
+    val v = n ?: return "0"
     fun frac(x: Double): String {
-        val rounded = (x * 10).toInt() / 10.0
-        val s = rounded.toString()
+        val s = (kotlin.math.round(x * 10) / 10.0).toString()
         return if (s.endsWith(".0")) s.dropLast(2) else s
     }
     return when {
+        v >= 1_000_000_000 -> frac(v / 1_000_000_000.0) + "B"
         v >= 1_000_000 -> frac(v / 1_000_000.0) + "M"
         v >= 1_000 -> frac(v / 1_000.0) + "K"
         else -> v.toString()
     }
+}
+
+/* ---------------------------------------------------------------- */
+/* Data (graphql — query style copied from web lib/anilist.ts)        */
+/* ---------------------------------------------------------------- */
+
+/** Episodes aired within ±72h, newest first (web getEpisodeFeed style). */
+private suspend fun fetchAiringFeed(adult: Boolean): List<AiringItem> {
+    val now = nowMs() / 1000
+    val from = now - 72 * 3600
+    val to = now + 72 * 3600
+    val q = """
+      query (${"$"}from: Int, ${"$"}to: Int) {
+        Page(perPage: 50) {
+          airingSchedules(airingAt_greater: ${"$"}from, airingAt_lesser: ${"$"}to, sort: TIME_DESC) {
+            episode airingAt timeUntilAiring
+            media { $MEDIA_CARD }
+          }
+        }
+      }
+    """
+    val data = graphql(q, JsonObject(mapOf("from" to JsonPrimitive(from), "to" to JsonPrimitive(to)))) ?: return emptyList()
+    val page = data["Page"]?.jsonObject ?: return emptyList()
+    val edges = page["airingSchedules"]?.jsonArray?.mapNotNull { e ->
+        runCatching { HOME_JSON.decodeFromJsonElement(AiringScheduleEdge.serializer(), e.jsonObject) }.getOrNull()
+    } ?: emptyList()
+    return edges
+        .filter { edge ->
+            val m = edge.media
+            m != null && m.format != "MUSIC" && (adult || m.isAdult != true)
+        }
+        .map { edge -> AiringItem(edge.episode, edge.airingAt, edge.media) }
+}
+
+/** One paged trending feed for the endless discover grid (web getFeedPage). */
+private suspend fun discoverPage(page: Int, adult: Boolean): List<Media> {
+    val q = """
+      query (${"$"}page: Int, ${"$"}adult: Boolean) {
+        Page(page: ${"$"}page, perPage: 24) {
+          media(type: ANIME, sort: TRENDING_DESC, isAdult: ${"$"}adult) { $MEDIA_CARD }
+        }
+      }
+    """
+    fun parse(data: JsonObject?): List<Media> {
+        val p = data?.get("Page")?.jsonObject ?: return emptyList()
+        return p["media"]?.jsonArray
+            ?.mapNotNull { e -> runCatching { HOME_JSON.decodeFromJsonElement(Media.serializer(), e.jsonObject) }.getOrNull() }
+            ?.filter { it.format != "MUSIC" }
+            ?: emptyList()
+    }
+    val normal = parse(graphql(q, JsonObject(mapOf("page" to JsonPrimitive(page), "adult" to JsonPrimitive(false)))))
+    if (!adult) return normal
+    // adult ON → normal + adult content merged together (never adult-only)
+    val seen = normal.map { it.id }.toMutableSet()
+    return normal + parse(
+        graphql(q, JsonObject(mapOf("page" to JsonPrimitive(page), "adult" to JsonPrimitive(true)))),
+    ).filter { seen.add(it.id) }
+}
+
+/** Genre filter grid data (web searchMedia genre filter + adult merge). */
+private suspend fun searchGenre(genre: String, adult: Boolean): List<Media> {
+    val normal = runCatching { searchAnime(query = "", genre = genre, sort = "POPULARITY_DESC").first }
+        .getOrDefault(emptyList())
+    if (!adult) return normal
+    val q = """
+      query (${"$"}genre: String, ${"$"}sort: [MediaSort]) {
+        Page(page: 1, perPage: 30) {
+          media(type: ANIME, genre: ${"$"}genre, sort: ${"$"}sort, isAdult: true) { $MEDIA_CARD }
+        }
+      }
+    """
+    val adultList = runCatching {
+        val data = graphql(
+            q,
+            JsonObject(mapOf(
+                "genre" to JsonPrimitive(genre),
+                "sort" to JsonArray(listOf(JsonPrimitive("POPULARITY_DESC"))),
+            )),
+        )
+        val p = data?.get("Page")?.jsonObject
+        p?.get("media")?.jsonArray
+            ?.mapNotNull { e -> runCatching { HOME_JSON.decodeFromJsonElement(Media.serializer(), e.jsonObject) }.getOrNull() }
+            ?: emptyList()
+    }.getOrDefault(emptyList())
+    val seen = normal.map { it.id }.toMutableSet()
+    return normal + adultList.filter { seen.add(it.id) }
 }
