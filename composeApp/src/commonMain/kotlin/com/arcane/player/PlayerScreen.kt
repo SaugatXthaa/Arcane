@@ -103,6 +103,7 @@ fun ArcanePlayer(
     var zoomMode by remember { mutableStateOf("fit") }               // fit|fill|zoom
     var showSkipIntro by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    var lastSavedPos by remember { mutableStateOf(-1L) }
     val density = LocalDensity.current
 
     // auto-hide controls
@@ -122,7 +123,8 @@ fun ArcanePlayer(
         }
     }
 
-    // skip intro/outro visibility
+    // skip intro/outro visibility + autoplay-next (fired ONCE per episode)
+    var episodeEndedHandled by remember { mutableStateOf(false) }
     LaunchedEffect(state.positionMs, state.durationMs) {
         val intro = host.introWindow()
         showSkipIntro = intro != null &&
@@ -130,17 +132,25 @@ fun ArcanePlayer(
             state.positionMs / 1000 <= intro.second &&
             state.playing
         val outro = host.outroWindow()
-        if (state.durationMs > 0 && outro.second > 0 &&
-            state.positionMs / 1000 >= outro.second && host.hasNext() && state.playing
-        ) {
+        val outroHit = state.durationMs > 0 && outro.second > 0 &&
+            state.positionMs / 1000 >= outro.second
+        val tailHit = state.durationMs > 0 &&
+            state.durationMs - state.positionMs in 1..2500
+        if ((outroHit || tailHit) && !episodeEndedHandled) {
+            episodeEndedHandled = true
             host.onEpisodeEnded()
         }
-        if (state.durationMs > 0 && host.hasNext() &&
-            state.durationMs - state.positionMs in 1..3000 && state.playing
-        ) {
+        // reset the latch when a fresh episode starts
+        if (state.durationMs > 0 && state.positionMs < 2000) episodeEndedHandled = false
+        // throttled progress save (every ~4s, not every poll tick)
+        if (state.durationMs > 0 && kotlin.math.abs(state.positionMs - lastSavedPos) >= 4000) {
+            lastSavedPos = state.positionMs
+            host.onProgressSave(state.positionMs, state.durationMs)
+        }
+        if (state.ended && !episodeEndedHandled) {
+            episodeEndedHandled = true
             host.onEpisodeEnded()
         }
-        host.onProgressSave(state.positionMs, state.durationMs)
     }
 
     Box(modifier.background(Color.Black).onSizeChanged { size = it }) {

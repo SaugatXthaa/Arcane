@@ -105,13 +105,17 @@ fun WatchScreen(
         )
     }
 
-    // engine errors → auto fallback to the next server
+    // engine errors → auto fallback to the next server (debounced: one
+    // fallback per error string to avoid churn loops)
+    var lastErrorHandled by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(engine.state.value.error) {
         val err = engine.state.value.error ?: return@LaunchedEffect
+        if (err == lastErrorHandled) return@LaunchedEffect
+        lastErrorHandled = err
         val failed = currentServer?.id ?: return@LaunchedEffect
         failedIds = failedIds + failed
         val next = nextFallbackServer(servers, failedIds, failed, settings.audioLang)
-        if (next != null) {
+        if (next != null && next.id != failed) {
             currentServer = next
         }
     }
