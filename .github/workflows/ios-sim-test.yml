@@ -1,0 +1,125 @@
+name: iOS Simulator E2E Test
+
+# THE verification gate (Scriptura pattern — the same-language app that fixed
+# the identical on-device launch crash). Reproduces the launch on an iOS
+# simulator: the simulator does not validate code signatures at all, so it
+# behaves like TrollStore installs and isolates RUNTIME crashes from signing
+# problems. Boots the REAL framework-free Kotlin executable in the REAL
+# Arcane.app bundle and requires it to survive TWO launches — this proves the
+# UIApplicationMain bootstrap, the Kotlin AppDelegate registration, the
+# Compose host and the crash black box all work together. A workflow failure
+# here means the IPA must NOT ship.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'composeApp/**'
+      - 'scripts/package-ios-ipa.sh'
+      - '.github/workflows/ios-sim-test.yml'
+
+jobs:
+  simulator-kotlin-entry:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Link kt executable (iOS simulator, arm64)
+        run: |
+          # CI heaps: the K/N link of a Compose app needs a big single JVM.
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> gradle.properties
+          ./gradlew :composeApp:linkArcaneIosReleaseExecutableIosSimulatorArm64 --stacktrace --no-daemon --console=plain
+
+      - name: Assemble single-binary .app (same script path as the IPA)
+        run: |
+          EXE=$(find composeApp/build/bin/iosSimulatorArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "!! no executable found" >&2
+            ls -la composeApp/build/bin/iosSimulatorArm64/releaseExecutable >&2 || true
+            exit 1
+          fi
+          echo "kt simulator executable: $EXE ($(stat -f%z "$EXE") bytes)"
+          if otool -l "$EXE" | grep -q 'ComposeApp.framework'; then
+            echo "!! kt binary must NOT link ComposeApp.framework" >&2
+            exit 1
+          fi
+          # Build the .app through the SAME packaging script the IPA uses
+          # (ad-hoc mode — simulator installs accept an ad-hoc signature).
+          chmod +x scripts/package-ios-ipa.sh
+          ./scripts/package-ios-ipa.sh "$EXE" /tmp/test.ipa --adhoc
+          unzip -q /tmp/test.ipa -d build/
+          ls -la build/Payload/Arcane.app
+
+      - name: Boot an iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -oE '[0-9A-F-]{36}' | head -1)
+          echo "Using simulator UDID: $DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          echo "SIM_UDID=$DEVICE" >> "$GITHUB_ENV"
+
+      - name: Install and launch Arcane (45 s survival window)
+        id: launch
+        run: |
+          set +e
+          xcrun simctl install "$SIM_UDID" build/Payload/Arcane.app
+          xcrun simctl launch --console-pty "$SIM_UDID" com.arcane > arcane-console.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 45
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "ARCANE STILL RUNNING after 45 s — pure-Kotlin UIApplicationMain entry WORKS"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "ARCANE DIED with code $EXITCODE"
+          fi
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
+          cat arcane-console.log
+
+      - name: Restart test (second launch after terminate)
+        id: relaunch
+        run: |
+          set +e
+          xcrun simctl terminate "$SIM_UDID" com.arcane 2>/dev/null || true
+          sleep 3
+          xcrun simctl launch --console-pty "$SIM_UDID" com.arcane > arcane-console2.log 2>&1 &
+          CONSOLE_PID=$!
+          sleep 30
+          if kill -0 "$CONSOLE_PID" 2>/dev/null; then
+            echo "ARCANE RELAUNCH OK — still running after 30 s"
+            kill "$CONSOLE_PID" 2>/dev/null
+            EXITCODE=124
+          else
+            wait "$CONSOLE_PID"
+            EXITCODE=$?
+            echo "ARCANE RELAUNCH DIED with code $EXITCODE"
+          fi
+          echo "exitcode=$EXITCODE" >> "$GITHUB_OUTPUT"
+          cat arcane-console2.log
+
+      - name: Dump crash black box (NSUserDefaults ar_* keys)
+        if: always()
+        run: |
+          set +e
+          xcrun simctl spawn "$SIM_UDID" defaults read com.arcane 2>/dev/null \
+            | grep -E 'ar_(stage|prev_stage|crash_kotlin|hb|ver)' \
+            || echo "(no ar_* keys present — clean)"
+
+      - name: Verdict
+        run: |
+          CODE="${{ steps.launch.outputs.exitcode }}"
+          RECODE="${{ steps.relaunch.outputs.exitcode }}"
+          if [ "$CODE" = "124" ] && [ "$RECODE" = "124" ]; then
+            echo "PASS: framework-free Kotlin entry survived BOTH simulator launches."
+          else
+            echo "FAIL: kt entry died (first launch exit $CODE, relaunch exit $RECODE). Console output above."
+            exit 1
+          fi

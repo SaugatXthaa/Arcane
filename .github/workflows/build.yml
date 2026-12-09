@@ -1,0 +1,127 @@
+name: Build ARCANE (APK + IPA)
+
+# Android: release-signed APK (stable committed keystore — installs over the
+# previous version; the v3.20.0 release APK was UNSIGNED and could not
+# install at all).
+#
+# iOS: framework-free single-binary VIRGIN IPA via the pure-Kotlin
+# UIApplicationMain entry — the exact shape Scriptura proved opens and runs
+# on the user's iPhone through SideStore, and the input the xtool install
+# path (iosApp/install-with-xtool.sh) expects.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          if [ -n "$SDKM" ]; then yes | "$SDKM" --licenses >/dev/null 2>&1 || true; fi
+
+      - name: Build release APK (stable-key signed, v1+v2+v3)
+        run: |
+          chmod +x gradlew
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> gradle.properties
+          ./gradlew :composeApp:assembleRelease --no-daemon --console=plain
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          ls composeApp/build/outputs/apk/release/
+          APK=$(find composeApp/build/outputs/apk/release -name "*.apk" | head -1)
+          [ -n "$APK" ] || { echo "!! release APK missing"; exit 1; }
+          # Verify the APK is really signed before shipping it
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | head -5
+          cp "$APK" out/ARCANE-3.21.0.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out/*.apk
+
+  ios:
+    name: iOS single-binary IPA (virgin)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build Kotlin/Native executable (framework-free variant)
+        run: |
+          # CI heaps: the K/N link of a Compose app needs a big single JVM.
+          # -Porg.gradle.jvmargs does NOT affect daemon forking, so patch the
+          # properties file directly.
+          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> gradle.properties
+          ./gradlew :composeApp:linkArcaneIosReleaseExecutableIosArm64 --no-daemon --console=plain
+
+      - name: Pack framework-free kt IPA (virgin, structure gates)
+        run: |
+          EXE=$(find composeApp/build/bin/iosArm64/releaseExecutable -maxdepth 1 -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "!! no executable found in releaseExecutable" >&2
+            ls -la composeApp/build/bin/iosArm64/releaseExecutable >&2 || true
+            exit 1
+          fi
+          echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
+          chmod +x scripts/package-ios-ipa.sh
+          ./scripts/package-ios-ipa.sh "$EXE" "ARCANE-3.21.0-ios-arm64.ipa"
+
+      - name: Inspect IPA structure (proves the bundle shape)
+        run: |
+          mkdir -p inspect && unzip -q ARCANE-3.21.0-ios-arm64.ipa -d inspect
+          echo "── bundle contents:"; ls -la inspect/Payload/Arcane.app
+          echo "── binary load commands:"; otool -l inspect/Payload/Arcane.app/Arcane | grep -E 'LC_LOAD_DYLIB|LC_CODE_SIGNATURE|cmd LC_BUILD_VERSION' | head -20
+          echo "── no ComposeApp.framework link:"; ! otool -l inspect/Payload/Arcane.app/Arcane | grep -q ComposeApp.framework && echo OK
+          echo "── icons present:"; ls inspect/Payload/Arcane.app/AppIcon*.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: ARCANE-*.ipa
+
+  release:
+    name: Publish GitHub Release (tags)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: download
+          merge-multiple: true
+      - name: Create/attach release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la download/
+          gh release upload "${GITHUB_REF#refs/tags/}" download/*.apk download/*.ipa --clobber "$GITHUB_REPOSITORY" || \
+          gh release create "${GITHUB_REF#refs/tags/}" download/*.apk download/*.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "ARCANE 3.21.0 — launch-crash fix" \
+            --notes "Native KMP+CMP rebuild fix: iOS launch crash fixed (Scriptura-proven UIApplicationMain bootstrap, virgin single-binary IPA, real icons), Android release APK now signed with the stable key and installs correctly. iOS install: SideStore with your own Apple ID, or ./iosApp/install-with-xtool.sh"

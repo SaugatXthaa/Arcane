@@ -2,6 +2,8 @@ package com.arcane
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arcane.core.CrashBox
 import com.arcane.core.theme.ArcaneTheme
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.core.theme.YTRed
@@ -47,6 +50,10 @@ data class ReaderArgs(val mangaId: String, val chapterId: String, val startPage:
 @Composable
 fun App() {
     val settings = com.arcane.core.store.Settings.current
+    // Crash black box (Scriptura pattern): the previous run's verdict shows
+    // once at startup so a device-only kill is never silent again.
+    var crashReport by remember { mutableStateOf(CrashBox.collect()) }
+    LaunchedEffect(Unit) { CrashBox.markStage("compose") }
     ArcaneTheme(mode = settings.themeMode) {
         val arcane = LocalArcaneColors.current
         var tab by remember { mutableStateOf<Tab>(Tab.Home) }
@@ -58,7 +65,9 @@ fun App() {
         var snackbar by remember { mutableStateOf<String?>(null) }
 
         // preload home feed once
-        LaunchedEffect(Unit) { }
+        LaunchedEffect(Unit) {
+            CrashBox.markStage("ui-ready")
+        }
 
         fun openWatch(mediaId: Int, ep: Int = 1, startAtMs: Long = 0) {
             if (!com.arcane.core.store.Settings.current.incognito) {
@@ -150,6 +159,40 @@ fun App() {
                                 onOpenSearch = { searching = true },
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Crash report from the previous run — shown once, dismissed clears it.
+        crashReport?.let { report ->
+            androidx.compose.ui.window.Dialog(onDismissRequest = { CrashBox.clear(); crashReport = null }) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "Previous launch crashed",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            report,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(
+                            onClick = { CrashBox.clear(); crashReport = null },
+                            modifier = Modifier.align(Alignment.End),
+                        ) { Text("Dismiss") }
                     }
                 }
             }

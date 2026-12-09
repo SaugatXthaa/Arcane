@@ -1,99 +1,177 @@
 #!/bin/bash
-# Package ARCANE iOS IPA from the Kotlin/Native standalone executable.
-# Repo-relative version — run from the repository root:
-#   ./scripts/package-ios-ipa.sh [kexe-path] [output-ipa]
-set -e
-KEXE="${1:-composeApp/build/bin/iosArm64/releaseExecutable/ArcaneIos.kexe}"
-OUT="${2:-ARCANE-3.20.0-ios-arm64.ipa}"
-STAGE=$(mktemp -d /tmp/ipa-stage.XXXXXX)
-APP=Arcane.app
+# Builds the FRAMEWORK-FREE single-binary ARCANE IPA from the Kotlin/Native
+# linkReleaseExecutableIosArm64 output (the pure-Kotlin UIApplicationMain
+# entry in AppLauncher.kt). No Swift compiler, no Xcode, and critically NO
+# embedded framework: the .app contains exactly ONE Mach-O binary + Info.plist
+# + icons.
+#
+# Ported from Scriptura's iosApp/build-kt-ipa.sh — the script whose output is
+# PROVEN to open and run on the user's iPhone via SideStore, after the
+# framework-embedding variant was killed on-device by the re-signing tool.
+#
+# Why this shape: on-device re-signing tools (ESign/SideStore class) corrupt
+# the replacement of an existing signature blob on LARGE binaries — launch
+# validation passes, then a silent SIGKILL when a corrupted code page first
+# executes. A VIRGIN single-binary .app (zero pre-existing signatures) is the
+# shape every such tool handles cleanly.
+#
+# Usage:
+#   ./scripts/package-ios-ipa.sh <executable> <output.ipa> [--adhoc]
+#       default  → VIRGIN IPA: every pre-existing signature (the linker's
+#                  ad-hoc LC_CODE_SIGNATURE) is stripped, so re-signing tools
+#                  start from zero.
+#       --adhoc  → keep/sign an ad-hoc signature (simulator installs).
+set -euo pipefail
 
-[ -f "$KEXE" ] || { echo "ERROR: executable not found: $KEXE"; echo "Run: ./gradlew :composeApp:linkReleaseExecutableIosArm64"; exit 1; }
-mkdir -p "$STAGE/Payload/$APP"
+EXE_IN="${1:?usage: package-ios-ipa.sh <executable> <output.ipa> [--adhoc]}"
+OUT_IPA="${2:?usage: package-ios-ipa.sh <executable> <output.ipa> [--adhoc]}"
+shift 2
 
-# 1. executable
-cp "$KEXE" "$STAGE/Payload/$APP/Arcane"
-chmod 755 "$STAGE/Payload/$APP/Arcane"
+ADHOC=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --adhoc) ADHOC=1 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
-# 2. Info.plist
-cat > "$STAGE/Payload/$APP/Info.plist" << 'PLIST'
+HERE="$(cd "$(dirname "$0")/.." && pwd)"   # repo root
+INVOCATION_DIR="$PWD"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+APP="$WORK/Payload/Arcane.app"
+mkdir -p "$APP"
+
+echo "▸ single-binary bundling (framework-free kt variant)"
+cp "$EXE_IN" "$APP/Arcane"
+chmod +x "$APP/Arcane"
+
+# ── Info.plist ──────────────────────────────────────────────────────────────
+# Hardened: NO UIBackgroundModes (free SideStore profiles cannot grant
+# fetch/processing — the previous plist carried audio+fetch+processing and
+# Scriptura's proven plist carries none). Mic + speech strings stay for voice
+# search. Version/CFBundleVersion stamped from the gradle version below.
+APP_VERSION="${ARCANE_VERSION:-3.21.0}"
+APP_BUILD="${ARCANE_BUILD:-42}"
+cat > "$APP/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>ARCANE</string>
-	<key>CFBundleExecutable</key><string>Arcane</string>
-	<key>CFBundleIdentifier</key><string>com.arcane</string>
-	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>Arcane</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>3.20.0</string>
-	<key>CFBundleVersion</key><string>41</string>
-	<key>CFBundleIcons</key>
-	<dict>
-		<key>CFBundlePrimaryIcon</key>
-		<dict>
-			<key>CFBundleIconFiles</key>
-			<array><string>AppIcon60x60</string></array>
-			<key>CFBundleIconName</key><string>AppIcon</string>
-		</dict>
-	</dict>
-	<key>LSRequiresIPhoneOS</key><true/>
-	<key>MinimumOSVersion</key><string>14.0</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>ARCANE uses the microphone for voice search.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>ARCANE uses speech recognition for voice search.</string>
-	<key>UIBackgroundModes</key>
-	<array><string>audio</string><string>fetch</string><string>processing</string></array>
-	<key>UILaunchScreen</key><dict/>
-	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
-	<key>UIRequiresFullScreen</key><true/>
-	<key>UIStatusBarStyle</key><string>UIStatusBarStyleDarkContent</string>
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UITargetDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+        <key>CFBundleDevelopmentRegion</key>
+        <string>en</string>
+        <key>CFBundleDisplayName</key>
+        <string>ARCANE</string>
+        <key>CADisableMinimumFrameDurationOnPhone</key>
+        <true/>
+        <key>CFBundleIcons</key>
+        <dict>
+                <key>CFBundlePrimaryIcon</key>
+                <dict>
+                        <key>CFBundleIconFiles</key>
+                        <array>
+                                <string>AppIcon60x60</string>
+                        </array>
+                        <key>CFBundleIconName</key>
+                        <string>AppIcon</string>
+                </dict>
+        </dict>
+        <key>CFBundleExecutable</key>
+        <string>Arcane</string>
+        <key>CFBundleIdentifier</key>
+        <string>com.arcane</string>
+        <key>CFBundleInfoDictionaryVersion</key>
+        <string>6.0</string>
+        <key>CFBundleName</key>
+        <string>Arcane</string>
+        <key>CFBundlePackageType</key>
+        <string>APPL</string>
+        <key>CFBundleShortVersionString</key>
+        <string>${APP_VERSION}</string>
+        <key>CFBundleVersion</key>
+        <string>${APP_BUILD}</string>
+        <key>LSRequiresIPhoneOS</key>
+        <true/>
+        <key>MinimumOSVersion</key>
+        <string>14.0</string>
+        <key>NSMicrophoneUsageDescription</key>
+        <string>ARCANE uses the microphone for voice search.</string>
+        <key>NSSpeechRecognitionUsageDescription</key>
+        <string>ARCANE uses speech recognition for voice search.</string>
+        <key>UILaunchScreen</key>
+        <dict/>
+        <key>UIRequiredDeviceCapabilities</key>
+        <array>
+                <string>arm64</string>
+        </array>
+        <key>UISupportedInterfaceOrientations</key>
+        <array>
+                <string>UIInterfaceOrientationPortrait</string>
+                <string>UIInterfaceOrientationLandscapeLeft</string>
+                <string>UIInterfaceOrientationLandscapeRight</string>
+        </array>
 </dict>
 </plist>
 PLIST
 
-# 3. PkgInfo
-printf 'APPL????' > "$STAGE/Payload/$APP/PkgInfo"
+# PkgInfo
+printf 'APPL????' > "$APP/PkgInfo"
 
-# 4. icons
-ICON_SRC="composeApp/src/androidMain/res/mipmap-xxxhdpi/ic_launcher.png"
-if [ -f "$ICON_SRC" ] && command -v python3 >/dev/null; then
-  python3 - "$ICON_SRC" "$STAGE/Payload/$APP" << 'PYEOF' || true
-import sys
-try:
-    from PIL import Image
-except ImportError:
-    sys.exit(0)
-src = Image.open(sys.argv[1]).convert("RGBA")
-for name, size in [("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180)]:
-    src.resize((size, size), Image.LANCZOS).save(f"{sys.argv[2]}/{name}")
-PYEOF
+# home-screen icons (committed real PNGs — never generated on CI, the old
+# PIL step failed silently there and shipped a bundle with NO icons, which
+# is the blank white icon SideStore showed)
+if [ -d "$HERE/iosApp/Icons" ]; then
+  cp "$HERE/iosApp/Icons/"*.png "$APP/"
 fi
 
-# 5. optional ad-hoc pseudo-sign (sideloaders re-sign anyway)
-if command -v ldid >/dev/null 2>&1; then
-  ldid -S "$STAGE/Payload/$APP/Arcane" || true
+if [ "$ADHOC" = "1" ]; then
+  echo "▸ ad-hoc signing (simulator/sideload fallback)"
+  codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || codesign --force --sign - "$APP"
+  codesign --verify --strict --verbose=1 "$APP"
+  echo "  ad-hoc signature verified OK"
+else
+  echo "▸ virgin mode — stripping the linker's pre-existing ad-hoc signature"
+  codesign --remove-signature "$APP/Arcane" 2>/dev/null || true
+  rm -rf "$APP/_CodeSignature"
+  if otool -l "$APP/Arcane" | grep -q LC_CODE_SIGNATURE; then
+    echo "!! main binary still carries LC_CODE_SIGNATURE — virgin strip failed" >&2
+    exit 1
+  fi
+  echo "  single binary carries zero code signatures"
 fi
 
-# 6. zip → ipa
-rm -f "$OUT"
-cd "$STAGE" && zip -qry "$OLDPWD/$OUT" Payload
-echo "IPA packaged: $OLDPWD/$OUT"
-rm -rf "$STAGE"
+# ── Structure gate: prove the framework-free shape ──────────────────────
+if [ -d "$APP/Frameworks" ]; then
+  echo "!! Frameworks/ dir present — this must be a SINGLE-binary .app" >&2
+  exit 1
+fi
+if otool -l "$APP/Arcane" | grep -q 'ComposeApp.framework'; then
+  echo "!! binary still links ComposeApp.framework — wrong binary?" >&2
+  exit 1
+fi
+if [ ! -f "$APP/AppIcon60x60@2x.png" ]; then
+  echo "!! icon files missing from the bundle — SideStore would show a blank icon" >&2
+  exit 1
+fi
+ARCH=$(lipo -info "$APP/Arcane" 2>/dev/null | awk -F': ' '{print $NF}')
+echo "  binary architecture: $ARCH"
+SIZE=$(stat -f%z "$APP/Arcane" 2>/dev/null || stat -c%s "$APP/Arcane")
+echo "  single binary: $SIZE bytes (all Kotlin/Compose/Skia linked in)"
+if [ "$SIZE" -lt 8000000 ]; then
+  echo "!! binary suspiciously small (< 8 MB) — Compose/Skia did not link; the app would die at launch" >&2
+  exit 1
+fi
+if ! plutil -extract CFBundleExecutable raw -o - "$APP/Info.plist" 2>/dev/null | grep -q Arcane; then
+  echo "!! Info.plist CFBundleExecutable mismatch" >&2
+  exit 1
+fi
+echo "  framework-free shape OK"
+
+echo "▸ packing $OUT_IPA"
+mkdir -p "$(dirname "$INVOCATION_DIR/$OUT_IPA")"
+rm -f "$INVOCATION_DIR/$OUT_IPA"
+(cd "$WORK" && zip -q -r "$INVOCATION_DIR/$OUT_IPA" Payload)
+
+echo "✓ $OUT_IPA"

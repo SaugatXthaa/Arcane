@@ -18,21 +18,26 @@ kotlin {
         }
     }
 
-    // iOS targets — the static framework serves the Swift shell (xtool/Xcode);
-    // the standalone iosArm64 executable (pure-Kotlin UIApplicationMain
-    // bootstrap) builds the IPA on Linux/CI without any Xcode.
+    // iOS targets — the standalone iosArm64 executable (pure-Kotlin
+    // UIApplicationMain bootstrap) builds the IPA on CI without any Xcode.
+    // The simulator executable exists so the CI simulator E2E gate can
+    // launch the REAL app and prove the bootstrap works (Scriptura pattern).
     listOf(
         iosArm64(),
         iosSimulatorArm64()
     ).forEach { iosTarget ->
         iosTarget.binaries.framework {
             baseName = "ComposeApp"
-            isStatic = true
+            // DYNAMIC framework (default) — the standard shape every iOS
+            // signing tool handles (Flutter/RN layout). The previous
+            // isStatic=true produced a monolithic executable — exactly the
+            // shape Scriptura proved on-device re-signing tools corrupt.
+            // (The shipped IPA is the single-binary kt variant; the framework
+            // serves source builds via Xcode/xtool.)
+            isStatic = false
         }
-        if (iosTarget.name == "iosArm64") {
-            iosTarget.binaries.executable("ArcaneIos") {
-                entryPoint = "com.arcane.ios.main"
-            }
+        iosTarget.binaries.executable("ArcaneIos") {
+            entryPoint = "com.arcane.ios.main"
         }
     }
 
@@ -83,8 +88,26 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 41
-        versionName = "3.20.0"
+        versionCode = 42
+        versionName = "3.21.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            /* Stable self-generated key committed to the repo — required so
+             * that updates install over the top of the previous version
+             * (a fresh debug key per CI machine would break updating).
+             * Same proven pattern as Scriptura's metropulse-release.keystore. */
+            storeFile = rootProject.file("arcane-release.keystore")
+            storePassword = "arcane2026"
+            keyAlias = "arcane"
+            keyPassword = "arcane2026"
+            // v1 (JAR) keeps older package verifiers happy; v2/v3 are
+            // required by modern devices and for updates over the same key.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
     }
 
     packaging {
@@ -97,6 +120,9 @@ android {
         getByName("release") {
             isMinifyEnabled = false
             isShrinkResources = false
+            // Release must ALWAYS be signed with the stable key — an unsigned
+            // release APK cannot install on any device ("app not working").
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
