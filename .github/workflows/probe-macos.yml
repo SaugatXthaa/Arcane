@@ -1,0 +1,16 @@
+name: macOS runner probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'macOS image'
+        required: true
+        default: 'macos-15'
+
+jobs:
+  probe:
+    runs-on: ${{ github.event.inputs.image }}
+    steps:
+      - name: echo
+        run: echo "macOS runner OK on ${{ github.event.inputs.image }} — $MACOS_DEPLOYMENT_TARGET"
