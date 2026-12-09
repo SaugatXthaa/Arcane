@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.23.0",
-  "latestVersionCode": 44,
+  "latestVersion": "3.25.0",
+  "latestVersionCode": 46,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.23.0/ARCANE-3.23.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.23.0/ARCANE-3.23.0-ios-arm64.ipa",
-  "notes": "3.23.0 - REAL YOUTUBE HOME: the home screen is rebuilt to the actual YouTube layout - flat ARCANE logo header with voice-search mic and search, red-underline category tabs (All / Trending / This season / Top rated / Upcoming / Ongoing / Movies), full-width 16:9 feed cards with EP/Movie/Airing duration badges, red watch-progress bars on continue-watching rows, round channel avatars, @studio handles from the AniList studios field, compact view counts and year. Bookmark action saves to My List with AniList sync, the three-dot sheet offers Plan to watch / Watching / Completed / Remove, and the header collapses on scroll down and returns on scroll up exactly like YouTube. Every top-level screen now clears the status bar (edge-to-edge overlap fixed on Android and iOS). Signed APK 3.23.0 (versionCode 44) + IPA 3.23.0.",
-  "updatedAt": 1796843547972
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.25.0/ARCANE-3.25.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.25.0/ARCANE-3.25.0-ios-arm64.ipa",
+  "notes": "3.25.0 - WATCH FIXED FOR EVERY ANIME + same-to-same web parity round 2: (1) watch page loads again for every anime (the media query was schema-invalid HTTP 400 - corrected voiceActors/recommendations, verified against AniList schema). (2) Bottom nav docked to the bottom edge like the site (was floating at the top over content). (3) Home grids = the site: single full-width card column on phones for Trending/Popular/Top 10/Discover (2 cols tablet, 3 cols desktop width). (4) Top bar = the site: logo + search icon + bell on phones. (5) In-app update banner (OTA manifest check with APK/IPA button) so updates are never missed. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1796956800000
 }

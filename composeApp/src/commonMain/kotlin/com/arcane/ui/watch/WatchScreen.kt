@@ -1111,7 +1111,7 @@ fun WatchScreen(
 
                     // ---------- more like this tab ----------
                     if (tab == "more") {
-                        val recs = media?.recommendations?.edges?.mapNotNull { it.mediaRecommendation }.orEmpty()
+                        val recs = media?.recommendations?.edges?.mapNotNull { it.node?.mediaRecommendation }.orEmpty()
                         if (recs.isEmpty()) {
                             Text(
                                 "Nothing is available here yet.",

@@ -33,6 +33,16 @@ actual fun platformModel(): String = UIDevice.currentDevice.model
 actual fun platformName(): String = "iOS ${UIDevice.currentDevice.systemVersion}"
 
 
+actual fun openExternalUrl(url: String) {
+    runCatching {
+        val nsurl = platform.Foundation.NSURL(string = url)
+        if (nsurl != null) {
+            platform.UIKit.UIApplication.sharedApplication.openURL(nsurl)
+        }
+    }
+}
+
+
 actual fun nowMs(): Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
 
 /** Metered-network probe — iOS treats the active network as unmetered

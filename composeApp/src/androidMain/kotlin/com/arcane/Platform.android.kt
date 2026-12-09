@@ -21,6 +21,16 @@ actual fun platformModel(): String = try {
 actual fun platformName(): String = "Android ${android.os.Build.VERSION.RELEASE}"
 
 
+actual fun openExternalUrl(url: String) {
+    runCatching {
+        val ctx = ArcaneApp.appContext()
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+    }
+}
+
+
 actual fun nowMs(): Long = System.currentTimeMillis()
 
 

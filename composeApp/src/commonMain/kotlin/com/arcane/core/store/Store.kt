@@ -20,6 +20,8 @@ expect fun platformModel(): String
 expect fun platformName(): String
 /** True when the active network is metered (meeteube Wi-Fi-only gating). */
 expect fun isMeteredNetwork(): Boolean
+/** Opens a URL outside the app (system browser) — update banner APK/IPA links. */
+expect fun openExternalUrl(url: String)
 
 private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true; prettyPrint = false }
 

@@ -107,7 +107,7 @@ data class CharacterName(val full: String? = null, val native: String? = null)
 data class CharacterNode(val name: CharacterName? = null, val image: CoverImage? = null)
 
 @Serializable
-data class CharacterEdge(val node: CharacterNode? = null, val role: String? = null, val voiceActors: List<StaffEdge> = emptyList())
+data class CharacterEdge(val node: CharacterNode? = null, val role: String? = null, val voiceActors: List<StaffNode> = emptyList())
 
 @Serializable
 data class StaffNode(val name: CharacterName? = null, val image: CoverImage? = null)
@@ -128,7 +128,10 @@ data class RelationConn(val edges: List<RelationEdge> = emptyList())
 data class RecConn(val edges: List<RecEdge> = emptyList())
 
 @Serializable
-data class RecEdge(val rating: Int? = null, val mediaRecommendation: Media? = null)
+data class RecEdge(val node: RecNode? = null)
+
+@Serializable
+data class RecNode(val rating: Int? = null, val mediaRecommendation: Media? = null)
 
 @Serializable
 data class PageMedia(val pageInfo: PageInfo? = null, val media: List<Media> = emptyList())
@@ -224,9 +227,9 @@ const val MEDIA_FULL = MEDIA_BASE + """
     startDate { year month day } endDate { year month day }
     nextAiringEpisode { airingAt timeUntilAiring episode }
     studios(isMain: true) { edges { isMain node { name } } }
-    characters(sort: ROLE, perPage: 12) { edges { role voiceActors(language: JAPANESE) { node { name { full } image { large } } } node { name { full native } image { large } } } }
+    characters(sort: ROLE, perPage: 12) { edges { role voiceActors(language: JAPANESE) { name { full } image { large } } node { name { full native } image { large } } } }
     relations { edges { relationType node { ... on Media { $MEDIA_BASE } } } }
-    recommendations(sort: RATING_DESC, perPage: 10) { edges { rating mediaRecommendation { ... on Media { $MEDIA_BASE } } } }
+    recommendations(sort: RATING_DESC, perPage: 10) { edges { node { rating mediaRecommendation { ... on Media { $MEDIA_BASE } } } } }
     streamingEpisodes { title thumbnail url site }
     externalLinks { url site type language color icon }
     trailer { id site thumbnail }

@@ -259,14 +259,14 @@ private fun DetailBody(
     val arcane = LocalArcaneColors.current
     val total = episodeTotal(media)
     val recs = (media.recommendations?.edges ?: emptyList())
-        .mapNotNull { it.mediaRecommendation }
+        .mapNotNull { it.node?.mediaRecommendation }
         .filter { it.isAdult != true }
         .take(8)
     val chars = (media.characters?.edges ?: emptyList())
         .mapNotNull { e ->
             val node = e.node ?: return@mapNotNull null
             val name = node.name?.full ?: return@mapNotNull null
-            val sub = e.voiceActors.firstOrNull()?.node?.name?.full ?: e.role ?: ""
+            val sub = e.voiceActors.firstOrNull()?.name?.full ?: e.role ?: ""
             Triple(name, node.image?.large ?: "", sub)
         }
         .take(12)

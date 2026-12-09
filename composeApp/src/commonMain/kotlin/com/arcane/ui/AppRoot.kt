@@ -197,6 +197,7 @@ fun App() {
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 86.dp),
                             )
                             WebBottomNav(
+                                modifier = Modifier.align(Alignment.BottomCenter),
                                 currentId = tab.value,
                                 visible = !scrollHidden,
                                 onSelect = { id ->

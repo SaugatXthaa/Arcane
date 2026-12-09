@@ -562,6 +562,10 @@ fun WebTopBar(
 
     val unseen = notifs.count { "${it.mediaId}:${it.ep}" !in seenKeys }
 
+    // web TopBar responsive split: < 640px renders logo + search ICON + bell
+    // (MobileSearch); ≥ 640px renders logo + search pill + mic + bell (SearchBox)
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        val isPhone = maxWidth < 640.dp
     Column {
         Row(
             Modifier
@@ -586,26 +590,34 @@ fun WebTopBar(
                 Spacer(Modifier.width(8.dp))
                 Text("ARCANE", color = arcane.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
-            Spacer(Modifier.weight(1f))
-            // search pill (opens full-screen search like mobile web)
-            Row(
-                Modifier
-                    .height(40.dp)
-                    .weight(1.2f, fill = false)
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(arcane.chipBg.copy(alpha = 0.24f))
-                    .clickable { onOpenSearch() }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WebIcon("search", size = 18.dp, color = arcane.text2)
-                Spacer(Modifier.width(8.dp))
-                Text("Search anime", color = arcane.text2, fontSize = 14.sp, maxLines = 1)
-            }
-            Spacer(Modifier.weight(1f))
-            // mic
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
-                WebIcon("mic", size = 21.dp, color = arcane.text)
+            if (isPhone) {
+                Spacer(Modifier.weight(1f))
+                // mobile search icon (web MobileSearch)
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSearch() }, contentAlignment = Alignment.Center) {
+                    WebIcon("search", size = 22.dp, color = arcane.text)
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+                // search pill (opens full-screen search like mobile web)
+                Row(
+                    Modifier
+                        .height(40.dp)
+                        .weight(1.2f, fill = false)
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(arcane.chipBg.copy(alpha = 0.24f))
+                        .clickable { onOpenSearch() }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WebIcon("search", size = 18.dp, color = arcane.text2)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Search anime", color = arcane.text2, fontSize = 14.sp, maxLines = 1)
+                }
+                Spacer(Modifier.weight(1f))
+                // mic
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
+                    WebIcon("mic", size = 21.dp, color = arcane.text)
+                }
             }
             // bell
             Box(Modifier.size(40.dp).clip(CircleShape).clickable { bellOpen = !bellOpen }, contentAlignment = Alignment.Center) {
@@ -698,6 +710,7 @@ fun WebTopBar(
             }
         }
     }
+    }
 }
 
 /* ================= bottom nav ================= */
@@ -717,6 +730,7 @@ val DEFAULT_NAV_TABS = listOf(
 /** Floating glass capsule bottom nav — active lens red-tinted (web BottomNav). */
 @Composable
 fun WebBottomNav(
+    modifier: Modifier = Modifier,
     currentId: String,
     visible: Boolean,
     onSelect: (String) -> Unit,
@@ -736,7 +750,7 @@ fun WebBottomNav(
         animationSpec = tween(300),
         label = "nav",
     )
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         Row(
             Modifier
                 .graphicsLayer { translationY = offset * 80.dp.toPx() }

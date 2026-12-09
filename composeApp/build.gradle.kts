@@ -88,8 +88,8 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 45
-        versionName = "3.24.0"
+        versionCode = 46
+        versionName = "3.25.0"
     }
 
     signingConfigs {

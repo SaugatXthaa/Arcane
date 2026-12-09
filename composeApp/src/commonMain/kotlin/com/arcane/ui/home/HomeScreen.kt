@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -216,7 +217,15 @@ fun HomeScreen(
     val thresholdPx = with(density) { 72.dp.toPx() }
     val minShowPx = with(density) { 6.dp.toPx() }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // web home grid: grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 — phone width
+        // is ALWAYS a single full-width column (the 2-col layout is the app's own
+        // invention and visibly differs from the site)
+        val gridCols = when {
+            maxWidth >= 1024.dp -> 3
+            maxWidth >= 640.dp -> 2
+            else -> 1
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -275,10 +284,13 @@ fun HomeScreen(
                 }
             }
 
+            // ---- 1b. OTA update banner (web UpdateBanner — ChipBar → UpdateBanner) ----
+            item(key = "update_banner") { com.arcane.ui.components.UpdateBanner() }
+
             if (chip != "All") {
                 // ---- genre search grid replaces all sections ----
                 if (loadingChip) {
-                    item(key = "genre_skel") { GridSkeleton() }
+                    item(key = "genre_skel") { GridSkeleton(cols = gridCols) }
                 } else {
                     val list = filtered.orEmpty()
                     if (list.isEmpty()) {
@@ -292,9 +304,9 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        list.chunked(2).forEachIndexed { i, row ->
+                        list.chunked(gridCols).forEachIndexed { i, row ->
                             item(key = "g$i") {
-                                GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
                             }
                         }
                     }
@@ -309,7 +321,7 @@ fun HomeScreen(
                                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)),
                             )
                             Spacer(Modifier.height(28.dp))
-                            GridSkeleton()
+                            GridSkeleton(cols = gridCols)
                         }
                     }
                 } else {
@@ -326,9 +338,9 @@ fun HomeScreen(
 
                     // ---- 3. Trending (flame) ----
                     item(key = "hdr_trending") { SectionHeader(tr("home_trending"), flame = true) }
-                    trendingShuffled.take(16).chunked(2).forEachIndexed { i, row ->
+                    trendingShuffled.take(16).chunked(gridCols).forEachIndexed { i, row ->
                         item(key = "t$i") {
-                            GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
                         }
                     }
 
@@ -355,20 +367,21 @@ fun HomeScreen(
                     // ---- 5. Popular ----
                     item(key = "gap_popular") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
-                    popularShuffled.take(16).chunked(2).forEachIndexed { i, row ->
+                    popularShuffled.take(16).chunked(gridCols).forEachIndexed { i, row ->
                         item(key = "p$i") {
-                            GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
                         }
                     }
 
                     // ---- 6. Top 10 (rank badges, NOT shuffled) ----
                     item(key = "gap_top") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_top") { SectionHeader(tr("home_top10")) }
-                    h.topRated.take(10).chunked(2).forEachIndexed { i, row ->
+                    h.topRated.take(10).chunked(gridCols).forEachIndexed { i, row ->
                         item(key = "top$i") {
                             GridRow(
                                 row,
-                                firstRank = i * 2,
+                                cols = gridCols,
+                                firstRank = i * gridCols,
                                 onWatch = { id -> onOpenWatch(id, 1) },
                                 onDetail = onOpenDetail,
                             )
@@ -379,11 +392,11 @@ fun HomeScreen(
                     item(key = "gap_discover") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_discover") { SectionHeader(tr("home_discover")) }
                     if (more.isEmpty()) {
-                        item(key = "disc_skel") { GridSkeleton(rows = 3) }
+                        item(key = "disc_skel") { GridSkeleton(rows = 3, cols = gridCols) }
                     } else {
-                        more.chunked(2).forEachIndexed { i, row ->
+                        more.chunked(gridCols).forEachIndexed { i, row ->
                             item(key = "d$i") {
-                                GridRow(row, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
                             }
                         }
                     }
@@ -461,10 +474,11 @@ private fun SectionHeader(title: String, flame: Boolean = false) {
     }
 }
 
-/** One 2-col grid row of VideoCards (manual chunk — LazyVerticalGrid forbidden). */
+/** One grid row of VideoCards — 1-col phone (web), 2-col sm, 3-col lg. */
 @Composable
 private fun GridRow(
     row: List<Media>,
+    cols: Int,
     firstRank: Int? = null,
     onWatch: (Int) -> Unit,
     onDetail: (Int) -> Unit,
@@ -473,10 +487,10 @@ private fun GridRow(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        VideoCard(row[0], firstRank, Modifier.weight(1f), onWatch, onDetail)
-        if (row.size > 1) {
-            VideoCard(row[1], firstRank?.plus(1), Modifier.weight(1f), onWatch, onDetail)
-        } else {
+        row.forEachIndexed { i, m ->
+            VideoCard(m, firstRank?.plus(i), Modifier.weight(1f), onWatch, onDetail)
+        }
+        repeat((cols - row.size).coerceAtLeast(0)) {
             Spacer(Modifier.weight(1f))
         }
     }
@@ -795,14 +809,13 @@ private fun SkeletonBox(modifier: Modifier = Modifier) {
     }
 }
 
-/** Grid skeleton — n rows of 2 YouTube-style card skeletons (web GridSkeleton). */
+/** Grid skeleton — n rows of YouTube-style card skeletons (web GridSkeleton). */
 @Composable
-private fun GridSkeleton(rows: Int = 4) {
+private fun GridSkeleton(rows: Int = 4, cols: Int = 1) {
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         repeat(rows) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                SkeletonCard(Modifier.weight(1f))
-                SkeletonCard(Modifier.weight(1f))
+                repeat(cols) { SkeletonCard(Modifier.weight(1f)) }
             }
         }
     }
