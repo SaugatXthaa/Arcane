@@ -51,3 +51,10 @@ android/local.properties
 # installers are hosted on GitHub Releases + the live site, not in git
 /public/artifacts/
 android/local.properties
+
+# Kotlin Multiplatform / native app (do not track build outputs)
+.gradle/
+composeApp/build/
+.kotlin/
+local.properties
+konan/

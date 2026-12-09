@@ -18,7 +18,9 @@ kotlin {
         }
     }
 
-    // iOS targets — the framework + app build on macOS (Xcode); sources are shared.
+    // iOS targets — the static framework serves the Swift shell (xtool/Xcode);
+    // the standalone iosArm64 executable (pure-Kotlin UIApplicationMain
+    // bootstrap) builds the IPA on Linux/CI without any Xcode.
     listOf(
         iosArm64(),
         iosSimulatorArm64()
@@ -26,6 +28,11 @@ kotlin {
         iosTarget.binaries.framework {
             baseName = "ComposeApp"
             isStatic = true
+        }
+        if (iosTarget.name == "iosArm64") {
+            iosTarget.binaries.executable("ArcaneIos") {
+                entryPoint = "com.arcane.ios.main"
+            }
         }
     }
 
@@ -76,8 +83,8 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.19.0"
+        versionCode = 41
+        versionName = "3.20.0"
     }
 
     packaging {
