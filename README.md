@@ -1,6 +1,6 @@
 # ARCANE — Native Anime + Manga App (Android + iOS)
 
-**v3.19.0 — full native rebuild.** A real native app on both platforms:
+**v3.20.0 — pure-native, no WebView, no Capacitor.** A real native app on both platforms:
 **Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)** — one shared
 codebase, no WebView, no Capacitor, no web shell.
 
@@ -20,7 +20,8 @@ composeApp/
 │   └── core/              # theme (ytkace dark/OLED), storage, network
 ├── src/androidMain/       # Media3 ExoPlayer + DownloadService + SpeechRecognizer
 └── src/iosMain/           # AVPlayer + URLSession + SFSpeechRecognizer
-iosApp/                    # Xcode project (buildable on macOS)
+iosApp/                    # Swift shell (Xcode / xtool 2.0) + XTOOL.md
+.github/workflows/ios-ipa.yml  # CI: macos-15 runner builds the unsigned IPA
 ```
 
 ## What's native now
