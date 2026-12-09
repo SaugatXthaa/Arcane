@@ -1,0 +1,53 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  ipa:
+    name: Build ARCANE iOS IPA (unsigned arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build iOS executable + framework (Kotlin/Native on macOS)
+        run: |
+          ./gradlew :composeApp:linkReleaseExecutableIosArm64 \
+                    :composeApp:linkReleaseFrameworkIosArm64 \
+                    --no-daemon --console=plain --stacktrace
+
+      - name: Package unsigned IPA
+        run: |
+          bash scripts/package-ios-ipa.sh \
+            composeApp/build/bin/iosArm64/releaseExecutable/ArcaneIos.kexe \
+            ARCANE-3.20.0-ios-arm64.ipa
+
+      - name: Verify bundle
+        run: |
+          ls -la ARCANE-3.20.0-ios-arm64.ipa
+          file composeApp/build/bin/iosArm64/releaseExecutable/ArcaneIos.kexe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARCANE-3.20.0-ios-arm64-ipa
+          path: ARCANE-3.20.0-ios-arm64.ipa
+          retention-days: 30
+
+      - name: Attach to GitHub Release (tag builds)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF#refs/tags/}" ARCANE-3.20.0-ios-arm64.ipa --clobber || \
+          gh release create "${GITHUB_REF#refs/tags/}" ARCANE-3.20.0-ios-arm64.ipa \
+            --title "ARCANE 3.20.0" --notes "Pure-native KMP+CMP release"
