@@ -52,7 +52,8 @@ jobs:
           APK=$(find composeApp/build/outputs/apk/release -name "*.apk" | head -1)
           [ -n "$APK" ] || { echo "!! release APK missing"; exit 1; }
           # Verify the APK is really signed before shipping it
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | head -5
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -5
           cp "$APK" out/ARCANE-3.21.0.apk
           ls -la out
 
