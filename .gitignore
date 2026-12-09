@@ -58,3 +58,4 @@ composeApp/build/
 .kotlin/
 local.properties
 konan/
+.zcode-site.json
