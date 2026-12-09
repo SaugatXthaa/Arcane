@@ -46,7 +46,8 @@ function HeroBanner({ item }: { item: AiringScheduleItem }) {
   const agoLabel = mins < 1 ? "just now" : mins < 60 ? `${mins} mins ago` : mins < 24 * 60 ? `${Math.floor(mins / 60)} hour${Math.floor(mins / 60) === 1 ? "" : "s"} ago` : `${Math.floor(mins / 1440)} days ago`;
   return (
     <section className={`mb-5 px-1 ${s.ambientMode ? "ambient" : ""}`}>
-      <Link href={`/watch?v=${m.id}&ep=${item.episode}`} onClick={() => { haptic(); prefetchServers(m.id, item.episode); }} className="group block">
+      <div className="group block">
+      <Link href={`/watch?v=${m.id}&ep=${item.episode}`} onClick={() => { haptic(); prefetchServers(m.id, item.episode); }} className="block">
         <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -56,13 +57,14 @@ function HeroBanner({ item }: { item: AiringScheduleItem }) {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/30" />
           <div className="absolute right-3 top-3 flex items-center gap-2">
-            <span className="flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-xs font-medium text-white">
+            <span className="glass-lens flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-white">
               <Captions size={13} /> CC
             </span>
           </div>
-          <span className="absolute bottom-3 right-3 rounded-full bg-black/70 px-2 py-1 text-xs font-semibold text-white">EP {item.episode}</span>
+          <span className="glass-lens absolute bottom-3 right-3 rounded-full px-2 py-1 text-xs font-semibold text-white">EP {item.episode}</span>
         </div>
       </Link>
+      </div>
       <div className="mt-3 flex gap-3">
         <Link href={`/anime?id=${m.id}`} aria-label="Series details" className="shrink-0">
           <CoverAvatar m={m} size={38} />
@@ -109,8 +111,10 @@ function FeedRow({ item }: { item: AiringScheduleItem }) {
 
 /** YouTube-style video box: 16:9 thumbnail, then round cover avatar + title + meta */
 function VideoCard({ m, rank, href }: { m: Media; rank?: number; href?: string }) {
+  const link = href || `/watch?v=${m.id}`;
   return (
-    <Link href={href || `/watch?v=${m.id}`} onClick={() => { haptic(); prefetchServers(m.id, 1); }} className="group block min-w-0">
+    <div className="group block min-w-0">
+      <Link href={link} onClick={() => { haptic(); prefetchServers(m.id, 1); }} className="block">
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-surface2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -121,21 +125,24 @@ function VideoCard({ m, rank, href }: { m: Media; rank?: number; href?: string }
           draggable={false}
         />
         {m.status === "RELEASING" && (
-          <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">AIRING</span>
+          <span className="glass-lens absolute left-2 top-2 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white">AIRING</span>
         )}
         {rank != null && rank < 10 && (
           <span className="absolute left-0 top-0 rounded-br-lg bg-txt px-1.5 py-0.5 text-[10px] font-bold text-bg">#{rank + 1}</span>
         )}
-        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[10px] font-semibold text-white">
+        <span className="glass-lens absolute bottom-1 right-1 rounded px-1 py-0.5 text-[10px] font-semibold text-white">
           {m.episodes ? `${m.episodes} EP` : m.format === "MOVIE" ? "Movie" : "Airing"}
         </span>
       </div>
+      </Link>
       <div className="mt-2.5 flex gap-3">
         <Link href={`/anime?id=${m.id}`} aria-label="Series details" className="mt-0.5 shrink-0">
           <CoverAvatar m={m} />
         </Link>
         <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2-fix text-[14px] font-medium leading-snug">{titleOf(m)}</h3>
+          <Link href={link}>
+            <h3 className="line-clamp-2-fix text-[14px] font-medium leading-snug">{titleOf(m)}</h3>
+          </Link>
           <p className="mt-0.5 truncate text-xs text-txt2">{m.studio || "Unknown Studio"}</p>
           <p className="text-xs text-txt2">
             {compactNumber(m.popularity)} views
@@ -143,7 +150,7 @@ function VideoCard({ m, rank, href }: { m: Media; rank?: number; href?: string }
           </p>
         </div>
       </div>
-    </Link>
+    </div>
   );
 }
 

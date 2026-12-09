@@ -48,7 +48,7 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
 
   return (
     <div
-      className={`chipbar relative -mx-1 transition-[opacity,transform] duration-200 ease-out ${sticky && !gone ? "sticky top-14 z-30 bg-bg" : sticky ? "sticky top-14 z-30" : ""} ${gone ? "pointer-events-none -translate-y-3 opacity-0" : "translate-y-0 opacity-100"}`}
+      className={`chipbar relative -mx-1 transition-[opacity,transform] duration-200 ease-out ${sticky && !gone ? "glass-bar sticky top-14 z-30" : sticky ? "sticky top-14 z-30" : ""} ${gone ? "pointer-events-none -translate-y-3 opacity-0" : "translate-y-0 opacity-100"}`}
     >
       <div
         ref={scroller}
@@ -63,7 +63,7 @@ export default function ChipBar({ chips, active, onSelect, sticky = true }: { ch
               data-chip={c.id}
               onClick={() => onSelect(c.id)}
               className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                isActive ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"
+                isActive ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"
               }`}
             >
               {c.label}

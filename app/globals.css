@@ -350,38 +350,327 @@ input[type="range"].yt-range::-moz-range-thumb {
   z-index: 1;
 }
 
-/* ---------- Liquid Glass chrome (YTKACE parity) ---------- */
+/* ==================================================================
+   Liquid Glass design system — iOS 26/27 calibrated
+   (tokens ported from sdegenaar/liquid_glass_widgets:
+    blur thickness 30 · refractive index 1.15 · light angle 135°
+    upper-left · specular n=16 (alpha 0.10 dark / 0.15 light)
+    elevation 6% black 8px/2px + contact 2% black 2px/1px
+    radii 8/16/20/26/capsule · tertiary fill 767680 24%/12%
+    barrier 54% black · press lift 150ms in / 60ms out
+    materialize 250ms in / 350ms out)
+   Glass is reserved for FLOATING CHROME (bars, tab bar, sheets,
+   menus, controls, toasts); scrolling content keeps flat surfaces.
+   Layout metrics are untouched — only the material changes.
+   ================================================================== */
 
-/* floating glass capsule tab bar */
+/* floating glass capsule tab bar (bottom navigation) */
 .glass-nav {
-  background: color-mix(in srgb, #161616 72%, transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(1.7);
-  backdrop-filter: blur(26px) saturate(1.7);
+  background: color-mix(in srgb, #161616 68%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
   border-radius: 999px;
   box-shadow:
     0 10px 34px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    0 1px 2px rgba(0, 0, 0, 0.20),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 -6px 12px -8px rgba(255, 255, 255, 0.06);
 }
 :root:not(.dark) .glass-nav {
-  background: color-mix(in srgb, #f5f5f5 70%, transparent);
+  background: color-mix(in srgb, #f5f5f5 66%, transparent);
   box-shadow:
     0 10px 30px rgba(0, 0, 0, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.45),
+    inset 0 -6px 12px -8px rgba(0, 0, 0, 0.05);
 }
 
-/* the tinted lens pill behind the selected tab */
+/* the tinted lens pill behind the selected tab (lifted touch lens) */
 .lens {
   background: radial-gradient(120% 140% at 50% 15%, rgba(255, 0, 40, 0.34), rgba(255, 0, 40, 0.12) 60%, transparent 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10);
 }
 :root:not(.dark) .lens {
   background: radial-gradient(120% 140% at 50% 15%, rgba(255, 0, 40, 0.16), rgba(255, 0, 40, 0.07) 60%, transparent 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 0 0 1px rgba(255, 0, 40, 0.12);
 }
 
 /* brand accent for the active tab (YouTube red on the glass lens) */
 .glass-nav .text-brand { color: #ff3b30; }
+
+/* pinned top chrome — top bar, page headers, reader toolbars.
+   Content blurs beneath it while it floats above the page. */
+.glass-bar {
+  background: color-mix(in srgb, #0a0a0a 72%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7);
+  backdrop-filter: blur(26px) saturate(1.7);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06),
+    0 6px 24px rgba(0, 0, 0, 0.38),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+}
+:root:not(.dark) .glass-bar {
+  background: color-mix(in srgb, #ffffff 74%, transparent);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.06),
+    0 6px 24px rgba(0, 0, 0, 0.10),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* floating glass menus / dropdown popovers */
+.glass-menu {
+  background: color-mix(in srgb, #1c1c1c 82%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow:
+    0 4px 32px rgba(0, 0, 0, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  animation: materialize 0.25s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+:root:not(.dark) .glass-menu {
+  background: color-mix(in srgb, #fafafa 84%, transparent);
+  box-shadow:
+    0 4px 32px rgba(0, 0, 0, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+/* glass chip — capsule filter pill (recessed tertiary fill) */
+.glass-chip {
+  background: color-mix(in srgb, #767680 24%, transparent);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.10),
+    0 1px 2px rgba(0, 0, 0, 0.10);
+  transition: transform 60ms ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.glass-chip:active {
+  transform: scale(0.94);
+  transition-duration: 150ms;
+}
+:root:not(.dark) .glass-chip {
+  background: color-mix(in srgb, #767680 12%, transparent);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.55),
+    0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* active chip — lifted glass lens with specular rim */
+.glass-chip-active {
+  background: #f1f1f1;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+:root:not(.dark) .glass-chip-active {
+  background: #0f0f0f;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* scrolling content cards — flat solid surface (iOS renders in-list
+   content flat) with a liquid hairline + soft elevation */
+.glass-card {
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent),
+    0 2px 8px rgba(0, 0, 0, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.06);
+}
+:root:not(.dark) .glass-card {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 2px 8px rgba(0, 0, 0, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+/* settings row — translucent grouped-list surface */
+.glass-row {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  transition: background-color 0.2s ease;
+}
+:root:not(.dark) .glass-row {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+
+/* recessed input / search well (iOS tertiarySystemFill) */
+.glass-inset {
+  background: color-mix(in srgb, #767680 24%, transparent);
+  box-shadow:
+    inset 0 0.5px 0 rgba(0, 0, 0, 0.10),
+    0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.glass-inset:focus-within {
+  background: color-mix(in srgb, #767680 30%, transparent);
+}
+:root:not(.dark) .glass-inset {
+  background: color-mix(in srgb, #767680 12%, transparent);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+/* glass pill button (secondary actions) — press ambient lift */
+.glass-btn {
+  background: color-mix(in srgb, #767680 24%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 60ms ease, filter 150ms ease;
+}
+.glass-btn:active {
+  transform: scale(0.96);
+  filter: brightness(1.2);
+  transition-duration: 150ms;
+}
+:root:not(.dark) .glass-btn {
+  background: color-mix(in srgb, #767680 12%, transparent);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.6),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* circular glass icon button — shelf arrows, floating player controls */
+.glass-icon-btn {
+  background: color-mix(in srgb, #202020 55%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  transition: transform 60ms ease, filter 150ms ease;
+}
+.glass-icon-btn:active {
+  transform: scale(0.92);
+  filter: brightness(1.25);
+  transition-duration: 150ms;
+}
+:root:not(.dark) .glass-icon-btn {
+  background: color-mix(in srgb, #ffffff 62%, transparent);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+/* small glass lens over media — duration chips, badges, PiP buttons */
+.glass-lens {
+  background: color-mix(in srgb, #000000 45%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.30);
+}
+
+/* glass ring around thumbnails (specular hairline + elevation) */
+.glass-ring {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 2px 8px rgba(0, 0, 0, 0.22),
+    0 1px 2px rgba(0, 0, 0, 0.10);
+}
+:root:not(.dark) .glass-ring {
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 2px 8px rgba(0, 0, 0, 0.10),
+    0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* glass toast */
+.glass-toast {
+  background: color-mix(in srgb, #323232 82%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  backdrop-filter: blur(24px) saturate(1.7);
+  border-radius: 16px;
+  box-shadow:
+    0 6px 24px rgba(0, 0, 0, 0.40),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+/* glass dialog */
+.glass-dialog {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow:
+    0 8px 40px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+:root:not(.dark) .glass-dialog {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  box-shadow:
+    0 8px 40px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+/* liquid glass entrance (iOS 26 materialize: 250ms in / 350ms out) */
+@keyframes materialize {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+@keyframes dematerialize {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+    filter: blur(4px);
+  }
+}
+.materialize {
+  animation: materialize 0.25s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* devices without backdrop-filter still get a readable glass fill */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .glass-bar, .glass-menu, .glass-sheet, .glass-mini, .glass-toast,
+  .glass-dialog, .glass-btn, .glass-icon-btn, .glass-lens, .glass-row {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-bar, .glass-menu, .glass-sheet, .glass-mini, .glass-toast,
+  .glass-dialog, .glass-row {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 
 /* dark-glass sheet (download sheet, menus) */
 .glass-sheet {
@@ -390,11 +679,12 @@ input[type="range"].yt-range::-moz-range-thumb {
   backdrop-filter: blur(30px) saturate(1.8);
   box-shadow:
     0 -12px 44px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 :root:not(.dark) .glass-sheet {
   background: color-mix(in srgb, #fafafa 86%, transparent);
-  box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
 }
 
 /* floating glass mini-bar (live download progress) */
@@ -405,10 +695,11 @@ input[type="range"].yt-range::-moz-range-thumb {
   border-radius: 22px;
   box-shadow:
     0 12px 36px rgba(0, 0, 0, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.25),
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 :root:not(.dark) .glass-mini {
   background: color-mix(in srgb, #f7f7f7 84%, transparent);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.45);
 }

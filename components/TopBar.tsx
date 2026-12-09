@@ -100,7 +100,7 @@ function SearchBox() {
           submit();
         }}
       >
-        <div className="flex h-10 flex-1 items-center rounded-l-full border border-line bg-bg pl-4 transition-colors focus-within:border-blue-500">
+        <div className="glass-inset flex h-10 flex-1 items-center rounded-l-full pl-4">
           {open && <Search size={18} className="mr-2 shrink-0 text-txt2" />}
           <input
             ref={inputRef}
@@ -121,20 +121,20 @@ function SearchBox() {
             </button>
           )}
         </div>
-        <button type="submit" className="flex h-10 w-16 items-center justify-center rounded-r-full border border-l-0 border-line bg-surface hover:bg-surface2" aria-label="Search">
+        <button type="submit" className="glass-btn flex h-10 w-16 items-center justify-center rounded-r-full" aria-label="Search">
           <Search size={18} />
         </button>
         <button
           type="button"
           onClick={startVoice}
-          className={`ml-2 flex h-10 w-10 items-center justify-center rounded-full ${listening ? "animate-pulse bg-brand text-white" : "bg-surface hover:bg-surface2"}`}
+          className={`ml-2 flex h-10 w-10 items-center justify-center rounded-full ${listening ? "animate-pulse bg-brand text-white" : "glass-btn"}`}
           aria-label="Search with your voice"
         >
           <Mic size={18} />
         </button>
       </form>
       {open && sugs.length > 0 && (
-        <div className="pop-in absolute left-0 right-16 top-12 z-50 overflow-hidden rounded-xl bg-[#f8f8f8] py-3 shadow-[0_4px_32px_rgba(0,0,0,0.4)] dark:bg-[#212121]">
+        <div className="glass-menu absolute left-0 right-16 top-12 z-50 overflow-hidden rounded-xl py-3">
           {sugs.map((s, i) => (
             <button
               key={s.id}
@@ -245,7 +245,7 @@ function MobileSearch() {
         >
           <ArrowLeft size={22} />
         </button>
-        <div className="flex h-10 flex-1 items-center rounded-full border border-line bg-transparent pl-4">
+        <div className="glass-inset flex h-10 flex-1 items-center rounded-full pl-4">
           <input
             autoFocus
             value={q}
@@ -362,7 +362,7 @@ function NotificationsBell() {
         )}
       </button>
       {open && (
-        <div className="pop-in absolute right-0 top-12 z-50 w-[380px] max-w-[92vw] rounded-xl bg-[#f8f8f8] shadow-[0_4px_32px_rgba(0,0,0,0.4)] dark:bg-[#212121]">
+        <div className="glass-menu absolute right-0 top-12 z-50 w-[380px] max-w-[92vw] rounded-xl">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <span className="text-base font-medium">Notifications</span>
             {items.length > 0 && (
@@ -433,7 +433,7 @@ export default function TopBar() {
 
   return (
     <header
-      className={`topbar-slide fixed inset-x-0 top-0 z-40 bg-bg ${hidden ? "-translate-y-[110%]" : "translate-y-0"}`}
+      className={`topbar-slide glass-bar fixed inset-x-0 top-0 z-40 ${hidden ? "-translate-y-[110%]" : "translate-y-0"}`}
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
       <div className="flex h-14 items-center justify-between px-2 sm:px-4">

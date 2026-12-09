@@ -94,7 +94,7 @@ export default function SchedulePage() {
                 setSelected(d);
                 window.scrollTo({ top: 0 });
               }}
-              className={`flex shrink-0 flex-col items-center rounded-xl px-4 py-2 ${isActive ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"}`}
+              className={`flex shrink-0 flex-col items-center rounded-xl px-4 py-2 ${isActive ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"}`}
             >
               <span className="text-sm font-medium">
                 {d.toLocaleDateString(undefined, { weekday: "short" })}

@@ -1365,7 +1365,7 @@ export default function DesukaPlayer({
       {/* swipe-to-seek HUD (ytkace parity) */}
       {swipeSeekHud && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-1.5 rounded-2xl bg-black/75 px-5 py-3 text-white">
+          <div className="flex flex-col items-center gap-1.5 glass-lens rounded-2xl px-5 py-3 text-white">
             <span className="text-2xl font-bold tabular-nums">
               {swipeSeekHud.delta >= 0 ? "+" : "−"}
               {Math.abs(Math.round(swipeSeekHud.delta))}s
@@ -1410,7 +1410,7 @@ export default function DesukaPlayer({
 
       {dragBright !== null && (
         <div className="pointer-events-none absolute inset-0 z-10 bg-black" style={{ opacity: 1 - dragBright / 100 }}>
-          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/70 px-3 py-1.5 text-sm text-white">
+          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 glass-lens rounded-full px-3 py-1.5 text-sm text-white">
             Brightness {Math.round(dragBright)}%
           </span>
         </div>
@@ -1418,21 +1418,21 @@ export default function DesukaPlayer({
 
       {/* 2x indicator */}
       {holding2x && (
-        <div className="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-sm font-medium text-white">
+        <div className="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 glass-lens rounded-full px-3 py-1.5 text-sm font-medium text-white">
           2x speed <ChevronRight size={14} className="inline" />
         </div>
       )}
 
       {/* OSD message (mpv show-text) */}
       {osd && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/75 px-4 py-2 text-center text-sm font-medium text-white">
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2 glass-lens rounded-lg px-4 py-2 text-center text-sm font-medium text-white">
           {osd.msg}
         </div>
       )}
 
       {/* info panel (i) */}
       {infoOpen && (
-        <div className="absolute right-3 top-12 z-40 rounded-lg bg-black/80 px-3 py-2 font-mono text-[11px] leading-relaxed text-white/90">
+        <div className="absolute right-3 top-12 z-40 glass-lens rounded-lg px-3 py-2 font-mono text-[11px] leading-relaxed text-white/90">
           <div>Desuka MPV · mpv engine (web)</div>
           <div>video: {playbackBridge.getVideo().videoWidth || "?"}x{playbackBridge.getVideo().videoHeight || "?"}</div>
           <div>decoder: {settings.dsShaderMode > 0 || settings.dsDeband ? "webgl2+anime4k" : "browser (hw)"}</div>
@@ -1482,7 +1482,7 @@ export default function DesukaPlayer({
             e.stopPropagation();
             playbackBridge.getVideo().currentTime = intro.end;
           }}
-          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+          className="absolute bottom-24 right-4 z-40 glass-lens rounded-lg px-4 py-2.5 text-sm font-medium text-white active:scale-95"
         >
           Skip Intro »
         </button>
@@ -1493,7 +1493,7 @@ export default function DesukaPlayer({
             e.stopPropagation();
             playbackBridge.getVideo().currentTime = outro.end;
           }}
-          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+          className="absolute bottom-24 right-4 z-40 glass-lens rounded-lg px-4 py-2.5 text-sm font-medium text-white active:scale-95"
         >
           Skip Outro »
         </button>

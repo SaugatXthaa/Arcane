@@ -96,7 +96,7 @@ export default function SaveToList({ media, onChange, compact }: { media: Media;
         {entry ? STATUS_LABELS[entry.status] : compact ? "Add to list" : "Save"}
       </button>
       {open && (
-        <div className="pop-in absolute right-0 top-11 z-40 w-52 overflow-hidden rounded-xl bg-[#f8f8f8] py-2 shadow-[0_4px_32px_rgba(0,0,0,0.4)] dark:bg-[#282828]">
+        <div className="pop-in absolute right-0 top-11 z-40 w-52 overflow-hidden rounded-xl glass-menu py-2">
           <p className="px-4 py-1 text-xs uppercase tracking-wide text-txt2">Add to list</p>
           {(Object.keys(STATUS_LABELS) as ListStatus[]).map((s) => (
             <button

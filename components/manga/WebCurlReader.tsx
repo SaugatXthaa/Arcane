@@ -325,7 +325,7 @@ export default function WebCurlReader({ pages, startIndex, isRTL: rtlInitial, ti
         )}
 
         {/* page counter (always visible, tiny) */}
-        <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-white/85">
+        <span className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 glass-lens rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-white/85">
           {index + 1} / {total}
         </span>
       </div>
@@ -333,7 +333,7 @@ export default function WebCurlReader({ pages, startIndex, isRTL: rtlInitial, ti
       {/* HUD */}
       <div className={`absolute inset-0 z-20 transition-opacity duration-200 ${hud ? "opacity-100" : "pointer-events-none opacity-0"}`}>
         <div className="absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/85 to-transparent px-4 pb-10 pt-[calc(env(safe-area-inset-top)+10px)]">
-          <button onClick={() => onClose(index)} className="rounded-full bg-black/50 p-2 text-white/90 hover:bg-black/70" aria-label="Close reader">
+          <button onClick={() => onClose(index)} className="glass-lens rounded-full p-2 text-white/90" aria-label="Close reader">
             <X size={20} />
           </button>
           <p className="min-w-0 flex-1 truncate text-sm font-medium text-white/90">{title}</p>

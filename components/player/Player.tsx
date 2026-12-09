@@ -1284,7 +1284,7 @@ export default function Player({
       {/* brightness overlay for vertical drag gesture */}
       {dragBright !== null && (
         <div className="pointer-events-none absolute inset-0 z-10 bg-black" style={{ opacity: 1 - dragBright / 100 }}>
-          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/70 px-3 py-1.5 text-sm text-white">
+          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 glass-lens rounded-full px-3 py-1.5 text-sm text-white">
             Brightness {Math.round(dragBright)}%
           </span>
         </div>
@@ -1293,7 +1293,7 @@ export default function Player({
       {/* swipe-to-seek HUD (ytkace parity) */}
       {swipeSeekHud && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <div className="flex flex-col items-center gap-1.5 rounded-2xl bg-black/75 px-5 py-3 text-white">
+          <div className="flex flex-col items-center gap-1.5 glass-lens rounded-2xl px-5 py-3 text-white">
             <span className="text-2xl font-bold tabular-nums">
               {swipeSeekHud.delta >= 0 ? "+" : "−"}
               {Math.abs(Math.round(swipeSeekHud.delta))}s
@@ -1322,7 +1322,7 @@ export default function Player({
       {ripples.map((r) => (
         <div
           key={r.id}
-          className="pointer-events-none absolute top-1/2 z-10 flex h-24 w-24 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white"
+          className="pointer-events-none absolute top-1/2 z-10 flex h-24 w-24 -translate-y-1/2 items-center justify-center glass-lens rounded-full text-white"
           style={{ left: r.forward ? undefined : "calc(25% - 48px)", right: r.forward ? "calc(25% - 48px)" : undefined }}
         >
           <div className="dt-ripple absolute inset-0 rounded-full bg-white/20" />
@@ -1346,7 +1346,7 @@ export default function Player({
       {/* play/pause flash */}
       {flash && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="pop-in flex h-16 w-16 items-center justify-center rounded-full bg-black/60">
+          <div className="pop-in flex h-16 w-16 items-center justify-center glass-lens rounded-full">
             {flash === "play" ? <Play size={30} className="ml-1" fill="white" /> : <Pause size={30} fill="white" />}
           </div>
         </div>
@@ -1354,7 +1354,7 @@ export default function Player({
 
       {/* 2x indicator */}
       {holding2x && (
-        <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-sm font-medium text-white">
+        <div className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 glass-lens rounded-full px-3 py-1.5 text-sm font-medium text-white">
           2x speed <ChevronRight size={14} className="inline" />
         </div>
       )}
@@ -1400,7 +1400,7 @@ export default function Player({
           {totalEps ? `/${totalEps}` : ""} • {media.title.english || media.title.romaji}
         </p>
         {activeServer && (
-          <p className="mt-0.5 inline-block rounded bg-black/40 px-2 py-0.5 text-[11px] text-white/80">
+          <p className="mt-0.5 inline-block glass-lens rounded px-2 py-0.5 text-[11px] text-white/80">
             {activeServer.group} · {activeServer.label}
           </p>
         )}
@@ -1410,7 +1410,7 @@ export default function Player({
       {controlsVisible && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-14">
           <button
-            className="pointer-events-auto hidden h-14 w-14 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70 sm:flex"
+            className="pointer-events-auto hidden h-14 w-14 items-center justify-center glass-lens rounded-full text-white transition sm:flex"
             onClick={(e) => {
               e.stopPropagation();
               seekBy(-10);
@@ -1420,7 +1420,7 @@ export default function Player({
             <RotateCcw size={22} />
           </button>
           <button
-            className="pointer-events-auto hidden h-16 w-16 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70 sm:flex"
+            className="pointer-events-auto hidden h-16 w-16 items-center justify-center glass-lens rounded-full text-white transition sm:flex"
             onClick={(e) => {
               e.stopPropagation();
               togglePlay();
@@ -1430,7 +1430,7 @@ export default function Player({
             {playing ? <Pause size={26} fill="white" /> : <Play size={26} className="ml-1" fill="white" />}
           </button>
           <button
-            className="pointer-events-auto hidden h-14 w-14 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70 sm:flex"
+            className="pointer-events-auto hidden h-14 w-14 items-center justify-center glass-lens rounded-full text-white transition sm:flex"
             onClick={(e) => {
               e.stopPropagation();
               onNextEp();
@@ -1450,7 +1450,7 @@ export default function Player({
             const v = playbackBridge.getVideo();
             v.currentTime = intro.end;
           }}
-          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+          className="absolute bottom-24 right-4 z-40 glass-lens rounded-lg px-4 py-2.5 text-sm font-medium text-white active:scale-95"
         >
           Skip Intro »
         </button>
@@ -1462,7 +1462,7 @@ export default function Player({
             const v = playbackBridge.getVideo();
             v.currentTime = outro.end;
           }}
-          className="absolute bottom-24 right-4 z-40 rounded-lg bg-black/80 px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/20 active:scale-95"
+          className="absolute bottom-24 right-4 z-40 glass-lens rounded-lg px-4 py-2.5 text-sm font-medium text-white active:scale-95"
         >
           Skip Outro »
         </button>

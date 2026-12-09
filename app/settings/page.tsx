@@ -125,7 +125,7 @@ export default function SettingsHub() {
       <h1 className="mb-4 hidden text-2xl font-bold md:block">{t("nav_you")}</h1>
 
       {/* profile — make it yours */}
-      <button onClick={() => router.push("/profile")} className="flex w-full items-center gap-4 rounded-2xl bg-surface p-4 text-left hover:bg-surface2">
+      <button onClick={() => router.push("/profile")} className="glass-card flex w-full items-center gap-4 rounded-2xl p-4 text-left hover:bg-surface2">
         {settings.loginPicture || settings.anilistAvatar || settings.malAvatar ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -159,7 +159,7 @@ export default function SettingsHub() {
       {/* settings search — clearly separated from the profile card above:
           gap + outlined field + search icon (visible, not merged) */}
       <div className="mb-5 mt-3">
-        <div className="flex items-center rounded-full border border-line bg-surface px-4">
+        <div className="glass-inset flex items-center rounded-full px-4">
           <Search size={16} className="mr-2 shrink-0 text-txt2" />
           <input
             value={search}
@@ -237,7 +237,7 @@ export default function SettingsHub() {
         <SettingsRow title="Navigation" onClick={() => router.push("/settings/navigation")} />
         <SettingsRow title="About" onClick={() => router.push("/settings/about")} />
         <SettingsRow title="Experimental settings" onClick={() => router.push("/settings/experimental")} />
-        <SettingsRow title="Appearance" right={<button onClick={cycleAppearance} className="rounded-full bg-surface2 px-3 py-1.5 text-sm font-medium">{appearanceLabel}</button>} />
+        <SettingsRow title="Appearance" right={<button onClick={cycleAppearance} className="glass-btn rounded-full px-3 py-1.5 text-sm font-medium">{appearanceLabel}</button>} />
         <SettingsRow
           last
           title="Check for Updates"

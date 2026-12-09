@@ -35,14 +35,14 @@ export function Shelf({ title, items, subtitle }: { title: string; items: Media[
           <>
             <button
               onClick={() => scrollBy(-1)}
-              className="absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-[#f8f8f8] text-txt shadow-md hover:bg-[#e5e5e5] dark:bg-[#272727] dark:text-txt dark:hover:bg-[#3d3d3d]"
+              className="glass-icon-btn absolute left-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-txt"
               aria-label="Scroll left"
             >
               <ChevronLeft size={22} />
             </button>
             <button
               onClick={() => scrollBy(1)}
-              className="absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-[#f8f8f8] text-txt shadow-md hover:bg-[#e5e5e5] dark:bg-[#272727] dark:text-txt dark:hover:bg-[#3d3d3d]"
+              className="glass-icon-btn absolute right-0 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-txt"
               aria-label="Scroll right"
             >
               <ChevronRight size={22} />

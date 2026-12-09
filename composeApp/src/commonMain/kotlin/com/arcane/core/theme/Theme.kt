@@ -13,6 +13,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 
 /**
  * ARCANE theme — same theme family as the ytkace YouTube experience:
@@ -114,6 +117,60 @@ private fun lightScheme(): ColorScheme = lightColorScheme(
     scrim = Color(0x99000000),
 )
 
+/**
+ * Liquid Glass design tokens — iOS 26/27 calibrated (ported from
+ * sdegenaar/liquid_glass_widgets). Glass is reserved for FLOATING CHROME
+ * (bars, tab bar, sheets, menus, controls); scrolling content stays flat.
+ * Radii system: 8 small / 16 standard / 20 large / 26 continuous cards.
+ */
+object LiquidGlass {
+    // fills — translucent glass over content (dark / light)
+    const val FILL_DARK_ALPHA = 0.68f          // glass-nav chrome fill
+    const val FILL_LIGHT_ALPHA = 0.66f
+    const val BAR_DARK_ALPHA = 0.72f           // pinned top-bar fill
+    const val BAR_LIGHT_ALPHA = 0.74f
+    const val MENU_DARK_ALPHA = 0.82f          // sheets / menus / dialogs
+    const val MENU_LIGHT_ALPHA = 0.84f
+    const val CHIP_DARK_ALPHA = 0.24f          // tertiary fill (767680)
+    const val CHIP_LIGHT_ALPHA = 0.12f
+
+    // specular rim — light angle 135° upper-left, n=16 highlight
+    val RimDark = Color(0x16000000)            // inset stroke
+    val RimDarkHighlight = Color(0x29FFFFFF)   // top rim highlight
+    val RimLight = Color(0x0F000000)
+    val RimLightHighlight = Color(0xD9FFFFFF)
+
+    // elevation 6% black 8px/2px + contact 2% black 2px/1px (scaled for dark chrome)
+    val ShadowDark = Color(0x73000000)
+    val ShadowLight = Color(0x2E000000)
+    val ContactDark = Color(0x33000000)
+    val ContactLight = Color(0x14000000)
+
+    // barrier — iOS 26 uses 54% black over modals
+    val Barrier = Color(0x8A000000)
+
+    // radii
+    val RadiusSmall = 8.dp
+    val RadiusStandard = 16.dp
+    val RadiusLarge = 20.dp
+    val RadiusCard = 26.dp
+
+    // motion — press lift 150ms in / 60ms out, materialize 250ms
+    const val PRESS_IN_MS = 150
+    const val PRESS_OUT_MS = 60
+    const val MATERIALIZE_MS = 250
+    const val DEMATERIALIZE_MS = 350
+}
+
+/** Material shapes wired to the Liquid Glass radii system. */
+private val ArcaneShapes = Shapes(
+    extraSmall = RoundedCornerShape(LiquidGlass.RadiusSmall),
+    small = RoundedCornerShape(LiquidGlass.RadiusStandard),
+    medium = RoundedCornerShape(LiquidGlass.RadiusLarge),
+    large = RoundedCornerShape(LiquidGlass.RadiusCard),
+    extraLarge = RoundedCornerShape(LiquidGlass.RadiusCard),
+)
+
 /** Extra semantic colors used across screens. */
 data class ArcaneColors(
     val chipBg: Color,
@@ -170,6 +227,7 @@ fun ArcaneTheme(
         MaterialTheme(
             colorScheme = scheme,
             typography = ArcaneTypography,
+            shapes = ArcaneShapes,
             content = content,
         )
     }

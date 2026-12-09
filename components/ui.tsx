@@ -9,7 +9,7 @@ import { haptic } from "@/lib/format";
 export function PageHeader({ title, right }: { title: string; right?: React.ReactNode }) {
   const router = useRouter();
   return (
-    <div className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-bg/95 px-2 backdrop-blur md:px-4">
+    <div className="glass-bar sticky top-0 z-30 flex h-14 items-center gap-2 px-2 md:px-4">
       <button
         onClick={() => {
           haptic();
@@ -40,7 +40,7 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${checked ? "bg-txt" : "bg-surface2 border border-line"}`}
     >
       <span
-        className={`absolute top-0.5 h-5 w-5 rounded-full transition-all ${checked ? "left-[22px] bg-bg" : "left-0.5 bg-white shadow"}`}
+        className={`absolute top-0.5 h-5 w-5 rounded-full transition-all ${checked ? "left-[22px] bg-bg shadow-md" : "left-0.5 bg-white shadow-md"}`}
       />
     </button>
   );
@@ -85,16 +85,16 @@ export function SettingsRow({
           haptic();
           onClick();
         }}
-        className={`flex items-center gap-3 bg-surface ${cls}`}
+        className={`glass-row flex items-center gap-3 ${cls}`}
       >
         {inner}
       </div>
     );
-  return <div className={`flex items-center gap-3 bg-surface ${cls}`}>{inner}</div>;
+  return <div className={`glass-row flex items-center gap-3 ${cls}`}>{inner}</div>;
 }
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`overflow-hidden rounded-2xl bg-surface ${className}`}>{children}</div>;
+  return <div className={`glass-card overflow-hidden rounded-2xl ${className}`}>{children}</div>;
 }
 
 export function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -102,7 +102,7 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
 }
 
 /** Mobile bottom sheet (draggable-handle style) */
-export function BottomSheet({ open, onClose, title, children, glass }: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode; glass?: boolean }) {
+export function BottomSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode; glass?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -119,8 +119,8 @@ export function BottomSheet({ open, onClose, title, children, glass }: { open: b
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 md:items-center">
-      <div ref={ref} className={`sheet-up w-full rounded-t-3xl pb-6 md:max-w-md md:rounded-3xl ${glass ? "glass-sheet bg-transparent" : "bg-bg"}`} role="dialog">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/54 md:items-center">
+      <div ref={ref} className="glass-sheet sheet-up w-full rounded-t-3xl pb-6 md:max-w-md md:rounded-3xl" role="dialog">
         <div className="flex flex-col items-center pt-3">
           <span className="h-1 w-10 rounded-full bg-txt2/60" />
         </div>
@@ -162,7 +162,7 @@ export function PillButton({
       }}
       disabled={disabled}
       className={`rounded-full px-4 py-2 text-sm font-medium transition disabled:opacity-50 ${
-        primary ? "bg-txt text-bg hover:opacity-90" : "bg-surface text-txt hover:bg-surface2"
+        primary ? "bg-txt text-bg hover:opacity-90" : "glass-btn text-txt"
       } ${className}`}
     >
       {children}
@@ -190,8 +190,8 @@ export function ConfirmDialog({
 }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-6">
-      <div className="pop-in w-full max-w-sm rounded-3xl bg-surface p-5">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/54 p-6">
+      <div className="glass-dialog pop-in w-full max-w-sm rounded-3xl p-5">
         <h3 className="text-lg font-semibold">{title}</h3>
         <p className="mt-2 text-sm leading-relaxed text-txt2">{body}</p>
         <div className="mt-5 flex justify-end gap-2">
@@ -236,7 +236,7 @@ export function DropdownRow({
             haptic();
             onChange(e.target.value);
           }}
-          className="max-w-[160px] rounded-lg border border-line bg-surface2 px-2 py-1.5 text-sm outline-none"
+          className="glass-inset max-w-[160px] rounded-lg px-2 py-1.5 text-sm outline-none"
         >
           {options.map((o) => (
             <option key={o.value} value={o.value}>

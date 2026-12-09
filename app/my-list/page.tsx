@@ -78,7 +78,7 @@ function EntryCard({ entry, onChange }: { entry: ListEntry; onChange: () => void
             <MoreVertical size={18} />
           </button>
           {menuOpen && (
-            <div className="pop-in absolute right-0 top-9 z-30 w-52 overflow-hidden rounded-xl bg-[#f8f8f8] py-2 shadow-[0_4px_32px_rgba(0,0,0,0.4)] dark:bg-[#282828]">
+            <div className="pop-in absolute right-0 top-9 z-30 w-52 overflow-hidden rounded-xl glass-menu py-2">
               {(Object.keys(STATUS_LABELS) as ListStatus[])
                 .filter((s) => s !== entry.status)
                 .map((s) => (
@@ -163,7 +163,7 @@ export default function MyListPage() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium ${
-              tab === t.id ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"
+              tab === t.id ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"
             }`}
           >
             {t.label} {counts[t.id] ? `(${counts[t.id]})` : ""}

@@ -221,7 +221,7 @@ function ResultsInner() {
             key={s.id}
             onClick={() => switchScope(s.id)}
             className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-              scope === s.id ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"
+              scope === s.id ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"
             }`}
           >
             {s.label}
@@ -256,7 +256,7 @@ function ResultsInner() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() => apply(setGenre)("")}
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${!genre ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"}`}
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${!genre ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"}`}
                   >
                     Any
                   </button>
@@ -264,7 +264,7 @@ function ResultsInner() {
                     <button
                       key={g}
                       onClick={() => apply(setGenre)(g)}
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${genre === g ? "bg-[#0f0f0f] text-white dark:bg-[#f1f1f1] dark:text-[#0f0f0f]" : "bg-chip hover:bg-surface2"}`}
+                      className={`rounded-full px-3 py-1 text-xs font-medium ${genre === g ? "glass-chip-active text-[#0f0f0f] dark:text-white" : "glass-chip text-txt hover:bg-surface2"}`}
                     >
                       {g}
                     </button>

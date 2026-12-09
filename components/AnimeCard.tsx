@@ -9,8 +9,8 @@ import { titleOf } from "@/lib/anilist";
 import { prefetchServers } from "@/lib/streams";
 
 export function DurationChip({ media }: { media: Media }) {
-  if (media.duration) return <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-xs font-medium text-white">{media.duration}m</span>;
-  if (media.status === "RELEASING") return <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-xs font-medium text-white">Airing</span>;
+  if (media.duration) return <span className="glass-lens absolute bottom-1 right-1 rounded px-1 py-0.5 text-xs font-medium text-white">{media.duration}m</span>;
+  if (media.status === "RELEASING") return <span className="glass-lens absolute bottom-1 right-1 rounded px-1 py-0.5 text-xs font-medium text-white">Airing</span>;
   return null;
 }
 
@@ -48,7 +48,7 @@ interface CardProps {
 
 export function Thumb({ media, className }: { media: Media; className?: string }) {
   return (
-    <div className={`relative overflow-hidden rounded-xl bg-surface2 ${className || "aspect-video w-full"}`}>
+    <div className={`glass-ring relative overflow-hidden rounded-xl bg-surface2 ${className || "aspect-video w-full"}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={media.cover}
@@ -81,7 +81,7 @@ export default function AnimeCard({ media, progress, showChannel = true, href }:
               <span className="absolute bottom-0 left-0 right-0 h-1 bg-white/30">
                 <span className="block h-full bg-brand" style={{ width: `${Math.min(100, (progress.position / progress.duration) * 100)}%` }} />
               </span>
-              <span className="absolute bottom-2 left-1 rounded bg-black/80 px-1 py-0.5 text-xs font-medium text-white">
+              <span className="glass-lens absolute bottom-2 left-1 rounded px-1 py-0.5 text-xs font-medium text-white">
                 EP {progress.ep} • {Math.round((progress.position / 60))}m left
               </span>
             </>

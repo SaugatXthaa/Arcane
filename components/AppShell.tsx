@@ -29,7 +29,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <DownloadMini />
       <BottomNav />
       {toast && (
-        <div className="fixed bottom-20 left-1/2 z-[100] toast-up -translate-x-1/2 rounded bg-[#323232] px-4 py-3 text-sm text-white shadow-lg md:bottom-6 md:left-6 md:translate-x-0">
+        <div className="glass-toast fixed bottom-20 left-1/2 z-[100] toast-up -translate-x-1/2 px-4 py-3 text-sm text-white md:bottom-6 md:left-6 md:translate-x-0">
           {toast.msg}
         </div>
       )}

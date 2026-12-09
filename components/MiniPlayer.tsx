@@ -497,18 +497,18 @@ export default function MiniPlayer() {
             <button
               {...tapProps(toggle)}
               data-pip-btn
-              className="absolute left-1.5 top-1.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white active:scale-90"
+              className="absolute left-1.5 top-1.5 z-20 flex h-8 w-8 items-center justify-center glass-lens rounded-full text-white active:scale-90"
               aria-label={playing ? "Pause" : "Play"}
             >
               {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
             </button>
-            <button {...tapProps(stop)} data-pip-btn className="absolute right-1.5 top-1.5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white active:scale-90" aria-label="Close">
+            <button {...tapProps(stop)} data-pip-btn className="absolute right-1.5 top-1.5 z-20 flex h-8 w-8 items-center justify-center glass-lens rounded-full text-white active:scale-90" aria-label="Close">
               <X size={14} />
             </button>
             <button
               {...tapProps(expand)}
               data-pip-btn
-              className="absolute right-1.5 top-11 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white active:scale-90"
+              className="absolute right-1.5 top-11 z-20 flex h-8 w-8 items-center justify-center glass-lens rounded-full text-white active:scale-90"
               aria-label="Expand"
             >
               <Maximize2 size={13} />

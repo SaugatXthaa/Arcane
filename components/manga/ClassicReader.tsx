@@ -175,7 +175,7 @@ export default function ClassicReader({ pages, startIndex, mode, isRTL, title, g
         <div className="relative flex-1 overflow-hidden" style={{ perspective: "1200px" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img key={pages[index]} src={pages[index]} alt={`Page ${index + 1}`} {...imgProps} style={{ ...pageStyle, transform: `scale(${zoom})` }} />
-          <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-white/85">
+          <div className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 glass-lens rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-white/85">
             {index + 1} / {total}
           </div>
         </div>
@@ -185,11 +185,11 @@ export default function ClassicReader({ pages, startIndex, mode, isRTL, title, g
             <div key={i} data-cr-page className="relative w-full" style={{ marginBottom: gap }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={src} alt={`Page ${i + 1}`} loading="lazy" {...imgProps} />
-              {i === 0 && <span className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{title}</span>}
+              {i === 0 && <span className="absolute left-2 top-2 glass-lens rounded px-2 py-1 text-[11px] font-medium text-white">{title}</span>}
             </div>
           ))}
           <div className="flex items-center justify-between px-4 py-8">
-            <button onClick={() => onClose(total - 1)} className="rounded-full bg-surface px-4 py-2 text-sm font-medium text-txt">
+            <button onClick={() => onClose(total - 1)} className="glass-btn rounded-full px-4 py-2 text-sm font-medium text-txt">
               Close
             </button>
             <span className="text-xs text-txt2">
@@ -203,7 +203,7 @@ export default function ClassicReader({ pages, startIndex, mode, isRTL, title, g
           real controls opt back in (data-hud-ctl keeps them out of gestures) */}
       <div className={`pointer-events-none absolute inset-0 z-20 transition-opacity duration-200 ${hud ? "opacity-100" : "opacity-0"}`}>
         <div className="absolute inset-x-0 top-0 flex items-center gap-3 bg-gradient-to-b from-black/85 to-transparent px-4 pb-10 pt-[calc(env(safe-area-inset-top)+10px)]">
-          <button data-hud-ctl onClick={() => onClose(index)} className="pointer-events-auto rounded-full bg-black/50 p-2 text-white/90 hover:bg-black/70" aria-label="Close reader">
+          <button data-hud-ctl onClick={() => onClose(index)} className="pointer-events-auto glass-lens rounded-full p-2 text-white/90" aria-label="Close reader">
             <X size={20} />
           </button>
           <p className="min-w-0 flex-1 truncate text-sm font-medium text-white/90">{title}</p>
@@ -232,10 +232,10 @@ export default function ClassicReader({ pages, startIndex, mode, isRTL, title, g
       {/* paged arrows (desktop) — data-hud-ctl keeps them out of the swipe path */}
       {mode === "paged" && (
         <>
-          <button data-hud-ctl onClick={() => go(isRTL ? 1 : -1)} className="pointer-events-auto absolute left-2 top-1/2 z-20 hidden -translate-y-1/2 rounded-full bg-black/40 p-2 text-white/80 hover:bg-black/60 md:block" aria-label="Previous page">
+          <button data-hud-ctl onClick={() => go(isRTL ? 1 : -1)} className="pointer-events-auto absolute left-2 top-1/2 z-20 hidden -translate-y-1/2 glass-lens rounded-full p-2 text-white/80 md:block" aria-label="Previous page">
             <ChevronLeft size={22} />
           </button>
-          <button data-hud-ctl onClick={() => go(isRTL ? -1 : 1)} className="pointer-events-auto absolute right-2 top-1/2 z-20 hidden -translate-y-1/2 rounded-full bg-black/40 p-2 text-white/80 hover:bg-black/60 md:block" aria-label="Next page">
+          <button data-hud-ctl onClick={() => go(isRTL ? -1 : 1)} className="pointer-events-auto absolute right-2 top-1/2 z-20 hidden -translate-y-1/2 glass-lens rounded-full p-2 text-white/80 md:block" aria-label="Next page">
             <ChevronRight size={22} />
           </button>
         </>
