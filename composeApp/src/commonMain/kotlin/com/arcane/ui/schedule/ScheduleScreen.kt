@@ -32,6 +32,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * Airing schedule — web /schedule parity. Anchored to the DEVICE's local
@@ -158,7 +159,7 @@ fun ScheduleScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    DOW_SHORT[d.dayOfWeek.isoDayNumber - 1],
+                                    DOW_SHORT[(d.dayOfWeek.ordinal + 1) - 1],
                                     color = chipText,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
@@ -186,7 +187,7 @@ fun ScheduleScreen(
             // ---- selected-day header ----
             item(key = "day-header") {
                 Text(
-                    "${DOW_LONG[selected.dayOfWeek.isoDayNumber - 1]}, " +
+                    "${DOW_LONG[selecte(d.dayOfWeek.ordinal + 1) - 1]}, " +
                         "${MONTHS_LONG[selected.monthNumber - 1]} ${selected.dayOfMonth}",
                     color = arcane.text2,
                     fontSize = 14.sp,

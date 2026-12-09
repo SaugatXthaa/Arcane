@@ -4,6 +4,8 @@ import okio.Path.Companion.toPath
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,8 @@ expect fun platformName(): String
 expect fun isMeteredNetwork(): Boolean
 
 private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true; prettyPrint = false }
+
+private val KV_SER = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
 
 /** JSON document store persisted under the app data dir. */
 object DataStore {
@@ -417,10 +421,7 @@ object Kv {
         val m = el?.let {
             runCatching {
                 DataStore.json.decodeFromString<Map<String, String>>(
-                    kotlinx.serialization.builtins.MapSerializer(
-                        kotlinx.serialization.builtins.serializer<String>(),
-                        kotlinx.serialization.builtins.serializer<String>(),
-                    ),
+                    KV_SER,
                     it.toString(),
                 )
             }.getOrNull()
@@ -434,21 +435,13 @@ object Kv {
     fun put(key: String, value: String) {
         val m = map()
         m[key] = value
-        val ser = kotlinx.serialization.builtins.MapSerializer(
-            kotlinx.serialization.builtins.serializer<String>(),
-            kotlinx.serialization.builtins.serializer<String>(),
-        )
-        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(KV_SER, m.toMap()))
     }
 
     fun remove(key: String) {
         val m = map()
         m.remove(key)
-        val ser = kotlinx.serialization.builtins.MapSerializer(
-            kotlinx.serialization.builtins.serializer<String>(),
-            kotlinx.serialization.builtins.serializer<String>(),
-        )
-        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(KV_SER, m.toMap()))
     }
 
     /** Clear every key whose name starts with one of the given prefixes (resetAll). */
@@ -456,11 +449,7 @@ object Kv {
         val m = map()
         val keys = m.keys.filter { k -> prefixes.any { k.startsWith(it) } }
         keys.forEach { m.remove(it) }
-        val ser = kotlinx.serialization.builtins.MapSerializer(
-            kotlinx.serialization.builtins.serializer<String>(),
-            kotlinx.serialization.builtins.serializer<String>(),
-        )
-        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, m.toMap()))
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(KV_SER, m.toMap()))
     }
 }
 

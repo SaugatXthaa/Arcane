@@ -277,9 +277,9 @@ fun ArcanePlayer(
                                 engine.togglePlayPause()
                             }
                         },
-                        onPress = {
+                        onPress = { pressOffset ->
                             val s = Settings.current
-                            val downX = currentEvent.changes.firstOrNull()?.position?.x ?: 0f
+                            val downX = pressOffset.x
                             val released = withTimeoutOrNull(500L) { awaitRelease(); true }
                             if (released == null && s.holdGesture && state.durationMs > 0 && !state.ended) {
                                 suppressTap = true
@@ -750,7 +750,7 @@ fun ArcanePlayer(
                 }
             }
             val qualityMax = state.qualities.filter { it != "auto" }
-                .mapNotNull { it.filter { c -> c.isDigit }.toIntOrNull() }
+                .mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
                 .maxOrNull()
             val qualityValue = if (state.quality == "auto") {
                 if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto"

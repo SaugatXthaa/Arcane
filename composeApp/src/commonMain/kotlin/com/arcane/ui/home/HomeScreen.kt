@@ -898,7 +898,7 @@ private suspend fun fetchAiringFeed(adult: Boolean): List<AiringItem> {
             val m = edge.media
             m != null && m.format != "MUSIC" && (adult || m.isAdult != true)
         }
-        .map { edge -> AiringItem(edge.episode, edge.airingAt, edge.media) }
+        .mapNotNull { edge -> edge.media?.let { AiringItem(edge.episode, edge.airingAt, it) } }
 }
 
 /** One paged trending feed for the endless discover grid (web getFeedPage). */

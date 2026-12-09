@@ -701,7 +701,7 @@ fun WatchScreen(
         val list = matching.ifEmpty { pool }
         if (list.isEmpty()) return null
         val chosen = if (dlQuality == "auto") list.firstOrNull() else list.firstOrNull { it.quality == dlQuality }
-        return chosen ?: list.maxByOrNull { it.quality.filter { c -> c.isDigit }.toIntOrNull() ?: 0 }
+        return chosen ?: list.maxByOrNull { it.quality.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
     }
 
     fun doDownload() {

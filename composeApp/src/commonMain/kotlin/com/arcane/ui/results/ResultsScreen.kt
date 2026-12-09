@@ -66,6 +66,8 @@ import com.arcane.voice.createVoiceSearch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /**
  * SEARCH RESULTS — 1:1 port of app/results/page.tsx (+ the /explore page for
@@ -139,7 +141,7 @@ private val SCOPES = listOf("all" to "All", "anime" to "Anime", "manga" to "Mang
 
 private fun loadSearchHistory(): List<String> = runCatching {
     DataStore.json.decodeFromString(
-        kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.builtins.serializer<String>()),
+        kotlinx.serialization.builtins.ListSerializer(String.serializer()),
         Kv.get("searchHistory") ?: "[]",
     )
 }.getOrDefault(emptyList())
@@ -148,7 +150,7 @@ private fun saveSearchHistory(list: List<String>) {
     Kv.put(
         "searchHistory",
         DataStore.json.encodeToString(
-            kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.builtins.serializer<String>()),
+            kotlinx.serialization.builtins.ListSerializer(String.serializer()),
             list,
         ),
     )
@@ -766,7 +768,7 @@ private fun AnimeResultRow(
                 modifier = Modifier.padding(top = 4.dp),
             )
             Text(
-                m.studios.main().firstOrNull() ?: "Unknown Studio",
+                m.studios?.main().firstOrNull() ?: "Unknown Studio",
                 color = arcane.text2,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 2.dp),

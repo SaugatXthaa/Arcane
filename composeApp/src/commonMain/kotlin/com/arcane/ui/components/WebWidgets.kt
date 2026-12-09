@@ -41,6 +41,9 @@ import com.arcane.core.store.Settings
 import com.arcane.core.theme.LocalArcaneColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /* ================= toast ================= */
 
@@ -56,6 +59,10 @@ class ToastController {
         val mine = seq
     }
 
+    internal fun clear() {
+        msg = null
+    }
+
     internal fun autoDismiss(current: Int) {
         // handled in host
     }
@@ -68,7 +75,7 @@ fun BoxScope.ToastHost(controller: ToastController) {
     LaunchedEffect(controller.msg) {
         val m = controller.msg ?: return@LaunchedEffect
         delay(2600)
-        if (controller.msg == m) controller.msg = null
+        if (controller.msg == m) controller.clear()
     }
     AnimatedVisibility(
         visible = controller.msg != null,
@@ -522,8 +529,8 @@ fun WebTopBar(
             runCatching {
                 com.arcane.core.store.DataStore.json.decodeFromString<Map<String, Long>>(
                     kotlinx.serialization.builtins.MapSerializer(
-                        kotlinx.serialization.builtins.serializer<String>(),
-                        kotlinx.serialization.builtins.serializer<Long>(),
+                        String.serializer(),
+                        Long.serializer(),
                     ),
                     it,
                 )
@@ -620,8 +627,8 @@ fun WebTopBar(
                                     runCatching {
                                         com.arcane.core.store.DataStore.json.decodeFromString<Map<String, Long>>(
                                             kotlinx.serialization.builtins.MapSerializer(
-                                                kotlinx.serialization.builtins.serializer<String>(),
-                                                kotlinx.serialization.builtins.serializer<Long>(),
+                                                String.serializer(),
+                                                Long.serializer(),
                                             ),
                                             it,
                                         )
@@ -631,8 +638,8 @@ fun WebTopBar(
                                     "notifSeen",
                                     com.arcane.core.store.DataStore.json.encodeToString(
                                         kotlinx.serialization.builtins.MapSerializer(
-                                            kotlinx.serialization.builtins.serializer<String>(),
-                                            kotlinx.serialization.builtins.serializer<Long>(),
+                                            String.serializer(),
+                                            Long.serializer(),
                                         ),
                                         merged,
                                     ),
@@ -741,7 +748,7 @@ fun WebBottomNav(
                         .background(
                             if (active) Brush.radialGradient(
                                 listOf(Color(0x57FF0028), Color(0x1FFF0028), Color.Transparent)
-                            ) else Color.Transparent
+                            ) else androidx.compose.ui.graphics.SolidColor(Color.Transparent)
                         )
                         .clickable { onSelect(t.id) },
                     horizontalAlignment = Alignment.CenterHorizontally,
