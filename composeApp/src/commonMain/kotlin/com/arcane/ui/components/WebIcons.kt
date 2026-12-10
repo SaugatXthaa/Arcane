@@ -1,6 +1,7 @@
 package com.arcane.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -9,6 +10,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -16,8 +18,13 @@ import androidx.compose.ui.unit.dp
  * Web icon set — lucide icon shapes (24×24 grid, stroke 2, round caps/joins)
  * drawn with Canvas primitives. Names mirror the lucide-react imports used
  * by the web app so ported screens keep their icon vocabulary.
+ *
+ * SIZING CONTRACT (was the "tiny icons app-wide" bug): the glyph is authored
+ * on the lucide 24-unit grid, so the canvas is sized to `size` and the glyph
+ * is scaled from 24 units into that box (scale = sizePx / 24). The stroke
+ * width is given in lucide units and scales with the glyph, exactly like
+ * lucide-react renders <Icon size={22} strokeWidth={2}>.
  */
-
 @Composable
 fun WebIcon(
     name: String,
@@ -27,10 +34,17 @@ fun WebIcon(
     strokeWidth: Dp = 2.dp,
     filled: Boolean = false,
 ) {
-    Canvas(modifier = modifier) {
-        val sw = strokeWidth.toPx()
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-        draw(name, color, sw, stroke, filled)
+    Canvas(modifier = modifier.size(size)) {
+        val box = this.size.minDimension
+        if (box <= 0f) return@Canvas
+        val s = box / 24f
+        scale(sx = s, sy = s, pivot = Offset.Zero) {
+            // stroke in lucide units — after the scale it renders at
+            // strokeWidth * size/24 on screen (lucide-react parity)
+            val sw = strokeWidth.value
+            val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            draw(name, color, sw, stroke, filled)
+        }
     }
 }
 

@@ -633,7 +633,7 @@ fun ArcanePlayer(
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.togglePlayPause() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(if (state.playing) "pause" else "play", size = 27.dp, color = Color.White, filled = true)
+                        WebIcon(if (state.playing) "pause" else "play", size = 26.dp, color = Color.White, filled = true)
                     }
                     if (host.hasNext()) {
                         Box(
@@ -641,7 +641,7 @@ fun ArcanePlayer(
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { host.onNextEpisode() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("skip-forward", size = 24.dp, color = Color.White)
+                            WebIcon("skip-forward", size = 22.dp, color = Color.White)
                         }
                     }
                     Box(
@@ -649,7 +649,7 @@ fun ArcanePlayer(
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.setMuted(!state.muted) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(volIcon, size = 24.dp, color = Color.White)
+                        WebIcon(volIcon, size = 20.dp, color = Color.White)
                     }
                     Slider(
                         value = if (state.muted) 0f else state.volume.coerceIn(0f, 1f),
@@ -687,7 +687,7 @@ fun ArcanePlayer(
                     ) {
                         WebIcon(
                             "subtitles",
-                            size = 24.dp,
+                            size = 20.dp,
                             color = if (subsOn) arcane.red else Color.White,
                             modifier = Modifier.alpha(if (subsAvailable) 1f else 0.5f),
                         )
@@ -704,7 +704,7 @@ fun ArcanePlayer(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("pip", size = 24.dp, color = Color.White)
+                            WebIcon("pip", size = 20.dp, color = Color.White)
                         }
                     }
                     // settings
@@ -715,7 +715,7 @@ fun ArcanePlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("settings", size = 24.dp, color = Color.White)
+                        WebIcon("settings", size = 20.dp, color = Color.White)
                     }
                     // fullscreen
                     Box(
@@ -728,7 +728,7 @@ fun ArcanePlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(if (fullscreen) "minimize" else "maximize", size = 24.dp, color = Color.White)
+                        WebIcon(if (fullscreen) "minimize" else "maximize", size = 20.dp, color = Color.White)
                     }
                 }
             }

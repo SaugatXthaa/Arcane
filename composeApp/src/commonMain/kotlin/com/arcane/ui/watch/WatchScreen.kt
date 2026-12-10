@@ -321,6 +321,7 @@ fun WatchScreen(
     var autoLockId by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
     var failedIds by remember(mediaId, currentEpisode) { mutableStateOf<Set<String>>(emptySet()) }
     var resolving by remember(mediaId, currentEpisode) { mutableStateOf(true) }
+    var resolveGaveUp by remember(mediaId, currentEpisode) { mutableStateOf(false) }
     var started by remember(mediaId, currentEpisode) { mutableStateOf(false) }
     var resumeAtMs by remember(mediaId, currentEpisode) { mutableStateOf(0L) }
     var resolveTick by remember(mediaId) { mutableIntStateOf(0) }
@@ -405,6 +406,7 @@ fun WatchScreen(
     // resolve servers for this episode, then merge the late waves (9s/22s/38s)
     LaunchedEffect(mediaId, currentEpisode, audioLang, resolveTick) {
         resolving = true
+        resolveGaveUp = false
         failedIds = emptySet()
         serverId = ""
         autoLockId = null
@@ -420,6 +422,7 @@ fun WatchScreen(
             }
         }
         resolving = false
+        var anyFound = first.isNotEmpty()
         if (first.isEmpty()) {
             // nothing yet — keep retrying quietly until servers show up
             for (d in listOf(6000L, 16000L, 30000L)) {
@@ -428,10 +431,14 @@ fun WatchScreen(
                 val merged = StreamResolver.mergeFull(r2.servers)
                 if (merged.isNotEmpty()) {
                     servers = merged
+                    anyFound = true
                     break
                 }
             }
         }
+        // honest failure state: after the full retry ladder, surface a retry
+        // affordance instead of an eternal spinner (late waves still merge)
+        if (!anyFound && servers.isEmpty()) resolveGaveUp = true
         // LATE WAVES: append servers we don't have yet — the playing server is
         // never yanked, the list simply grows
         for (d in listOf(9000L, 22000L, 38000L)) {
@@ -866,14 +873,42 @@ fun WatchScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
-                        Text(
-                            "Starting playback…",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
+                        if (resolveGaveUp) {
+                            Text(
+                                "Playback is taking too long",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                "Couldn't reach any server — check your connection and try again.",
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = 11.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(top = 4.dp).padding(horizontal = 24.dp),
+                            )
+                            Text(
+                                "Tap to retry",
+                                color = arcane.brandText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .padding(top = 12.dp)
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { resolveTick++ }
+                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                            )
+                        } else {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
+                            Text(
+                                "Starting playback…",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                        }
                     }
                 }
                 // thin back affordance — glass chevron, top-left of the player
@@ -1527,45 +1562,48 @@ fun WatchScreen(
 @Composable
 private fun IconCircle(name: String, filled: Boolean = false, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
+    // web watch page: p-2.5 touch + 20px glyph = 40px control
     Box(
-        Modifier.size(46.dp)
+        Modifier.size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        WebIcon(name, size = 24.dp, color = arcane.text, filled = filled)
+        WebIcon(name, size = 20.dp, color = arcane.text, filled = filled)
     }
 }
 
 @Composable
 private fun ActionChip(label: String, icon: String, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
+    // web watch page chip: px-3.5 py-2, gap 1.5, 16px icon, 13px text
     Row(
         Modifier.clip(RoundedCornerShape(100.dp))
             .background(arcane.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        WebIcon(icon, size = 20.dp, color = arcane.text)
-        Text(label, color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        WebIcon(icon, size = 16.dp, color = arcane.text)
+        Text(label, color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 @Composable
 private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
+    // web watch page tab: px-4 py-1.5, 13px text
     Text(
         label,
         color = if (active) arcane.brandText else arcane.text,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
             .clip(RoundedCornerShape(100.dp))
             .background(if (active) arcane.brand else arcane.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
 

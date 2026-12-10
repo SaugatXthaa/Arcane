@@ -593,25 +593,25 @@ fun WebTopBar(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // logo
+            // logo — web Logo.tsx: 36×26 box, 17px play glyph, 20px wordmark
             Row(
                 Modifier.clickable { }.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(width = 40.dp, height = 28.dp).clip(RoundedCornerShape(7.dp)).background(arcane.brand),
+                    Modifier.size(width = 36.dp, height = 26.dp).clip(RoundedCornerShape(6.dp)).background(arcane.brand),
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("play", size = 18.dp, color = arcane.brandText, filled = true)
+                    WebIcon("play", size = 17.dp, color = arcane.brandText, filled = true)
                 }
-                Spacer(Modifier.width(8.dp))
-                Text("ARCANE", color = arcane.text, fontSize = 21.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(4.dp))
+                Text("ARCANE", color = arcane.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
             if (isPhone) {
                 Spacer(Modifier.weight(1f))
-                // mobile search icon (web MobileSearch)
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { onOpenSearch() }, contentAlignment = Alignment.Center) {
-                    WebIcon("search", size = 26.dp, color = arcane.text)
+                // mobile search icon (web MobileSearch: p-2 + 22px glyph)
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSearch() }, contentAlignment = Alignment.Center) {
+                    WebIcon("search", size = 22.dp, color = arcane.text)
                 }
             } else {
                 Spacer(Modifier.weight(1f))
@@ -626,19 +626,19 @@ fun WebTopBar(
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WebIcon("search", size = 21.dp, color = arcane.text2)
+                    WebIcon("search", size = 18.dp, color = arcane.text2)
                     Spacer(Modifier.width(8.dp))
                     Text("Search anime", color = arcane.text2, fontSize = 15.sp, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                // mic
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
-                    WebIcon("mic", size = 25.dp, color = arcane.text)
+                // mic (web SearchBox: Mic size=18)
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
+                    WebIcon("mic", size = 18.dp, color = arcane.text)
                 }
             }
-            // bell
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable { bellOpen = !bellOpen }, contentAlignment = Alignment.Center) {
-                WebIcon("bell", size = 26.dp, color = arcane.text)
+            // bell (web NotificationsBell: p-2 + 22px glyph)
+            Box(Modifier.size(40.dp).clip(CircleShape).clickable { bellOpen = !bellOpen }, contentAlignment = Alignment.Center) {
+                WebIcon("bell", size = 22.dp, color = arcane.text)
                 if (unseen > 0) {
                     Text(
                         unseen.toString(),
@@ -785,7 +785,7 @@ fun WebBottomNav(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(
                             if (active) Brush.radialGradient(
                                 listOf(Color(0x57FF0028), Color(0x1FFF0028), Color.Transparent)
@@ -794,12 +794,26 @@ fun WebBottomNav(
                         .clickable { onSelect(t.id) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon(
-                        t.icon,
-                        size = 30.dp,
-                        color = if (active) arcane.red else arcane.text.copy(alpha = 0.8f),
-                        strokeWidth = if (active) 2.5.dp else 2.dp,
-                    )
+                    // WEB PARITY: icon (21dp, stroke 2.5 active) with the text
+                    // label under it — web BottomNav renders both; the icon-only
+                    // variant was a parity break.
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        WebIcon(
+                            t.icon,
+                            size = 21.dp,
+                            color = if (active) arcane.red else arcane.text.copy(alpha = 0.8f),
+                            strokeWidth = if (active) 2.5.dp else 2.dp,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            I18n.t(settings.language, t.labelKey),
+                            color = if (active) arcane.red else arcane.text.copy(alpha = 0.7f),
+                            fontSize = 10.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

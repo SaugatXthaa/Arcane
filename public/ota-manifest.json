@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.28.0",
-  "latestVersionCode": 49,
+  "latestVersion": "3.29.0",
+  "latestVersionCode": 50,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.28.0/ARCANE-3.28.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.28.0/ARCANE-3.28.0-ios-arm64.ipa",
-  "notes": "3.28.0 - DATA-LAYER RESILIENCE: the root cause of 'skeletons everywhere / player stuck at Starting playback' is fixed. (1) ANILIST RELAY FALLBACK - when a device network blocks graphql.anilist.co (carrier DNS / regional blocks), every catalog page (home, explore, detail, results, schedule) died silently; every AniList call now falls back through the deployed site's server-side relay - the exact lane the web uses, so the app reaches the catalog from any network. (2) SITE STREAMS LANE - the player now also resolves through the web's own /api/streams endpoint (server-side resolution, proxy-absolutized URLs), so playable servers exist even when every on-device provider is blocked; server list and ordering match the web. (3) HOME shows an honest Retry state instead of an endless skeleton when the catalog is unreachable. (4) UPDATE CHECK consults both the site manifest and GitHub latest release - a stale site manifest can no longer hide a new version. Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1796929803948
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.29.0/ARCANE-3.29.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.29.0/ARCANE-3.29.0-ios-arm64.ipa",
+  "notes": "3.29.0 - THE ICON BUG IS DEAD: every icon in the app (top bar, bottom nav, player controls, chips, pills, settings) rendered at ~8dp because WebIcon ignored its size parameter; the glyph now sizes and scales exactly like the web (lucide parity). BOTTOM NAV now shows the text labels under the icons (Home/Manga/Schedule/My List/Downloads/You) with the red lens pill, exactly like the web. TOP BAR matches the web logo (36x26 play box + ARCANE wordmark) and 22dp search/bell icons. WATCH PAGE: like/dislike/share/download/comment controls, Audio-Sub / Server-Auto chips and tab pills sized to the web; no more icon-overlapping-text. PLAYER CONTROLS sized to the web (play 26, skip 22, volume/subs/pip/settings 20). HANG PROOF: every network call is capped by a hard coroutine-level wall-clock timeout on BOTH platforms - the manga skeleton-forever and player Starting-playback-forever states can no longer happen; failed resolution now shows an honest Tap-to-retry state. LAUNCHER ICON: text removed on Android and iOS - pure red play-glyph brand mark. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1797027000000
 }
