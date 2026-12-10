@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.27.0",
-  "latestVersionCode": 48,
+  "latestVersion": "3.28.0",
+  "latestVersionCode": 49,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.27.0/ARCANE-3.27.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.27.0/ARCANE-3.27.0-ios-arm64.ipa",
-  "notes": "3.27.0 - PLAY FIXED FOR EVERY SERVER + manga working + bigger icons everywhere: (1) PLAYER FIXED - every provider's required Referer/User-Agent/Origin headers are now sent with the video stream on both Android (ExoPlayer) and iOS (AVPlayer); servers that 403'd no longer loop 'switching server'. (2) iOS player upgrades - real error detection (switches servers automatically), resume position, buffering state, quality bitrate cap, loop, correct speed. (3) MANGA FIXED - chapters no longer hit the MangaDex 100-item cap (paginated fetch), network failures now show a clear retry screen instead of endless skeletons, covers fall back to the web image relay when the CDN blocks the device, and picking a dead source falls back to MangaDex with the web's toast. (4) ICONS - floating pills, top bar, bottom dock, player controls and every small icon in the app enlarged (dock 30dp, player controls 44dp touch, chips 14sp). (5) Update check fixed - an OLDER version no longer shows as 'available' (3.25.0-available-while-on-3.26.0 bug). (6) My List covers show a title-initial fallback instead of a blank box. Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1796914249551
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.28.0/ARCANE-3.28.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.28.0/ARCANE-3.28.0-ios-arm64.ipa",
+  "notes": "3.28.0 - DATA-LAYER RESILIENCE: the root cause of 'skeletons everywhere / player stuck at Starting playback' is fixed. (1) ANILIST RELAY FALLBACK - when a device network blocks graphql.anilist.co (carrier DNS / regional blocks), every catalog page (home, explore, detail, results, schedule) died silently; every AniList call now falls back through the deployed site's server-side relay - the exact lane the web uses, so the app reaches the catalog from any network. (2) SITE STREAMS LANE - the player now also resolves through the web's own /api/streams endpoint (server-side resolution, proxy-absolutized URLs), so playable servers exist even when every on-device provider is blocked; server list and ordering match the web. (3) HOME shows an honest Retry state instead of an endless skeleton when the catalog is unreachable. (4) UPDATE CHECK consults both the site manifest and GitHub latest release - a stale site manifest can no longer hide a new version. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1796929803948
 }
