@@ -431,6 +431,17 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             line(8f, 21f, 16f, 21f)
             line(12f, 15f, 12f, 21f)
         }
+        "wifi-off" -> {
+            // lucide wifi-off — arcs + slashed diagonal
+            path({ moveTo(2f, 8.8f); cubicTo(4.9f, 5.8f, 8.3f, 4.2f, 12f, 4.2f)
+                cubicTo(15.7f, 4.2f, 19.1f, 5.8f, 22f, 8.8f) })
+            path({ moveTo(5f, 12.5f); cubicTo(7f, 10.4f, 9.3f, 9.3f, 12f, 9.3f)
+                cubicTo(14.7f, 9.3f, 17f, 10.4f, 19f, 12.5f) })
+            path({ moveTo(8.5f, 16f); cubicTo(9.5f, 15f, 10.6f, 14.4f, 12f, 14.4f)
+                cubicTo(13.4f, 14.4f, 14.5f, 15f, 15.5f, 16f) })
+            circle(12f, 18.6f, 0.9f)
+            line(2f, 2f, 22f, 22f)
+        }
         else -> circle(12f, 12f, 8f)
     }
 }

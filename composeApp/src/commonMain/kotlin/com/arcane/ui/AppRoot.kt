@@ -298,7 +298,7 @@ fun DownloadMiniCard(modifier: Modifier = Modifier) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            WebIcon("x", size = 14.dp, color = arcane.text2)
+            WebIcon("x", size = 16.dp, color = arcane.text2)
         }
     }
 }

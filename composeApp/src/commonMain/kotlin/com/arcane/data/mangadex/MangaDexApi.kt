@@ -61,7 +61,7 @@ private suspend fun apiGet(path: String, params: String = ""): JsonObject? = wit
         val text = com.arcane.core.net.Http.text(
             "$MANGADEX_API$path$q",
             mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
-            timeoutMs = 20_000,
+            timeoutMs = 12_000,
         )
         parsed = JSON.parseToJsonElement(text).jsonObject
     }.onFailure {
@@ -70,8 +70,8 @@ private suspend fun apiGet(path: String, params: String = ""): JsonObject? = wit
         runCatching {
             val text = com.arcane.core.net.Http.text(
                 "$MANGADEX_RELAY$path$q",
-                mapOf("Accept" to "application/json"),
-                timeoutMs = 20_000,
+                mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
+                timeoutMs = 12_000,
             )
             parsed = JSON.parseToJsonElement(text).jsonObject
         }
@@ -154,15 +154,28 @@ private fun parseChapter(e: JsonObject): MdChapter? {
 
 /* ---------------- public API ---------------- */
 
+/**
+ * Failure-aware search: returns NULL when both the direct API and the relay
+ * are unreachable (network error), so the UI can show a retry instead of a
+ * misleading "no results".
+ */
+suspend fun searchOrNull(
+    query: String,
+    limit: Int = 30,
+    order: String = "relevance",
+    tag: String? = null,
+    contentRating: List<String> = listOf("safe", "suggestive"),
+): List<MdManga>? = withContext(Dispatchers.Default) {
+    runCatching { searchInternal(query, limit, order, tag, contentRating) }.getOrNull()
+}
+
 suspend fun search(
     query: String,
     limit: Int = 30,
     order: String = "relevance",
     tag: String? = null,
     contentRating: List<String> = listOf("safe", "suggestive"),
-): List<MdManga> = withContext(Dispatchers.Default) {
-    runCatching { searchInternal(query, limit, order, tag, contentRating) }.getOrDefault(emptyList())
-}
+): List<MdManga> = searchOrNull(query, limit, order, tag, contentRating).orEmpty()
 
 private suspend fun searchInternal(
     query: String,
@@ -186,11 +199,17 @@ private suspend fun searchInternal(
     return arr.mapNotNull { parseManga(it.jsonObject) }
 }
 
-suspend fun popularManga(limit: Int = 24): List<MdManga> = search("", limit, order = "followedCount")
-
-suspend fun latestUpdates(limit: Int = 24): List<MdManga> = withContext(Dispatchers.Default) {
-    runCatching { latestInternal(limit) }.getOrDefault(emptyList())
+suspend fun popularMangaOrNull(limit: Int = 24): List<MdManga>? = withContext(Dispatchers.Default) {
+    runCatching { searchInternal("", limit, order = "followedCount", tag = null, contentRating = listOf("safe", "suggestive")) }.getOrNull()
 }
+
+suspend fun popularManga(limit: Int = 24): List<MdManga> = popularMangaOrNull(limit).orEmpty()
+
+suspend fun latestUpdatesOrNull(limit: Int = 24): List<MdManga>? = withContext(Dispatchers.Default) {
+    runCatching { latestInternal(limit) }.getOrNull()
+}
+
+suspend fun latestUpdates(limit: Int = 24): List<MdManga> = latestUpdatesOrNull(limit).orEmpty()
 
 private suspend fun latestInternal(limit: Int): List<MdManga> {
     val p = mutableListOf(
@@ -203,7 +222,11 @@ private suspend fun latestInternal(limit: Int): List<MdManga> {
     return arr.mapNotNull { parseManga(it.jsonObject) }
 }
 
-suspend fun topRatedManga(limit: Int = 24): List<MdManga> = search("", limit, order = "rating")
+suspend fun topRatedMangaOrNull(limit: Int = 24): List<MdManga>? = withContext(Dispatchers.Default) {
+    runCatching { searchInternal("", limit, order = "rating", tag = null, contentRating = listOf("safe", "suggestive")) }.getOrNull()
+}
+
+suspend fun topRatedManga(limit: Int = 24): List<MdManga> = topRatedMangaOrNull(limit).orEmpty()
 
 suspend fun byTag(tagId: String, limit: Int = 24): List<MdManga> = search("", limit, order = "followedCount", tag = tagId)
 
@@ -222,15 +245,26 @@ suspend fun chapters(mangaId: String, lang: String = "en", limit: Int = 500): Li
 }
 
 private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter> {
-    val p = mutableListOf(
-        "limit=$limit", "translatedLanguage[]=$lang",
-        "order[chapter]=desc", "includeExternalUrl=0",
-        "includes[]=scanlation_group",
-    )
-    for (c in listOf("safe", "suggestive", "erotica")) p.add("contentRating[]=$c")
-    val data = apiGet("/manga/$mangaId/feed", p.joinToString("&")) ?: return emptyList()
-    val arr = data["data"]?.jsonArray ?: return emptyList()
-    return arr.mapNotNull { parseChapter(it.jsonObject) }
+    // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
+    // in pages of 100, ascending per chapter, up to 2000 rows like the web.
+    val out = mutableListOf<MdChapter>()
+    var offset = 0
+    while (offset < limit && offset < 2000) {
+        val page = minOf(100, limit - offset)
+        val p = mutableListOf(
+            "limit=$page", "offset=$offset", "translatedLanguage[]=$lang",
+            "order[chapter]=desc", "includeExternalUrl=0",
+            "includes[]=scanlation_group",
+        )
+        for (c in listOf("safe", "suggestive", "erotica")) p.add("contentRating[]=$c")
+        val data = apiGet("/manga/$mangaId/feed", p.joinToString("&")) ?: break
+        val arr = data["data"]?.jsonArray ?: break
+        val rows = arr.mapNotNull { parseChapter(it.jsonObject) }
+        out.addAll(rows)
+        if (rows.size < page) break
+        offset += page
+    }
+    return out
 }
 
 @Serializable
@@ -278,4 +312,20 @@ suspend fun fetchBytes(url: String): ByteArray = withContext(Dispatchers.Default
     runCatching {
         com.arcane.core.net.Http.bytes(url, mapOf("User-Agent" to MANGADEX_UA), timeoutMs = 30_000)
     }.getOrDefault(ByteArray(0))
+}
+
+/** Web app's same-origin image relay (base64url-wrapped, optional referer). */
+private const val IMG_RELAY = "https://anime-app-l6v5.zai-ai.site/api/manga-img"
+
+private fun b64url(s: String): String =
+    com.arcane.data.providers.b64encode(s).replace("+", "-").replace("/", "_").trimEnd('=')
+
+/**
+ * Relay fallback for cover images: uploads.mangadex.org is hotlink-guarded /
+ * sometimes blocked on carrier networks. Same lane the web uses
+ * (/api/manga-img?u=<base64url>[&r=<base64url referer>]).
+ */
+fun coverRelayUrl(url: String): String {
+    if (url.isBlank()) return ""
+    return "$IMG_RELAY?u=${b64url(url)}&r=${b64url("https://mangadex.org/")}"
 }

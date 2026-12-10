@@ -37,14 +37,21 @@ import kotlinx.coroutines.launch
 @UnstableApi
 class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
 
+    private companion object {
+        const val DEFAULT_TRANSPORT_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"
+    }
+
+    private val httpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(java.time.Duration.ofSeconds(20))
+            .readTimeout(java.time.Duration.ofSeconds(60))
+            .followRedirects(true)
+            .build()
+    ).setUserAgent(DEFAULT_TRANSPORT_UA)
+
     private val sourceFactory: androidx.media3.exoplayer.source.DefaultMediaSourceFactory by lazy {
-        val dsFactory: DataSource.Factory = OkHttpDataSource.Factory(
-            okhttp3.OkHttpClient.Builder()
-                .connectTimeout(java.time.Duration.ofSeconds(20))
-                .readTimeout(java.time.Duration.ofSeconds(60))
-                .build()
-        ).setUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36")
-        DefaultMediaSourceFactory(DataSource.Factory { dsFactory.createDataSource() })
+        DefaultMediaSourceFactory(DataSource.Factory { httpFactory.createDataSource() })
     }
 
     val exo: ExoPlayer = ExoPlayer.Builder(context)
@@ -117,6 +124,22 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
         subtitles = source.subtitles
         scope.launch(Dispatchers.Main) {
             runCatching {
+                // Per-provider transport headers (Referer / Origin / User-Agent).
+                // Without these, most provider CDNs answer 403 and the player
+                // loops through "switching server…" forever.
+                val requestHeaders = linkedMapOf<String, String>()
+                source.headers.forEach { (k, v) ->
+                    if (k.isNotBlank() && v.isNotBlank()) requestHeaders[k] = v
+                }
+                val origin = originOf(source.url)
+                if (requestHeaders.keys.none { it.equals("User-Agent", true) }) {
+                    requestHeaders["User-Agent"] = DEFAULT_TRANSPORT_UA
+                }
+                if (requestHeaders.keys.none { it.equals("Referer", true) } && origin.isNotEmpty()) {
+                    requestHeaders["Referer"] = "$origin/"
+                }
+                httpFactory.setDefaultRequestProperties(requestHeaders)
+
                 val subs = source.subtitles.map { sub ->
                     MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(sub.url))
                         .setMimeType(guessSubtitleMime(sub.url))
@@ -160,8 +183,8 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
         }
     }
 
-    private fun deriveReferer(url: String): String {
-        val m = Regex("^(https?://[^/]+)").find(url) ?: return "https://www.google.com"
+    private fun originOf(url: String): String {
+        val m = Regex("^(https?://[^/]+)").find(url) ?: return ""
         return m.groupValues[1]
     }
 

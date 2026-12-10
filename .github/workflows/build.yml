@@ -54,7 +54,7 @@ jobs:
           # Verify the APK is really signed before shipping it
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -5
-          cp "$APK" out/ARCANE-3.26.0.apk
+          cp "$APK" out/ARCANE-3.27.0.apk
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -75,8 +75,8 @@ jobs:
 
       - name: Stamp version for the IPA bundle
         run: |
-          echo "ARCANE_VERSION=3.26.0" >> "$GITHUB_ENV"
-          echo "ARCANE_BUILD=47" >> "$GITHUB_ENV"
+          echo "ARCANE_VERSION=3.27.0" >> "$GITHUB_ENV"
+          echo "ARCANE_BUILD=48" >> "$GITHUB_ENV"
 
       - name: Build Kotlin/Native executable (framework-free variant)
         run: |
@@ -97,11 +97,11 @@ jobs:
           fi
           echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
           chmod +x scripts/package-ios-ipa.sh
-          ./scripts/package-ios-ipa.sh "$EXE" "ARCANE-3.26.0-ios-arm64.ipa"
+          ./scripts/package-ios-ipa.sh "$EXE" "ARCANE-3.27.0-ios-arm64.ipa"
 
       - name: Inspect IPA structure (proves the bundle shape)
         run: |
-          mkdir -p inspect && unzip -q ARCANE-3.26.0-ios-arm64.ipa -d inspect
+          mkdir -p inspect && unzip -q ARCANE-3.27.0-ios-arm64.ipa -d inspect
           echo "── bundle contents:"; ls -la inspect/Payload/Arcane.app
           echo "── binary load commands:"; otool -l inspect/Payload/Arcane.app/Arcane | grep -E 'LC_LOAD_DYLIB|LC_CODE_SIGNATURE|cmd LC_BUILD_VERSION' | head -20
           echo "── no ComposeApp.framework link:"; ! otool -l inspect/Payload/Arcane.app/Arcane | grep -q ComposeApp.framework && echo OK
@@ -131,5 +131,5 @@ jobs:
           gh release upload "$TAG" download/*.apk download/*.ipa --clobber "$GITHUB_REPOSITORY" || \
           gh release create "$TAG" download/*.apk download/*.ipa \
             --repo "$GITHUB_REPOSITORY" \
-            --title "ARCANE $TAG — bug-fix round (chips, nav, schedule, clear data) (APK + IPA)" \
-            --notes "BUG-FIX ROUND across the board: (1) WHITE-BOX CHIPS FIXED — active status/genre chips rendered their label white-on-white (light mode black-on-black); the active lens now uses the web's lifted-glass colors with proper contrast. (2) BOTTOM NAV = ICON ONLY — labels removed, icons enlarged to 26dp. (3) TOP BAR fixed — the app name / search / notifications bar now pads the status-bar strip so nothing hides under the notch, and it renders ONLY on the home tab (other tabs keep their own headers). (4) HOME — the in-app update banner was removed from the feed; update availability now lives in Settings → You ('ARCANE x.y.z available' row + Check for Updates). (5) MANGA TAB — MangaDex fetch now falls back to the deployed web relay when the device network blocks api.mangadex.org, so the browse grid always returns manga. (6) SCHEDULE — proper calendar day from the 2:00 AM anime-day boundary, exact aired/upcoming rows, selected day chip kept in view. (7) CLEAR DATA — wipes anime & manga/manhwa lists, watch/reading history, search history, likes, comments; downloaded episodes and chapters are KEPT. (8) PLAYER SHEETS — audio/server/download options sheets now open full-width and dock to the bottom edge exactly like the web. Native KMP/Compose build for Android and iOS, no WebView anywhere."
+            --title "ARCANE $TAG — player headers fix, manga retry states, bigger icons (APK + IPA)" \
+            --notes "PLAYER FIXED FOR EVERY SERVER: (1) PLAYBACK HEADERS — every provider's required Referer / User-Agent / Origin headers now travel with the video stream on Android (ExoPlayer OkHttp datasource) and iOS (AVURLAssetHTTPHeaderFieldsKey); CDNs that answered 403 no longer trap the player in a 'switching server' loop. (2) iOS PLAYER UPGRADES — real failure detection (auto server-switch), saved resume position, true buffering state, quality bitrate cap, loop, correct playback speed. (3) MANGA FIXED — chapter lists are fetched in 100-item pages (MangaDex's hard cap made them silently empty), network failures now show a retry screen instead of endless skeletons, covers fall back to the web image relay when uploads.mangadex.org is blocked, dead sources fall back to MangaDex with the web's toast. (4) ICONS EVERYWHERE — floating pills, category chips, top bar (26dp search/bell), bottom dock (30dp, 56dp capsule), player controls (44dp touch targets) and every 12-16dp icon enlarged. (5) UPDATE CHECK — an older release no longer shows as 'available' (the 3.25.0-available-while-on-3.26.0 bug). (6) MY LIST — blank covers now show a title-initial fallback. Native KMP/Compose build for Android and iOS, no WebView anywhere."

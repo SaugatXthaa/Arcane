@@ -536,7 +536,7 @@ private fun DetailBody(
                     ) {
                         Text("$site ↗", color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.width(6.dp))
-                        WebIcon("chevron-right", size = 14.dp, color = arcane.text2)
+                        WebIcon("chevron-right", size = 16.dp, color = arcane.text2)
                     }
                 }
             }
@@ -633,7 +633,7 @@ private fun ListStatusSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(ListStatus.label(s), color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                if (current == s) WebIcon("check", size = 16.dp, color = arcane.text)
+                if (current == s) WebIcon("check", size = 18.dp, color = arcane.text)
             }
         }
         if (current != null) {

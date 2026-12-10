@@ -54,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.arcane.core.i18n.I18n
 import com.arcane.core.net.Http
 import com.arcane.core.store.AppSettings
@@ -66,11 +67,13 @@ import com.arcane.data.mangadex.MdChapter
 import com.arcane.data.mangadex.MdManga
 import com.arcane.data.mangadex.chapterPages
 import com.arcane.data.mangadex.chapters as mdChapters
-import com.arcane.data.mangadex.latestUpdates
+import com.arcane.data.mangadex.coverRelayUrl
+import com.arcane.data.mangadex.latestUpdatesOrNull
 import com.arcane.data.mangadex.manga as mdManga
-import com.arcane.data.mangadex.popularManga
+import com.arcane.data.mangadex.popularMangaOrNull
 import com.arcane.data.mangadex.search as mdSearch
-import com.arcane.data.mangadex.topRatedManga
+import com.arcane.data.mangadex.searchOrNull
+import com.arcane.data.mangadex.topRatedMangaOrNull
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.rememberScrollHide
@@ -385,14 +388,15 @@ private fun MdManga.toCard(): MangaCard = MangaCard(
     latestChapter = lastChapter,
 )
 
-/** MangaDex browse — Popular / Latest updates / Top rated (order chips). */
-private suspend fun browseMangaDex(order: String): List<MangaCard> = withContext(Dispatchers.Default) {
+/** MangaDex browse — Popular / Latest updates / Top rated (order chips).
+ *  NULL = network failure (both direct and relay) — the UI shows retry. */
+private suspend fun browseMangaDex(order: String): List<MangaCard>? = withContext(Dispatchers.Default) {
     val list = when (order) {
-        "latest" -> runCatching { latestUpdates(60) }.getOrDefault(emptyList())
-        "rating" -> runCatching { topRatedManga(60) }.getOrDefault(emptyList())
-        else -> runCatching { popularManga(60) }.getOrDefault(emptyList())
+        "latest" -> latestUpdatesOrNull(60)
+        "rating" -> topRatedMangaOrNull(60)
+        else -> popularMangaOrNull(60)
     }
-    list.map { it.toCard() }
+    list?.map { it.toCard() }
 }
 
 private fun ratingLabel(rating: Double?): String? {
@@ -463,6 +467,8 @@ fun MangaScreen(
     var searching by remember { mutableStateOf(false) }
     var browse by remember { mutableStateOf<List<MangaCard>>(emptyList()) }
     var browseLoading by remember { mutableStateOf(true) }
+    var browseError by remember { mutableStateOf(false) }
+    var browseTick by remember { mutableIntStateOf(0) }
     var shown by remember { mutableIntStateOf(24) }
     var loadingMore by remember { mutableStateOf(false) }
 
@@ -474,14 +480,25 @@ fun MangaScreen(
     val catalog = remember { sourceCatalog(settings) }
     val activeSourceName = catalog.firstOrNull { it.id == sourceId }?.name ?: "MangaDex"
 
-    LaunchedEffect(sourceId, order) {
+    LaunchedEffect(sourceId, order, browseTick) {
         searchResults = null
         shown = 24
         browseLoading = true
-        browse = if (sourceId == MANGA_DEFAULT_SOURCE) {
-            runCatching { browseMangaDex(order) }.getOrDefault(emptyList())
+        browseError = false
+        // Only MangaDex resolves natively — every other source falls back to
+        // MangaDex with the web's toast ("{source} unavailable — showing MangaDex").
+        val effectiveSource = if (sourceId == MANGA_DEFAULT_SOURCE) null else sourceId
+        if (effectiveSource != null) {
+            val name = catalog.firstOrNull { it.id == effectiveSource }?.name ?: effectiveSource
+            toast.show("$name unavailable — showing MangaDex")
+            sourceId = MANGA_DEFAULT_SOURCE
+        }
+        val rows = runCatching { browseMangaDex(order) }.getOrNull()
+        if (rows == null) {
+            browse = emptyList()
+            browseError = true
         } else {
-            emptyList() // non-MangaDex sources surface the empty state per web
+            browse = rows
         }
         browseLoading = false
     }
@@ -496,7 +513,13 @@ fun MangaScreen(
         if (q.isEmpty()) return
         scope.launch {
             searching = true
-            searchResults = runCatching { mdSearch(q, 40).map { it.toCard() } }.getOrDefault(emptyList())
+            val res = runCatching { searchOrNull(q, 40) }.getOrNull()
+            if (res == null) {
+                searchResults = emptyList()
+                toast.show("Search failed — check your connection")
+            } else {
+                searchResults = res.map { it.toCard() }
+            }
             searching = false
         }
     }
@@ -578,6 +601,14 @@ fun MangaScreen(
                     }
                 } else if (browseLoading) {
                     item(key = "browse-loading") { LoadingGrid() }
+                } else if (browseError) {
+                    item(key = "browse-error") {
+                        ErrorRetryState(
+                            title = "Couldn't load MangaDex",
+                            hint = "Check your connection and try again.",
+                            onRetry = { browseTick++ },
+                        )
+                    }
                 } else if (browse.isEmpty()) {
                     item(key = "browse-empty") {
                         EmptySourceState(
@@ -631,7 +662,7 @@ fun MangaScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            WebIcon("download", size = 15.dp, color = arcane.text)
+                            WebIcon("download", size = 18.dp, color = arcane.text)
                             Text(
                                 "Downloaded chapters",
                                 color = arcane.text,
@@ -732,15 +763,15 @@ private fun MangaTabs(tab: String, onPick: (String) -> Unit) {
                     .clip(RoundedCornerShape(100.dp))
                     .background(if (active) arcane.text else arcane.surface)
                     .clickable { onPick(tb.id) }
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                WebIcon(tb.icon, size = 14.dp, color = if (active) arcane.bg else arcane.text)
+                WebIcon(tb.icon, size = 18.dp, color = if (active) arcane.bg else arcane.text)
                 Text(
                     tb.label,
                     color = if (active) arcane.bg else arcane.text,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -769,7 +800,7 @@ private fun SearchField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(16.dp))
-        WebIcon("search", size = 16.dp, color = arcane.text2)
+        WebIcon("search", size = 20.dp, color = arcane.text2)
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
@@ -801,7 +832,7 @@ private fun SearchField(
                     .clickable { onClear() }
                     .padding(6.dp),
             ) {
-                WebIcon("x", size = 16.dp, color = arcane.text)
+                WebIcon("x", size = 20.dp, color = arcane.text)
             }
             Spacer(Modifier.width(8.dp))
         }
@@ -910,7 +941,7 @@ private fun SourcePickerPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            WebIcon("book-open", size = 12.dp, color = arcane.text2)
+                            WebIcon("book-open", size = 16.dp, color = arcane.text2)
                             Text(
                                 s.name,
                                 color = arcane.text,
@@ -935,6 +966,45 @@ private fun SourcePickerPanel(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
+    }
+}
+
+@Composable
+/** Network-failure state with a retry button — never leave a dead skeleton. */
+private fun ErrorRetryState(title: String, hint: String, onRetry: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        WebIcon("wifi-off", size = 28.dp, color = arcane.text2)
+        Text(
+            title,
+            color = arcane.text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp),
+        )
+        Text(
+            hint,
+            color = arcane.text2,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Retry",
+            color = arcane.chipText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(100.dp))
+                .background(arcane.chipSelectedBg)
+                .clickable { onRetry() }
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+        )
     }
 }
 
@@ -1052,6 +1122,21 @@ private fun CoverGrid(cards: List<MangaCard>, onOpen: (MangaCard) -> Unit) {
     }
 }
 
+/** Manga cover with the web's relay fallback when uploads.mangadex.org is blocked. */
+@Composable
+private fun MdCoverImage(url: String, contentDescription: String?, modifier: Modifier = Modifier) {
+    var relay by remember(url) { mutableStateOf(false) }
+    AsyncImage(
+        model = if (relay) coverRelayUrl(url) else url,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+        onState = { state ->
+            if (state is AsyncImagePainter.State.Error && !relay) relay = true
+        },
+    )
+}
+
 @Composable
 private fun MangaCoverCard(card: MangaCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
@@ -1064,10 +1149,9 @@ private fun MangaCoverCard(card: MangaCard, modifier: Modifier = Modifier, onCli
                 .background(arcane.surface2),
         ) {
             if (card.cover.isNotEmpty()) {
-                AsyncImage(
-                    model = card.cover,
+                MdCoverImage(
+                    url = card.cover,
                     contentDescription = card.title,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -1167,10 +1251,9 @@ private fun HistoryRow(entry: MangaHistoryEntry, onResume: () -> Unit) {
                 .background(arcane.surface2),
         ) {
             if (entry.cover.isNotEmpty()) {
-                AsyncImage(
-                    model = entry.cover,
+                MdCoverImage(
+                    url = entry.cover,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1240,10 +1323,9 @@ private fun DownloadedRow(entry: MangaDlEntry, onRead: () -> Unit) {
                 .background(arcane.surface2),
         ) {
             if (entry.cover.isNotEmpty()) {
-                AsyncImage(
-                    model = entry.cover,
+                MdCoverImage(
+                    url = entry.cover,
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1336,10 +1418,9 @@ private fun UpdatesTab(lib: List<MangaLibEntry>, onOpen: (MangaCard) -> Unit) {
                         .background(arcane.surface2),
                 ) {
                     if (entry.cover.isNotEmpty()) {
-                        AsyncImage(
-                            model = entry.cover,
+                        MdCoverImage(
+                            url = entry.cover,
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1387,12 +1468,20 @@ private fun MangaDetail(
     var manga by remember(mangaId) { mutableStateOf<MdManga?>(null) }
     var chapters by remember(mangaId) { mutableStateOf<List<MdChapter>>(emptyList()) }
     var loading by remember(mangaId) { mutableStateOf(true) }
+    var detailTick by remember(mangaId) { mutableIntStateOf(0) }
     var inLib by remember(mangaId) { mutableStateOf(MangaLib.has(mangaId)) }
     var selOpen by remember(mangaId) { mutableStateOf(false) }
     var selected by remember(mangaId) { mutableStateOf(setOf<String>()) }
 
-    LaunchedEffect(mangaId) {
-        manga = runCatching { mdManga(mangaId) }.getOrNull()
+    LaunchedEffect(mangaId, detailTick) {
+        loading = true
+        val m = runCatching { mdManga(mangaId) }.getOrNull()
+        manga = m
+        if (m == null) {
+            // Network failure — leave the skeleton, show the retry panel.
+            loading = false
+            return@LaunchedEffect
+        }
         chapters = runCatching {
             mdChapters(mangaId, I18n.mangaLangsFor(settings.language).first())
         }.getOrDefault(emptyList())
@@ -1423,7 +1512,7 @@ private fun MangaDetail(
             }
             item(key = "head") {
                 val m = manga
-                if (loading || m == null) {
+                if (loading) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1453,6 +1542,12 @@ private fun MangaDetail(
                             )
                         }
                     }
+                } else if (m == null) {
+                    ErrorRetryState(
+                        title = "Couldn't load this manga",
+                        hint = "The source may be blocked — check your connection and retry.",
+                        onRetry = { detailTick++ },
+                    )
                 } else {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -1466,10 +1561,9 @@ private fun MangaDetail(
                                 .background(arcane.surface2),
                         ) {
                             if (m.coverUrl.isNotEmpty()) {
-                                AsyncImage(
-                                    model = m.coverUrl,
+                                MdCoverImage(
+                                    url = m.coverUrl,
                                     contentDescription = m.title,
-                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -1541,7 +1635,7 @@ private fun MangaDetail(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    WebIcon("download", size = 14.dp, color = arcane.text)
+                                    WebIcon("download", size = 18.dp, color = arcane.text)
                                     Text(
                                         if (selOpen) "Cancel selection" else "Download",
                                         color = arcane.text,

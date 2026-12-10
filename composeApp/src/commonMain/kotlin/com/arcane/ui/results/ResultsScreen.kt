@@ -426,7 +426,7 @@ fun ResultsScreen(
                             .clickable { startVoice() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("mic", size = 18.dp, color = if (listening) arcane.red else arcane.text2)
+                        WebIcon("mic", size = 20.dp, color = if (listening) arcane.red else arcane.text2)
                     }
                     // submit
                     Box(
@@ -437,7 +437,7 @@ fun ResultsScreen(
                             .clickable { submit(query) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("search", size = 17.dp, color = arcane.text)
+                        WebIcon("search", size = 20.dp, color = arcane.text)
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -474,7 +474,7 @@ fun ResultsScreen(
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            WebIcon("history", size = 16.dp, color = arcane.text2)
+                            WebIcon("history", size = 18.dp, color = arcane.text2)
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 h,

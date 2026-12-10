@@ -59,6 +59,18 @@ private fun parseGithubRelease(text: String): UpdateInfo? = runCatching {
     UpdateInfo(version, Int.MAX_VALUE, apk, ipa)
 }.getOrNull()
 
+/** true when semver a > b ("3.27.0" > "3.26.0"). */
+private fun semverGreater(a: String, b: String): Boolean {
+    val pa = a.split('.').map { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+    val pb = b.split('.').map { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(pa.size, pb.size)) {
+        val x = pa.getOrElse(i) { 0 }
+        val y = pb.getOrElse(i) { 0 }
+        if (x != y) return x > y
+    }
+    return false
+}
+
 suspend fun fetchUpdateInfo(): UpdateInfo? = updateMutex.withLock {
     if (updateCache != null && com.arcane.core.store.nowMs() - updateCacheAt < 10 * 60 * 1000L) return updateCache
     updateCacheAt = com.arcane.core.store.nowMs()
@@ -82,8 +94,14 @@ suspend fun fetchUpdateInfo(): UpdateInfo? = updateMutex.withLock {
 /**
  * The update the user can install, or null when this build is current
  * (or the check failed — never nag on a failed fetch).
+ *
+ * Version-code comparison for the manifest lane; semver comparison for the
+ * GitHub lane (whose code is a sentinel). A DIFFERENT-but-older version must
+ * never show as "available" (the "3.25.0 available — you are on 3.26.0" bug).
  */
 suspend fun checkForAppUpdate(): UpdateInfo? {
     val m = runCatching { fetchUpdateInfo() }.getOrNull() ?: return null
-    return if (m.versionCode > AppInfo.VERSION_CODE || m.version != AppInfo.VERSION) m else null
+    val codeNewer = m.versionCode > AppInfo.VERSION_CODE
+    val semverNewer = m.versionCode == Int.MAX_VALUE && semverGreater(m.version, AppInfo.VERSION)
+    return if (codeNewer || semverNewer) m else null
 }

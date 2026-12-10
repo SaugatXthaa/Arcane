@@ -611,7 +611,7 @@ private fun HubPage(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                WebIcon("chevron-right", size = 18.dp, color = arcane.text2)
+                WebIcon("chevron-right", size = 20.dp, color = arcane.text2)
             }
 
             // ---- settings search ----
@@ -624,7 +624,7 @@ private fun HubPage(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WebIcon("search", size = 16.dp, color = arcane.text2)
+                    WebIcon("search", size = 20.dp, color = arcane.text2)
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
                         if (search.isEmpty()) {
@@ -648,7 +648,7 @@ private fun HubPage(
                                 .clickable { search = "" },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("x", size = 14.dp, color = arcane.text)
+                            WebIcon("x", size = 16.dp, color = arcane.text)
                         }
                     }
                 }
@@ -696,7 +696,7 @@ private fun HubPage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("See all", color = arcane.text2, fontSize = 13.sp)
-                            WebIcon("chevron-right", size = 18.dp, color = arcane.text2)
+                            WebIcon("chevron-right", size = 20.dp, color = arcane.text2)
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -2083,7 +2083,7 @@ private fun MangaSettingsPage(onBack: () -> Unit) {
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                WebIcon("search", size = 15.dp, color = arcane.text2)
+                WebIcon("search", size = 20.dp, color = arcane.text2)
                 Spacer(Modifier.width(8.dp))
                 TextFieldPill(
                     value = query,
@@ -3308,7 +3308,7 @@ private fun ConnectionsPage(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                WebIcon("refresh", size = 16.dp, color = arcane.text)
+                WebIcon("refresh", size = 18.dp, color = arcane.text)
                 Spacer(Modifier.width(8.dp))
                 Text("Refresh connections", color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }

@@ -473,7 +473,7 @@ private fun SectionHeader(title: String, flame: Boolean = false) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (flame) {
-            WebIcon("flame", size = 18.dp, color = arcane.text)
+            WebIcon("flame", size = 22.dp, color = arcane.text)
             Spacer(Modifier.width(8.dp))
         }
         Text(title, color = arcane.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -541,7 +541,7 @@ private fun HeroBanner(item: AiringItem, onWatch: (Int, Int) -> Unit, onDetail: 
                 ),
             )
             LensPill(Modifier.align(Alignment.TopEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {
-                WebIcon("subtitles", size = 13.dp, color = Color.White, strokeWidth = 2.dp)
+                WebIcon("subtitles", size = 16.dp, color = Color.White, strokeWidth = 2.dp)
                 Text("CC", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
             LensPill(Modifier.align(Alignment.BottomEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {

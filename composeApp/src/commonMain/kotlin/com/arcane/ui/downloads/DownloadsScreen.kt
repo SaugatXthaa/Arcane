@@ -309,7 +309,7 @@ fun DownloadsScreen(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            WebIcon("rotate-cw", size = 13.dp, color = arcane.bg)
+                            WebIcon("rotate-cw", size = 16.dp, color = arcane.bg)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 "Retry",
@@ -513,7 +513,7 @@ private fun EpisodeTile(
                         .background(Color(0x99000000)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("play", size = 15.dp, color = Color.White, filled = true)
+                    WebIcon("play", size = 18.dp, color = Color.White, filled = true)
                 }
             }
         }

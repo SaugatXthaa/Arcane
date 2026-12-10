@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.26.0",
-  "latestVersionCode": 47,
+  "latestVersion": "3.27.0",
+  "latestVersionCode": 48,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.26.0/ARCANE-3.26.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.26.0/ARCANE-3.26.0-ios-arm64.ipa",
-  "notes": "3.26.0 - Bug-fix round: (1) active chips fixed (white-on-white label bug) in My List / genres / settings. (2) Bottom nav is icon-only with larger 26dp icons. (3) Top bar fixed - app name, search and notifications now clear the status bar and render only on Home. (4) In-app update banner removed from the feed - updates live in Settings > You (ARCANE x.y.z available + Check for Updates). (5) Manga tab always returns manga - MangaDex fetch falls back to the web relay when api.mangadex.org is blocked. (6) Schedule uses the 2:00 AM anime-day boundary with exact aired/upcoming rows. (7) Clear data wipes lists/history/search but KEEPS downloaded episodes and chapters. (8) Player audio/server/download sheets open full-width like the web. Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1797648000000
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.27.0/ARCANE-3.27.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.27.0/ARCANE-3.27.0-ios-arm64.ipa",
+  "notes": "3.27.0 - PLAY FIXED FOR EVERY SERVER + manga working + bigger icons everywhere: (1) PLAYER FIXED - every provider's required Referer/User-Agent/Origin headers are now sent with the video stream on both Android (ExoPlayer) and iOS (AVPlayer); servers that 403'd no longer loop 'switching server'. (2) iOS player upgrades - real error detection (switches servers automatically), resume position, buffering state, quality bitrate cap, loop, correct speed. (3) MANGA FIXED - chapters no longer hit the MangaDex 100-item cap (paginated fetch), network failures now show a clear retry screen instead of endless skeletons, covers fall back to the web image relay when the CDN blocks the device, and picking a dead source falls back to MangaDex with the web's toast. (4) ICONS - floating pills, top bar, bottom dock, player controls and every small icon in the app enlarged (dock 30dp, player controls 44dp touch, chips 14sp). (5) Update check fixed - an OLDER version no longer shows as 'available' (3.25.0-available-while-on-3.26.0 bug). (6) My List covers show a title-initial fallback instead of a blank box. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1796914249551
 }

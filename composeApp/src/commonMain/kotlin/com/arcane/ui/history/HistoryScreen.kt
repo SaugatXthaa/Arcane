@@ -185,7 +185,7 @@ fun HistoryScreen(
                             .clickable { toast.show("Showing all watch history below") },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("chevron-right", size = 18.dp, color = arcane.text2)
+                        WebIcon("chevron-right", size = 20.dp, color = arcane.text2)
                     }
                 }
                 Row(
@@ -324,7 +324,7 @@ fun HistoryScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                WebIcon("search", size = 18.dp, color = arcane.text2)
+                WebIcon("search", size = 20.dp, color = arcane.text2)
                 BasicTextField(
                     value = q,
                     onValueChange = { q = it },
@@ -461,7 +461,7 @@ fun HistoryScreen(
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    WebIcon("more-vertical", size = 18.dp, color = arcane.text)
+                                    WebIcon("more-vertical", size = 20.dp, color = arcane.text)
                                 }
                             }
                         }

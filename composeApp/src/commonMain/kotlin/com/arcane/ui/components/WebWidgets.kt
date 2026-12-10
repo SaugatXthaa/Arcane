@@ -124,7 +124,8 @@ fun rememberToast(): ToastController = LocalToast.current
 
 /* ================= chips & pills ================= */
 
-/** Glass chip — inactive #767680 24%, active = brand-inverted (glass-chip-active). */
+/** Glass chip — inactive #767680 24%, active = brand-inverted (glass-chip-active).
+ *  Floating pill sizing: 14sp text with 14×9dp padding (~36dp tall). */
 @Composable
 fun WebChip(
     label: String,
@@ -136,14 +137,14 @@ fun WebChip(
     Text(
         label,
         color = if (active) arcane.chipText else arcane.text,
-        fontSize = 13.sp,
+        fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(if (active) arcane.chipSelectedBg else arcane.chipBg.copy(alpha = 0.24f))
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
     )
 }
 
@@ -232,7 +233,7 @@ fun SettingsRow(
         right?.invoke(this)
         if (onClick != null && right == null) {
             Spacer(Modifier.width(6.dp))
-            WebIcon("chevron-left", size = 16.dp, color = arcane.text2, modifier = Modifier.graphicsLayer(rotationZ = 180f))
+            WebIcon("chevron-left", size = 18.dp, color = arcane.text2, modifier = Modifier.graphicsLayer(rotationZ = 180f))
         }
     }
 }
@@ -291,7 +292,7 @@ fun SelectRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(opt, color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    if (opt == selected) WebIcon("check", size = 16.dp, color = arcane.text)
+                    if (opt == selected) WebIcon("check", size = 18.dp, color = arcane.text)
                 }
             }
         }
@@ -317,12 +318,12 @@ fun PageHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable { onBack() },
+            Modifier.size(44.dp).clip(CircleShape).clickable { onBack() },
             contentAlignment = Alignment.Center,
         ) {
-            WebIcon("chevron-left", size = 24.dp, color = arcane.text)
+            WebIcon("chevron-left", size = 28.dp, color = arcane.text)
         }
-        Text(title, color = arcane.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = arcane.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         right?.invoke()
     }
 }
@@ -370,7 +371,7 @@ fun WebBottomSheet(
                     Text(title, color = arcane.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 } else Spacer(Modifier.weight(1f))
                 Box(Modifier.size(32.dp).clip(CircleShape).clickable { onDismiss() }, contentAlignment = Alignment.Center) {
-                    WebIcon("x", size = 18.dp, color = arcane.text)
+                    WebIcon("x", size = 20.dp, color = arcane.text)
                 }
             }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
@@ -598,26 +599,26 @@ fun WebTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(width = 36.dp, height = 26.dp).clip(RoundedCornerShape(6.dp)).background(arcane.brand),
+                    Modifier.size(width = 40.dp, height = 28.dp).clip(RoundedCornerShape(7.dp)).background(arcane.brand),
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("play", size = 15.dp, color = arcane.brandText, filled = true)
+                    WebIcon("play", size = 18.dp, color = arcane.brandText, filled = true)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("ARCANE", color = arcane.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text("ARCANE", color = arcane.text, fontSize = 21.sp, fontWeight = FontWeight.Medium)
             }
             if (isPhone) {
                 Spacer(Modifier.weight(1f))
                 // mobile search icon (web MobileSearch)
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenSearch() }, contentAlignment = Alignment.Center) {
-                    WebIcon("search", size = 22.dp, color = arcane.text)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { onOpenSearch() }, contentAlignment = Alignment.Center) {
+                    WebIcon("search", size = 26.dp, color = arcane.text)
                 }
             } else {
                 Spacer(Modifier.weight(1f))
                 // search pill (opens full-screen search like mobile web)
                 Row(
                     Modifier
-                        .height(40.dp)
+                        .height(42.dp)
                         .weight(1.2f, fill = false)
                         .clip(RoundedCornerShape(100.dp))
                         .background(arcane.chipBg.copy(alpha = 0.24f))
@@ -625,19 +626,19 @@ fun WebTopBar(
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WebIcon("search", size = 18.dp, color = arcane.text2)
+                    WebIcon("search", size = 21.dp, color = arcane.text2)
                     Spacer(Modifier.width(8.dp))
-                    Text("Search anime", color = arcane.text2, fontSize = 14.sp, maxLines = 1)
+                    Text("Search anime", color = arcane.text2, fontSize = 15.sp, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 // mic
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
-                    WebIcon("mic", size = 21.dp, color = arcane.text)
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { onOpenVoice() }, contentAlignment = Alignment.Center) {
+                    WebIcon("mic", size = 25.dp, color = arcane.text)
                 }
             }
             // bell
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable { bellOpen = !bellOpen }, contentAlignment = Alignment.Center) {
-                WebIcon("bell", size = 21.dp, color = arcane.text)
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { bellOpen = !bellOpen }, contentAlignment = Alignment.Center) {
+                WebIcon("bell", size = 26.dp, color = arcane.text)
                 if (unseen > 0) {
                     Text(
                         unseen.toString(),
@@ -768,10 +769,10 @@ fun WebBottomNav(
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         Row(
             Modifier
-                .graphicsLayer { translationY = offset * 80.dp.toPx() }
+                .graphicsLayer { translationY = offset * 84.dp.toPx() }
                 .padding(bottom = 12.dp)
                 .fillMaxWidth(0.96f)
-                .height(50.dp)
+                .height(56.dp)
                 .clip(RoundedCornerShape(100.dp))
                 .background(if (arcane.isDark) Color(0xAD161616) else Color(0xA8F5F5F5))
                 .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
@@ -784,7 +785,7 @@ fun WebBottomNav(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (active) Brush.radialGradient(
                                 listOf(Color(0x57FF0028), Color(0x1FFF0028), Color.Transparent)
@@ -795,7 +796,7 @@ fun WebBottomNav(
                 ) {
                     WebIcon(
                         t.icon,
-                        size = 26.dp,
+                        size = 30.dp,
                         color = if (active) arcane.red else arcane.text.copy(alpha = 0.8f),
                         strokeWidth = if (active) 2.5.dp else 2.dp,
                     )

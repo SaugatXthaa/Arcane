@@ -267,6 +267,8 @@ private fun EntryCard(
 
     Column(modifier) {
         // ---- cover ----
+        var coverFailed by remember(entry.mediaId) { mutableStateOf(false) }
+        val showCoverFallback = entry.cover.isBlank() || coverFailed
         Box(
             Modifier
                 .fillMaxWidth()
@@ -275,12 +277,27 @@ private fun EntryCard(
                 .background(arcane.surface2)
                 .clickable { onOpenAnime(entry.mediaId) },
         ) {
-            AsyncImage(
-                entry.cover,
-                contentDescription = entry.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (!showCoverFallback) {
+                AsyncImage(
+                    entry.cover,
+                    contentDescription = entry.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onState = { state ->
+                        if (state is coil3.compose.AsyncImagePainter.State.Error) coverFailed = true
+                    },
+                )
+            } else {
+                // No cover / failed load — never render a silent blank box.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        entry.title.trim().take(1).uppercase().ifEmpty { "A" },
+                        color = arcane.text2,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             // {progress}/{episodes||?} EP — bottom-right
             Text(
                 "${entry.progress}/$epLabel EP",
@@ -351,16 +368,17 @@ private fun EntryCard(
                         .padding(top = 8.dp)
                         .clip(RoundedCornerShape(100.dp))
                         .background(arcane.surface)
+                        .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
                         .clickable { update { it.copy(progress = it.progress + 1) } }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    WebIcon("plus", size = 14.dp, color = arcane.text)
-                    Spacer(Modifier.width(4.dp))
+                    WebIcon("plus", size = 18.dp, color = arcane.text)
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         "Watched next episode",
                         color = arcane.text,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
@@ -373,7 +391,7 @@ private fun EntryCard(
                     .clickable { menuOpen = !menuOpen },
                 contentAlignment = Alignment.Center,
             ) {
-                WebIcon("more-vertical", size = 18.dp, color = arcane.text)
+                WebIcon("more-vertical", size = 20.dp, color = arcane.text)
             }
 
             // ---- overflow menu (move to / score / remove) ----

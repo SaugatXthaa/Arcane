@@ -886,7 +886,7 @@ fun WatchScreen(
                         .clickable { onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("chevron-left", size = 18.dp, color = Color.White)
+                    WebIcon("chevron-left", size = 22.dp, color = Color.White)
                 }
             }
 
@@ -973,7 +973,7 @@ fun WatchScreen(
                                         onClick = { saveToListStatus(st) },
                                         trailingIcon = {
                                             if (ListStatus.normalize(listEntry?.status ?: "") == st) {
-                                                WebIcon("check", size = 16.dp, color = arcane.text)
+                                                WebIcon("check", size = 18.dp, color = arcane.text)
                                             }
                                         },
                                     )
@@ -1287,7 +1287,7 @@ fun WatchScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                WebIcon("chevron-up", size = 16.dp, color = arcane.text)
+                WebIcon("chevron-up", size = 18.dp, color = arcane.text)
                 Text("Top", color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
@@ -1528,12 +1528,12 @@ fun WatchScreen(
 private fun IconCircle(name: String, filled: Boolean = false, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current
     Box(
-        Modifier.size(40.dp)
+        Modifier.size(46.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        WebIcon(name, size = 20.dp, color = arcane.text, filled = filled)
+        WebIcon(name, size = 24.dp, color = arcane.text, filled = filled)
     }
 }
 
@@ -1544,12 +1544,12 @@ private fun ActionChip(label: String, icon: String, onClick: () -> Unit) {
         Modifier.clip(RoundedCornerShape(100.dp))
             .background(arcane.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        WebIcon(icon, size = 16.dp, color = arcane.text)
-        Text(label, color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        WebIcon(icon, size = 20.dp, color = arcane.text)
+        Text(label, color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -1559,13 +1559,13 @@ private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
     Text(
         label,
         color = if (active) arcane.brandText else arcane.text,
-        fontSize = 13.sp,
+        fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
             .clip(RoundedCornerShape(100.dp))
             .background(if (active) arcane.brand else arcane.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
     )
 }
 
@@ -1674,7 +1674,7 @@ private fun EpisodeRow(
             Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onKebab),
             contentAlignment = Alignment.Center,
         ) {
-            WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
+            WebIcon("more-vertical", size = 20.dp, color = arcane.text2)
         }
     }
 }

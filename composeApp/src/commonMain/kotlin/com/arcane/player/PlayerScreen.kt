@@ -629,27 +629,27 @@ fun ArcanePlayer(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 ) {
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.togglePlayPause() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(if (state.playing) "pause" else "play", size = 22.dp, color = Color.White, filled = true)
+                        WebIcon(if (state.playing) "pause" else "play", size = 27.dp, color = Color.White, filled = true)
                     }
                     if (host.hasNext()) {
                         Box(
-                            Modifier.size(36.dp).clip(CircleShape)
+                            Modifier.size(44.dp).clip(CircleShape)
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { host.onNextEpisode() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("skip-forward", size = 20.dp, color = Color.White)
+                            WebIcon("skip-forward", size = 24.dp, color = Color.White)
                         }
                     }
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { engine.setMuted(!state.muted) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(volIcon, size = 20.dp, color = Color.White)
+                        WebIcon(volIcon, size = 24.dp, color = Color.White)
                     }
                     Slider(
                         value = if (state.muted) 0f else state.volume.coerceIn(0f, 1f),
@@ -676,7 +676,7 @@ fun ArcanePlayer(
                     Spacer(Modifier.weight(1f))
                     // CC — tinted red when subs are on
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 val tracks = state.subtitleTracks.filter { it != "off" }
                                 if (tracks.isNotEmpty()) {
@@ -687,7 +687,7 @@ fun ArcanePlayer(
                     ) {
                         WebIcon(
                             "subtitles",
-                            size = 20.dp,
+                            size = 24.dp,
                             color = if (subsOn) arcane.red else Color.White,
                             modifier = Modifier.alpha(if (subsAvailable) 1f else 0.5f),
                         )
@@ -695,7 +695,7 @@ fun ArcanePlayer(
                     // PiP
                     if (isPipSupported() && Settings.current.pipEnabled) {
                         Box(
-                            Modifier.size(36.dp).clip(CircleShape)
+                            Modifier.size(44.dp).clip(CircleShape)
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                     runCatching { tryEnterPip() }
                                     host.onPipEntered()
@@ -704,22 +704,22 @@ fun ArcanePlayer(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("pip", size = 20.dp, color = Color.White)
+                            WebIcon("pip", size = 24.dp, color = Color.White)
                         }
                     }
                     // settings
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 menu = if (menu == null) "root" else null
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("settings", size = 20.dp, color = Color.White)
+                        WebIcon("settings", size = 24.dp, color = Color.White)
                     }
                     // fullscreen
                     Box(
-                        Modifier.size(36.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 runCatching {
                                     if (fullscreen) exitImmersiveFullscreen() else enterImmersiveFullscreen()
@@ -728,7 +728,7 @@ fun ArcanePlayer(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon(if (fullscreen) "minimize" else "maximize", size = 20.dp, color = Color.White)
+                        WebIcon(if (fullscreen) "minimize" else "maximize", size = 24.dp, color = Color.White)
                     }
                 }
             }
@@ -761,7 +761,7 @@ fun ArcanePlayer(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 8.dp, bottom = 56.dp)
-                    .width(240.dp)
+                    .width(280.dp)
                     .heightIn(max = maxMenuH)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xF21C1C1C))
@@ -1018,17 +1018,17 @@ private fun MenuRow(icon: String, label: String, value: String?, onClick: () -> 
     Row(
         Modifier.fillMaxWidth()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WebIcon(icon, size = 18.dp, color = Color.White)
+        WebIcon(icon, size = 22.dp, color = Color.White)
         Spacer(Modifier.width(12.dp))
-        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
         if (!value.isNullOrBlank()) {
-            Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Text(value, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             Spacer(Modifier.width(6.dp))
         }
-        WebIcon("chevron-right", size = 14.dp, color = Color.White.copy(alpha = 0.6f))
+        WebIcon("chevron-right", size = 16.dp, color = Color.White.copy(alpha = 0.6f))
     }
 }
 
@@ -1041,9 +1041,9 @@ private fun MenuHeader(label: String, onBack: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WebIcon("chevron-left", size = 18.dp, color = Color.White)
+        WebIcon("chevron-left", size = 22.dp, color = Color.White)
         Spacer(Modifier.width(12.dp))
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }
 
