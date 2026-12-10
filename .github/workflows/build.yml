@@ -131,7 +131,9 @@ jobs:
           # -R before the file list: passing the repo as a positional arg made
           # the shell treat "OWNER/REPO" as a missing upload file and the
           # upload died after the artifacts were already built.
+          # release notes come from the OTA manifest — ONE source of truth
+          NOTES="$(python3 -c "import json;print(json.load(open('public/ota-manifest.json'))['notes'])")"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber download/*.apk download/*.ipa || \
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" download/*.apk download/*.ipa \
             --title "ARCANE $TAG (APK + IPA)" \
-            --notes "Native KMP/Compose build for Android and iOS — no WebView anywhere. PLAYER HEADERS — every provider's required Referer / User-Agent / Origin headers now travel with the video stream on Android (ExoPlayer OkHttp datasource) and iOS (AVURLAssetHTTPHeaderFieldsKey); CDNs that answered 403 no longer trap the player in a 'switching server' loop. (2) iOS PLAYER UPGRADES — real failure detection (auto server-switch), saved resume position, true buffering state, quality bitrate cap, loop, correct playback speed. (3) MANGA FIXED — chapter lists are fetched in 100-item pages (MangaDex's hard cap made them silently empty), network failures now show a retry screen instead of endless skeletons, covers fall back to the web image relay when uploads.mangadex.org is blocked, dead sources fall back to MangaDex with the web's toast. (4) ICONS EVERYWHERE — floating pills, category chips, top bar (26dp search/bell), bottom dock (30dp, 56dp capsule), player controls (44dp touch targets) and every 12-16dp icon enlarged. (5) UPDATE CHECK — an older release no longer shows as 'available' (the 3.25.0-available-while-on-3.26.0 bug). (6) MY LIST — blank covers now show a title-initial fallback. Native KMP/Compose build for Android and iOS, no WebView anywhere."
+            --notes "$NOTES"
