@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -432,6 +433,7 @@ fun MangaScreen(
     onOpenSearch: () -> Unit,
     onOpenReader: (String, String) -> Unit,
     onOpenManga: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     onScrollHide: (Boolean) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
@@ -549,7 +551,7 @@ fun MangaScreen(
             contentPadding = PaddingValues(top = 58.dp, bottom = 96.dp),
         ) {
             item(key = "header") {
-                MangaHeader(incognito = settings.mangaIncognito, lang = lang)
+                MangaHeader(incognito = settings.mangaIncognito, lang = lang, onOpenSettings = onOpenSettings)
             }
             item(key = "tabs") {
                 MangaTabs(tab = tab, onPick = { tab = it })
@@ -718,7 +720,7 @@ fun MangaScreen(
 /* ==================== header + tabs ==================== */
 
 @Composable
-private fun MangaHeader(incognito: Boolean, lang: String) {
+private fun MangaHeader(incognito: Boolean, lang: String, onOpenSettings: () -> Unit) {
     val arcane = LocalArcaneColors.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -742,6 +744,15 @@ private fun MangaHeader(incognito: Boolean, lang: String) {
                     .background(arcane.surface)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
+        }
+        // web manga header: Settings gear (20px, p-2.5) → manga settings page
+        Box(
+            Modifier.size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenSettings),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon("settings", size = 20.dp, color = arcane.text)
         }
     }
 }

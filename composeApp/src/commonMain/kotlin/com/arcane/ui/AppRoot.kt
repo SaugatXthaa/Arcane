@@ -148,6 +148,7 @@ fun App() {
                                     onOpenSearch = { openSearch() },
                                     onOpenReader = { mangaId, chapterId -> openReader(mangaId, chapterId) },
                                     onOpenManga = { id -> openReader(id, "") },
+                                    onOpenSettings = { push(Route.SettingsRoute("manga")) },
                                     onScrollHide = { scrollHidden = it },
                                 )
                                 "schedule" -> ScheduleScreen(
