@@ -3439,7 +3439,7 @@ private fun AboutPage(onBack: () -> Unit) {
 
         Caption("App info")
         SettingsGroup {
-            InfoLine("App version", "3.24.0 (45)")
+            InfoLine("App version", "${com.arcane.core.AppInfo.VERSION} (${com.arcane.core.AppInfo.VERSION_CODE})")
             InfoLine("Privacy policy", "Your data stays on this device.")
             InfoLine("Terms of use", "Use responsibly and respect content owners.")
         }

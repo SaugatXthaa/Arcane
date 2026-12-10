@@ -153,6 +153,7 @@ fun HomeScreen(
     var moreLoading by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var loadFailed by remember { mutableStateOf(false) }
     val pullPx = remember { mutableFloatStateOf(0f) }
 
     // shuffle once per load (web shuffle() on every refreshHome) — refresh counter key
@@ -164,6 +165,14 @@ fun HomeScreen(
     suspend fun loadAll() {
         val h = runCatching { fetchHomePage(1) }.getOrNull()
         home = h
+        // Every section empty = the catalog could not be reached at all
+        // (device can't reach AniList directly AND the site relay failed).
+        // Surface the honest retry state instead of an endless skeleton.
+        loadFailed = h == null || (
+            h.trending.isEmpty() && h.popularThisSeason.isEmpty() &&
+                h.upcomingNextSeason.isEmpty() && h.allTimePopular.isEmpty() &&
+                h.topRated.isEmpty() && h.ongoing.isEmpty()
+            )
         val items = runCatching { fetchAiringFeed(Settings.current.adultEcchi) }.getOrDefault(emptyList())
         val seen = mutableSetOf<Int>()
         feed = items.filter { seen.add(it.media.id) }.shuffled().take(12)
@@ -328,6 +337,39 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(28.dp))
                             GridSkeleton(cols = gridCols)
+                        }
+                    }
+                } else if (loadFailed) {
+                    // ---- catalog unreachable after every lane: retry, never a
+                    // dead-end skeleton (same honest state the schedule uses) ----
+                    item(key = "home_error") {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            WebIcon("globe", size = 34.dp, color = arcane.text2)
+                            Text(
+                                "Couldn't reach the catalog. Check your connection and try again.",
+                                color = arcane.text2,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 14.dp),
+                            )
+                            Box(
+                                Modifier
+                                    .padding(top = 18.dp)
+                                    .clip(RoundedCornerShape(100.dp))
+                                    .background(arcane.surface)
+                                    .clickable { refreshing = true; refreshTick++ }
+                                    .padding(horizontal = 22.dp, vertical = 9.dp),
+                            ) {
+                                Text(
+                                    "Retry",
+                                    color = arcane.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                     }
                 } else {

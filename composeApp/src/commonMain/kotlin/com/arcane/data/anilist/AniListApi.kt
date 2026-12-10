@@ -172,6 +172,24 @@ var anilistToken: String? = null
 
 private var requestCount = 0
 
+/**
+ * One POST-and-parse attempt. Returns the parsed JSON object or null when
+ * the lane is unusable (network error, blocked/DNS-dead host, non-JSON
+ * response such as a WAF challenge page).
+ */
+private suspend fun graphqlPost(url: String, body: String, headers: Map<String, String>, timeoutMs: Long): JsonObject? =
+    runCatching {
+        val text = com.arcane.core.net.Http.post(url, body, headers, timeoutMs = timeoutMs)
+        JSON.parseToJsonElement(text).jsonObject
+    }.getOrNull()
+
+/**
+ * AniList GraphQL — DIRECT first, then the deployed site's /api/anilist
+ * relay (the exact lane the web app uses; its server-side fetch rides the
+ * site's own DNS + network, immune to carrier blocks), then one more
+ * direct attempt for transient failures. Returns the `data` object or
+ * null only when every lane fails.
+ */
 suspend fun graphql(query: String, variables: JsonObject = JsonObject(emptyMap())): JsonObject? =
     withContext(Dispatchers.Default) {
         runCatching {
@@ -184,10 +202,27 @@ suspend fun graphql(query: String, variables: JsonObject = JsonObject(emptyMap()
                 "Accept" to "application/json",
             )
             anilistToken?.let { headers["Authorization"] = "Bearer $it" }
-            val text = com.arcane.core.net.Http.post(ANILIST_ENDPOINT, body, headers, timeoutMs = 25_000)
-            val parsed = JSON.parseToJsonElement(text).jsonObject
+
+            val lanes: List<Pair<String, Long>> = listOf(
+                ANILIST_ENDPOINT to 25_000L,
+                "${com.arcane.core.net.SITE_ORIGIN}/api/anilist" to 25_000L,
+                ANILIST_ENDPOINT to 18_000L,
+            )
+            var fallback: JsonObject? = null
+            var result: JsonObject? = null
+            for ((url, timeoutMs) in lanes) {
+                val parsed = graphqlPost(url, body, headers, timeoutMs) ?: continue
+                val data = parsed["data"]
+                if (data != null && data is JsonObject) {
+                    result = data
+                    break
+                }
+                // a JSON error payload (rate limit, upstream hiccup) — remember
+                // the direct answer but give the relay a chance too
+                if (fallback == null) fallback = parsed
+            }
             requestCount++
-            parsed["data"]?.jsonObject
+            result ?: fallback?.get("data")?.jsonObject
         }.getOrNull()
     }
 

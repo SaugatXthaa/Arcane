@@ -41,6 +41,11 @@ object StreamResolver {
     )
 
     private val lanes: List<Lane> = listOf(
+        // Deployed-site lane FIRST — it is the exact endpoint the web watch
+        // page uses (server-side resolution + proxy-absolutized URLs), its
+        // servers always play on both platforms, and its position at the
+        // head of the list reproduces the web's server ordering.
+        Lane("site", slow = true) { m, _, ep -> SiteStreams.servers(m.id, ep) },
         Lane("megaplay") { m, _, ep -> Megaplay.servers(m, ep) },
         Lane("justanime") { m, _, ep -> Justanime.servers(m, ep) },
         Lane("anipm") { _, t, ep -> AniPm.servers(t, ep) },
@@ -143,7 +148,7 @@ object StreamResolver {
         episode: Int,
     ): StreamsResult {
         val laneOrder = listOf(
-            "megaplay", "justanime", "anipm", "vidly", "anikotoS", "anikotoD",
+            "site", "megaplay", "justanime", "anipm", "vidly", "anikotoS", "anikotoD",
             "kaaS", "kaaD", "usqS", "usqD", "mmani", "gotaku", "mkissa",
             "animepahe", "mirS", "mirD", "anizone", "animegg", "anime123",
         )

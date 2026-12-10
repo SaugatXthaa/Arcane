@@ -9,6 +9,15 @@ import io.ktor.http.*
 
 expect fun createPlatformHttpClientEngineFactory(): HttpClientEngineFactory<*>
 
+/**
+ * Deployed site origin that carries the server-side relay routes
+ * (/api/anilist, /api/mangadex, /api/streams, /api/proxy, /api/mangadex-img).
+ * The native app uses these as fallback lanes whenever a device's direct
+ * upstream connection fails (carrier DNS, regional blocks, WAFs) — the same
+ * reason the web app routes its own catalog traffic through this origin.
+ */
+const val SITE_ORIGIN = "https://anime-app-l6v5.zai-ai.site"
+
 /** Shared HTTP client — long timeouts, redirects, browser-like defaults. */
 object Http {
     val client: HttpClient = HttpClient(createPlatformHttpClientEngineFactory()) {
