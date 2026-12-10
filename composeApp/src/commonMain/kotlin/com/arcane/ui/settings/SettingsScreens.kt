@@ -32,6 +32,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,13 +69,14 @@ import com.arcane.core.store.SearchHistory
 import com.arcane.core.store.Settings
 import com.arcane.core.store.dataDirPath
 import com.arcane.core.store.nowMs
+import com.arcane.core.store.openExternalUrl
+import com.arcane.core.store.platformName
 import com.arcane.core.store.platformStorageBytesFree
 import com.arcane.core.store.platformStorageBytesTotal
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.data.anilist.fetchMediaListCollection
 import com.arcane.data.anilist.fetchViewer
 import com.arcane.data.anilist.graphql
-import com.arcane.downloads.DownloadManager
 import com.arcane.ui.components.dec
 import com.arcane.ui.components.EmojiAvatar
 import com.arcane.ui.components.LocalToast
@@ -87,6 +89,8 @@ import com.arcane.ui.components.SettingsRow
 import com.arcane.ui.components.WebConfirmDialog
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.WebToggle
+import com.arcane.ui.components.UpdateInfo
+import com.arcane.ui.components.checkForAppUpdate
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
@@ -534,6 +538,28 @@ private fun HubPage(
     var clearOpen by remember { mutableStateOf(false) }
     val history = remember { Progress.all().sortedByDescending { it.updatedAt }.take(12) }
 
+    // OTA update notice — headless check (the home banner was removed); when a
+    // NEWER release exists this shows "ARCANE x.y.z available" right here.
+    val scopeUpd = rememberCoroutineScope()
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        updateInfo = checkForAppUpdate()
+    }
+    fun runUpdateCheck() {
+        if (updateChecking) return
+        updateChecking = true
+        scopeUpd.launch {
+            val u = checkForAppUpdate()
+            updateInfo = u
+            updateChecking = false
+            toast.show(
+                if (u != null) "ARCANE ${u.version} available"
+                else "You're up to date! (ARCANE ${com.arcane.core.AppInfo.VERSION})"
+            )
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(arcane.bg)) {
         Column(
             Modifier
@@ -794,7 +820,24 @@ private fun HubPage(
                         )
                     },
                 )
-                SettingsRow(title = "Check for Updates", onClick = { toast.show("You're up to date!") })
+                SettingsRow(
+                    title = if (updateChecking) "Checking for Updates…"
+                            else "Check for Updates",
+                    summary = if (updateInfo != null)
+                        "ARCANE ${updateInfo!!.version} available — you are on ${com.arcane.core.AppInfo.VERSION}"
+                    else null,
+                    onClick = { runUpdateCheck() },
+                )
+                updateInfo?.let { upd ->
+                    SettingsRow(
+                        title = "ARCANE ${upd.version} available",
+                        summary = "Tap to download the ${if (platformName().startsWith("Android")) "APK" else "IPA"} in your browser",
+                        onClick = {
+                            val url = upd.assetUrlFor(platformName().startsWith("Android"))
+                            if (url.isNotEmpty()) openExternalUrl(url) else toast.show("Open the release page to update")
+                        },
+                    )
+                }
             }
 
             // ---- Preferences section ----
@@ -826,18 +869,25 @@ private fun HubPage(
     WebConfirmDialog(
         visible = clearOpen,
         title = "Clear data",
-        body = "You'll lose your anime list, watch history, search history, and cached files. Are you sure you want to start fresh?",
+        body = "You'll lose your anime & manga lists, watch/reading history, search history, likes and comments. " +
+            "Downloaded episodes and chapters are KEPT. Are you sure you want to start fresh?",
         confirmLabel = "Clear",
         cancelLabel = "Cancel",
         onConfirm = {
+            // lists — every entry (anime AND manga/manhwa list rows)
             Lists.all().forEach { Lists.remove(it.mediaId, it.type) }
+            // anime watch history / resume positions
             DataStore.writeTextSync("arcane_progress.json", "[]")
+            // manga + manhwa: reading history, library/favorites
+            com.arcane.ui.manga.MangaReaderStore.clear()
+            com.arcane.ui.manga.MangaLib.clear()
+            // search history + engagement kv
             SearchHistory.clear()
             Kv.clearPrefixes(listOf("comments:", "likes:", "notifSeen"))
-            DownloadManager.items.value.toList().forEach { DownloadManager.remove(it) }
+            // DOWNLOADED CONTENTS ARE KEPT — DownloadManager / MangaDl untouched
             clearOpen = false
             s = Settings.current
-            toast.show("Whoosh! All data cleared.")
+            toast.show("Whoosh! All data cleared — downloads kept.")
         },
         onDismiss = { clearOpen = false },
     )

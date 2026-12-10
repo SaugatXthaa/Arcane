@@ -216,7 +216,7 @@ data class ArcaneColors(
 )
 
 val LocalArcaneColors = staticCompositionLocalOf {
-    ArcaneColors(YTChip, YTChipSelected, YTWhite, YTTextSecondary, YTBlue, YTBg, true)
+    ArcaneColors(YTChip, YTChipSelected, Color(0xFF0F0F0F), YTTextSecondary, YTBlue, YTBg, true)
 }
 
 @Composable
@@ -235,8 +235,8 @@ fun ArcaneTheme(
     val arcane = if (isDark) {
         ArcaneColors(
             chipBg = WebChipDark,
-            chipSelectedBg = WebTextDark,
-            chipText = WebTextDark,
+            chipSelectedBg = Color(0xFFF1F1F1),   // web .glass-chip-active (dark)
+            chipText = Color(0xFF0F0F0F),          // DARK text on the lifted glass lens
             secondaryText = WebText2Dark,
             link = YTBlue,
             navBg = WebBgDark,
@@ -254,8 +254,8 @@ fun ArcaneTheme(
     } else {
         ArcaneColors(
             chipBg = WebChipLight,
-            chipSelectedBg = Color(0xFF0F0F0F),
-            chipText = WebTextLight,
+            chipSelectedBg = Color(0xFF0F0F0F),    // web .glass-chip-active (light)
+            chipText = Color(0xFFFFFFFF),          // WHITE text on the dark lens
             secondaryText = WebText2Light,
             link = Color(0xFF065FD4),
             navBg = WebBgLight,

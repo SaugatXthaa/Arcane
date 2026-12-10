@@ -161,6 +161,11 @@ object MangaReaderStore {
         }.getOrDefault(emptyList()).sortedByDescending { it.updatedAt }
     }
 
+    /** Wipes manga/manhwa reading history (Settings → Clear data). */
+    fun clear() {
+        DataStore.writeTextSync(FILE, "[]")
+    }
+
     fun save(entry: MangaHistoryEntry) {
         val rest = all().filter { it.id != entry.id }
         val ser = ListSerializer(MangaHistoryEntry.serializer())
@@ -179,6 +184,11 @@ object MangaLib {
         return runCatching {
             DataStore.json.decodeFromString(ListSerializer(MangaLibEntry.serializer()), el.toString())
         }.getOrDefault(emptyList())
+    }
+
+    /** Wipes the manga library/favorites (Settings → Clear data). */
+    fun clear() {
+        DataStore.writeTextSync(FILE, "[]")
     }
 
     fun has(id: String): Boolean = all().any { it.id == id }

@@ -29,18 +29,41 @@ import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
 /**
- * Airing schedule — web /schedule parity. Anchored to the DEVICE's local
- * calendar (never UTC): a 15-day strip (today-7 .. today+7) groups by local
- * midnight, the selected day loads via AniList airingSchedules (epoch
- * seconds) and each row re-checks "aired" vs "upcoming" every 30 s.
+ * Airing schedule — web /schedule parity, with the ANIME DAY BOUNDARY at
+ * 02:00 local: a schedule day runs [02:00 → next-day 02:00), so episodes
+ * airing between midnight and 02:00 stay on the PREVIOUS day's list (the
+ * late-night convention) and "Wednesday" starts exactly with its 2 AM+ rows.
+ * A 15-day strip (today-7 .. today+7) selects the day; the day loads via
+ * AniList airingSchedules (epoch seconds) and each row re-checks "aired" vs
+ * "upcoming" against the REAL airing instant every 30 s — never random.
  */
+
+private const val DAY_START_HOUR = 2
+
+/** The schedule-day containing `now`: before 02:00 local you are still on yesterday. */
+private fun scheduleDayForNow(tz: TimeZone, now: Instant): LocalDate {
+    val ldt = now.toLocalDateTime(tz)
+    return if (ldt.hour < DAY_START_HOUR) ldt.date.minus(1, DateTimeUnit.DAY) else ldt.date
+}
+
+/** Epoch window [02:00 of d, 02:00 of d+1) in the device timezone (seconds). */
+private fun scheduleWindow(d: LocalDate, tz: TimeZone): Pair<Long, Long> {
+    val start = LocalDateTime(d, LocalTime(DAY_START_HOUR, 0)).toInstant(tz)
+    val end = LocalDateTime(d.plus(1, DateTimeUnit.DAY), LocalTime(DAY_START_HOUR, 0)).toInstant(tz)
+    return start.epochSeconds to end.epochSeconds
+}
 
 private val DOW_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 private val DOW_LONG = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -92,13 +115,21 @@ fun ScheduleScreen(
     LaunchedEffect(hideState.hidden) { onScrollHide(hideState.hidden) }
 
     val tz = remember { TimeZone.currentSystemDefault() }
-    val today = remember { Clock.System.todayIn(tz) }
+    // schedule-day anchor (2 AM boundary): before 02:00 the app is still on yesterday
+    val today = remember { scheduleDayForNow(tz, Clock.System.now()) }
     var selected by remember { mutableStateOf(today) }
     var items by remember { mutableStateOf<List<AiringScheduleEdge>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
 
     val stripDays = remember(today) { (-7..7).map { today.plus(it, DateTimeUnit.DAY) } }
+    val stripState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    // keep the selected day chip in view (web scrollIntoView parity)
+    LaunchedEffect(selected) {
+        val idx = stripDays.indexOf(selected)
+        if (idx >= 0) runCatching { stripState.scrollToItem(idx) }
+    }
 
     // flip "upcoming" → "aired" live as each airing time passes (30 s cadence)
     LaunchedEffect(Unit) {
@@ -108,12 +139,11 @@ fun ScheduleScreen(
         }
     }
 
-    // LOCAL day window: [local midnight, next local midnight) — epoch SECONDS
+    // SCHEDULE DAY WINDOW: [02:00 local, next-day 02:00 local) — epoch SECONDS
     LaunchedEffect(selected) {
         items = null
         error = null
-        val from = selected.atStartOfDayIn(tz).epochSeconds
-        val to = selected.plus(1, DateTimeUnit.DAY).atStartOfDayIn(tz).epochSeconds
+        val (from, to) = scheduleWindow(selected, tz)
         runCatching { fetchWeekSchedule(from, to) }
             .onSuccess { items = it.sortedBy { e -> e.airingAt } }
             .onFailure { error = it.message ?: "Failed to load schedule" }
@@ -138,11 +168,14 @@ fun ScheduleScreen(
 
             // ---- 15-day strip ----
             item(key = "strip") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp),
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = stripState,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    stripDays.forEach { d ->
+                    items(stripDays.size, key = { "d-$it" }) { di ->
+                        val d = stripDays[di]
                         val isToday = d == today
                         val isActive = d == selected
                         val chipText = if (isActive) {
@@ -189,7 +222,8 @@ fun ScheduleScreen(
             item(key = "day-header") {
                 Text(
                     "${DOW_LONG[selected.dayOfWeek.ordinal]}, " +
-                        "${MONTHS_LONG[selected.monthNumber - 1]} ${selected.dayOfMonth}",
+                        "${MONTHS_LONG[selected.monthNumber - 1]} ${selected.dayOfMonth}" +
+                        "  ·  from 2:00 AM",
                     color = arcane.text2,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(top = 16.dp, bottom = 16.dp),

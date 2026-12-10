@@ -34,6 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import coil3.compose.AsyncImage
 import com.arcane.core.i18n.I18n
 import com.arcane.core.store.ListStatus
@@ -338,7 +341,12 @@ fun WebBottomSheet(
     if (!visible) return
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = true),
+        // usePlatformDefaultWidth=false → the sheet spans the FULL width and
+        // docks to the bottom edge exactly like the web (<dialog> panel)
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Box(
             Modifier
@@ -386,7 +394,10 @@ fun WebConfirmDialog(
     if (!visible) return
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = true),
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
     Box(
         Modifier
@@ -566,13 +577,18 @@ fun WebTopBar(
     // (MobileSearch); ≥ 640px renders logo + search pill + mic + bell (SearchBox)
     androidx.compose.foundation.layout.BoxWithConstraints {
         val isPhone = maxWidth < 640.dp
-    Column {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationY = offset * size.height }
+            // the bar paints the STATUS-BAR strip too (web safe-area-inset-top)
+            .background(if (arcane.isDark) Color(0xB80A0A0A) else Color(0xBCFFFFFF))
+            .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationY = offset * size.height }
                 .height(56.dp)
-                .background(if (arcane.isDark) Color(0xB80A0A0A) else Color(0xBCFFFFFF))
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -737,7 +753,6 @@ fun WebBottomNav(
 ) {
     val arcane = LocalArcaneColors.current
     val settings = Settings.current
-    val lang = settings.language
     val tabs = run {
         val ordered = if (settings.navTabs.isNotEmpty()) {
             settings.navTabs.mapNotNull { href -> DEFAULT_NAV_TABS.firstOrNull { it.href == href } } +
@@ -756,7 +771,7 @@ fun WebBottomNav(
                 .graphicsLayer { translationY = offset * 80.dp.toPx() }
                 .padding(bottom = 12.dp)
                 .fillMaxWidth(0.96f)
-                .height(58.dp)
+                .height(50.dp)
                 .clip(RoundedCornerShape(100.dp))
                 .background(if (arcane.isDark) Color(0xAD161616) else Color(0xA8F5F5F5))
                 .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
@@ -765,7 +780,7 @@ fun WebBottomNav(
         ) {
             tabs.forEach { t ->
                 val active = currentId == t.id
-                Column(
+                Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -776,23 +791,13 @@ fun WebBottomNav(
                             ) else androidx.compose.ui.graphics.SolidColor(Color.Transparent)
                         )
                         .clickable { onSelect(t.id) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    contentAlignment = Alignment.Center,
                 ) {
                     WebIcon(
                         t.icon,
-                        size = 21.dp,
+                        size = 26.dp,
                         color = if (active) arcane.red else arcane.text.copy(alpha = 0.8f),
                         strokeWidth = if (active) 2.5.dp else 2.dp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        I18n.t(lang, t.labelKey),
-                        fontSize = 10.sp,
-                        lineHeight = 10.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) arcane.red else arcane.text.copy(alpha = 0.7f),
-                        maxLines = 1,
                     )
                 }
             }

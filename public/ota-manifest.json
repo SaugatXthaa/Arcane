@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.25.0",
-  "latestVersionCode": 46,
+  "latestVersion": "3.26.0",
+  "latestVersionCode": 47,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.25.0/ARCANE-3.25.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.25.0/ARCANE-3.25.0-ios-arm64.ipa",
-  "notes": "3.25.0 - WATCH FIXED FOR EVERY ANIME + same-to-same web parity round 2: (1) watch page loads again for every anime (the media query was schema-invalid HTTP 400 - corrected voiceActors/recommendations, verified against AniList schema). (2) Bottom nav docked to the bottom edge like the site (was floating at the top over content). (3) Home grids = the site: single full-width card column on phones for Trending/Popular/Top 10/Discover (2 cols tablet, 3 cols desktop width). (4) Top bar = the site: logo + search icon + bell on phones. (5) In-app update banner (OTA manifest check with APK/IPA button) so updates are never missed. Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1796956800000
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.26.0/ARCANE-3.26.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.26.0/ARCANE-3.26.0-ios-arm64.ipa",
+  "notes": "3.26.0 - Bug-fix round: (1) active chips fixed (white-on-white label bug) in My List / genres / settings. (2) Bottom nav is icon-only with larger 26dp icons. (3) Top bar fixed - app name, search and notifications now clear the status bar and render only on Home. (4) In-app update banner removed from the feed - updates live in Settings > You (ARCANE x.y.z available + Check for Updates). (5) Manga tab always returns manga - MangaDex fetch falls back to the web relay when api.mangadex.org is blocked. (6) Schedule uses the 2:00 AM anime-day boundary with exact aired/upcoming rows. (7) Clear data wipes lists/history/search but KEEPS downloaded episodes and chapters. (8) Player audio/server/download sheets open full-width like the web. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1797648000000
 }

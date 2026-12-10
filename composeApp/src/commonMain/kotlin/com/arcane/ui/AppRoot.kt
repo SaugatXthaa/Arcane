@@ -185,11 +185,15 @@ fun App() {
 
                             // ---- web chrome over the tab content ----
                             val arcane = LocalArcaneColors.current
-                            WebTopBar(
-                                visible = !scrollHidden,
-                                onOpenSearch = { openSearch() },
-                                onOpenVoice = { openSearch(voice = true) },
-                            )
+                            // HOME ONLY: the logo/search/bell chrome renders on the
+                            // home tab; every other tab draws its own page header
+                            if (tab.value == "home") {
+                                WebTopBar(
+                                    visible = !scrollHidden,
+                                    onOpenSearch = { openSearch() },
+                                    onOpenVoice = { openSearch(voice = true) },
+                                )
+                            }
                             if (tab.value == "you") {
                                 // You page draws its own large title under the bar
                             }

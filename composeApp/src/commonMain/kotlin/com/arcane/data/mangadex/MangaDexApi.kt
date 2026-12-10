@@ -17,7 +17,10 @@ import kotlinx.coroutines.withContext
 
 const val MANGADEX_API = "https://api.mangadex.org"
 const val MANGADEX_UPLOADS = "https://uploads.mangadex.org"
-const val MANGADEX_UA = "Arcane/3.19.0 (Android; contact: arcane@users.noreply.github.com)"
+/** Deployed web app's same-origin MangaDex passthrough — fallback when a
+ *  device network/ISP blocks api.mangadex.org directly. */
+private const val MANGADEX_RELAY = "https://anime-app-l6v5.zai-ai.site/api/mangadex"
+val MANGADEX_UA = "Arcane/${com.arcane.core.AppInfo.VERSION} (Android; contact: arcane@users.noreply.github.com)"
 
 @Serializable
 data class MdChapter(
@@ -52,15 +55,28 @@ data class MdManga(
 private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
 private suspend fun apiGet(path: String, params: String = ""): JsonObject? = withContext(Dispatchers.Default) {
+    val q = if (params.isNotEmpty()) "?$params" else ""
+    var parsed: JsonObject? = null
     runCatching {
-        val url = "$MANGADEX_API$path${if (params.isNotEmpty()) "?$params" else ""}"
         val text = com.arcane.core.net.Http.text(
-            url,
+            "$MANGADEX_API$path$q",
             mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
             timeoutMs = 20_000,
         )
-        JSON.parseToJsonElement(text).jsonObject
-    }.getOrNull()
+        parsed = JSON.parseToJsonElement(text).jsonObject
+    }.onFailure {
+        // Direct hit failed (blocked/offline/flaky network) — ride the web
+        // app's MangaDex passthrough, the same lane the site itself uses.
+        runCatching {
+            val text = com.arcane.core.net.Http.text(
+                "$MANGADEX_RELAY$path$q",
+                mapOf("Accept" to "application/json"),
+                timeoutMs = 20_000,
+            )
+            parsed = JSON.parseToJsonElement(text).jsonObject
+        }
+    }
+    parsed
 }
 
 private fun objString(o: JsonObject, key: String): String? =

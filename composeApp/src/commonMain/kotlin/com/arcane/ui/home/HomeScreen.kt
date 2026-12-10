@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -217,6 +219,9 @@ fun HomeScreen(
     val thresholdPx = with(density) { 72.dp.toPx() }
     val minShowPx = with(density) { 6.dp.toPx() }
 
+    // the top bar pads the status-bar strip, so the list clears the FULL bar
+    val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // web home grid: grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 — phone width
         // is ALWAYS a single full-width column (the 2-col layout is the app's own
@@ -263,7 +268,7 @@ fun HomeScreen(
                         }
                     }
                 },
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 58.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 58.dp + statusTopDp, bottom = 96.dp),
         ) {
             // ---- 1. genre chip bar (first item) ----
             item(key = "chips") {
@@ -284,8 +289,9 @@ fun HomeScreen(
                 }
             }
 
-            // ---- 1b. OTA update banner (web UpdateBanner — ChipBar → UpdateBanner) ----
-            item(key = "update_banner") { com.arcane.ui.components.UpdateBanner() }
+            // ---- 1b. OTA update notice — REMOVED from the feed per product
+            //      decision: update availability now lives in Settings → You
+            //      ("ARCANE x.y.z available" row + Check for Updates).
 
             if (chip != "All") {
                 // ---- genre search grid replaces all sections ----
