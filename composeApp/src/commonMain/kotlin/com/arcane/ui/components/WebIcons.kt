@@ -38,7 +38,7 @@ fun WebIcon(
         val box = this.size.minDimension
         if (box <= 0f) return@Canvas
         val s = box / 24f
-        scale(sx = s, sy = s, pivot = Offset.Zero) {
+        scale(scaleX = s, scaleY = s, pivot = Offset.Zero) {
             // stroke in lucide units — after the scale it renders at
             // strokeWidth * size/24 on screen (lucide-react parity)
             val sw = strokeWidth.value
