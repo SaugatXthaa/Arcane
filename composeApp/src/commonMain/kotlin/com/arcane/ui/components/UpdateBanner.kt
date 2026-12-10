@@ -100,8 +100,29 @@ suspend fun fetchUpdateInfo(): UpdateInfo? = updateMutex.withLock {
  * never show as "available" (the "3.25.0 available — you are on 3.26.0" bug).
  */
 suspend fun checkForAppUpdate(): UpdateInfo? {
-    val m = runCatching { fetchUpdateInfo() }.getOrNull() ?: return null
-    val codeNewer = m.versionCode > AppInfo.VERSION_CODE
-    val semverNewer = m.versionCode == Int.MAX_VALUE && semverGreater(m.version, AppInfo.VERSION)
-    return if (codeNewer || semverNewer) m else null
+    // Consult BOTH lanes and take the newest candidate. The site manifest can
+    // lag releases (site deploys are independent of tag pushes) — a stale
+    // manifest must never shadow a newer GitHub release ("up to date" while a
+    // new version exists), and vice versa.
+    fun isNewer(m: UpdateInfo): Boolean =
+        m.versionCode > AppInfo.VERSION_CODE ||
+            (m.versionCode == Int.MAX_VALUE && semverGreater(m.version, AppInfo.VERSION))
+
+    val manifest = runCatching { fetchManifestInfo() }.getOrNull()
+    val github = runCatching { fetchGithubInfo() }.getOrNull()
+    return listOfNotNull(manifest, github)
+        .filter { isNewer(it) }
+        .maxByOrNull { it.versionCode }
 }
+
+/** Site OTA manifest lane. */
+suspend fun fetchManifestInfo(): UpdateInfo? = runCatching {
+    val text = Http.text("https://anime-app-l6v5.zai-ai.site/ota-manifest.json", timeoutMs = 12_000)
+    parseManifest(text)
+}.getOrNull()
+
+/** GitHub latest-release lane. */
+suspend fun fetchGithubInfo(): UpdateInfo? = runCatching {
+    val text = Http.text("https://api.github.com/repos/SaugatXthaa/Arcane/releases/latest", timeoutMs = 12_000)
+    parseGithubRelease(text)
+}.getOrNull()
