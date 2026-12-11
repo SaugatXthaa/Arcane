@@ -10,7 +10,12 @@ cd "$1" || exit 1
 FW=$2; [ "$FW" = auto ] && FW=$(bash "$ROOT/scripts/build/detect.sh")
 echo "Framework: $FW"
 q() { "$@" >>"$LOG" 2>&1; }
-fail() { echo "::error::iOS build failed ($FW): see the encrypted build log"; exit 1; }
+fail() {
+  # ARCANE patch: surface the build-log tail in the job log
+  echo "::error::iOS build failed ($FW) — build log tail:"
+  tail -n 40 "$LOG" || true
+  exit 1
+}
 npm_install() { [ -f package.json ] && { q npm ci || q npm install; }; return 0; }
 # xcodebuild for the Simulator, arm64 only (hosted Macs are Apple Silicon: twice
 # as fast, and no Swift compiler crash on x86_64 slices of some pods)
