@@ -3,10 +3,7 @@ package com.arcane.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-<<<<<<< HEAD
-=======
 import androidx.compose.foundation.gestures.detectTransformGestures
->>>>>>> main
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,12 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-<<<<<<< HEAD
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.arcane.core.CrashBox
-=======
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -30,27 +21,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
 import com.arcane.core.CrashBox
 import kotlin.math.roundToInt
->>>>>>> main
 import com.arcane.core.store.DownloadItem
 import com.arcane.core.store.Settings
 import com.arcane.core.theme.ArcaneTheme
 import com.arcane.core.theme.LocalArcaneColors
-<<<<<<< HEAD
-=======
 import com.arcane.player.MiniPlayer
 import com.arcane.player.PlayerSurface
->>>>>>> main
 import com.arcane.ui.components.*
 import com.arcane.ui.home.HomeScreen
 import com.arcane.ui.manga.MangaScreen
 import com.arcane.ui.schedule.ScheduleScreen
-<<<<<<< HEAD
-import com.arcane.ui.mylist.MyListScreen
-import com.arcane.ui.downloads.DownloadsScreen
-import com.arcane.ui.settings.SettingsPageScreen
-import com.arcane.ui.watch.WatchScreen
-import com.arcane.ui.reader.ReaderScreen
-=======
 import com.arcane.ui.downloads.DownloadsScreen
 import com.arcane.ui.library.LibraryScreen
 import com.arcane.ui.library.ComicDetailScreen
@@ -59,7 +39,6 @@ import com.arcane.ui.watch.WatchScreen
 import com.arcane.ui.reader.ReaderScreen
 import com.arcane.ui.shorts.ShortsScreen
 import com.arcane.ui.shorts.ShortsItem
->>>>>>> main
 import com.arcane.ui.history.HistoryScreen
 import com.arcane.ui.profile.ProfileScreen
 import com.arcane.ui.results.ResultsScreen
@@ -82,13 +61,9 @@ sealed class Route {
     data object HistoryRoute : Route()
     data object ProfileRoute : Route()
     data class ResultsRoute(val query: String = "", val genre: String = "") : Route()
-<<<<<<< HEAD
-    data class SettingsRoute(val page: String) : Route()
-=======
     data class ShortsRoute(val items: List<ShortsItem>, val startIndex: Int, val section: String) : Route()
     data class SettingsRoute(val page: String) : Route()
     data class ComicRoute(val hid: String) : Route()
->>>>>>> main
 }
 
 /**
@@ -137,8 +112,6 @@ fun App() {
                             onOpenMedia = { id -> openWatch(id, 1) },
                             onOpenDetail = { id -> openWatch(id, 1) },
                             onOpenSearch = { q -> openSearch(q) },
-<<<<<<< HEAD
-=======
                             onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
                         )
                     }
@@ -150,7 +123,6 @@ fun App() {
                             onBack = { pop() },
                             onWatch = { id, ep -> openWatch(id, ep) },
                             onDetail = { id -> push(Route.DetailRoute(id)) },
->>>>>>> main
                         )
                     }
                     top is Route.DetailRoute -> {
@@ -183,8 +155,6 @@ fun App() {
                             onOpenManga = { id -> openReader(id, "") },
                         )
                     }
-<<<<<<< HEAD
-=======
                     top is Route.ComicRoute -> {
                         ComicDetailScreen(
                             hid = top.hid,
@@ -192,7 +162,6 @@ fun App() {
                             onOpenReader = { seriesId, chapterId -> openReader(seriesId, chapterId) },
                         )
                     }
->>>>>>> main
                     top is Route.SettingsRoute -> {
                         SettingsPageScreen(
                             page = top.page,
@@ -213,27 +182,16 @@ fun App() {
                                     onOpenManga = { id -> openReader(id, "") },
                                     onOpenSettings = { push(Route.SettingsRoute("manga")) },
                                     onScrollHide = { scrollHidden = it },
-<<<<<<< HEAD
-=======
                                     onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
->>>>>>> main
                                 )
                                 "schedule" -> ScheduleScreen(
                                     onOpenAnime = { id -> openWatch(id, 1) },
                                     onScrollHide = { scrollHidden = it },
                                 )
-<<<<<<< HEAD
-                                "mylist" -> MyListScreen(
-                                    onOpenAnime = { id -> openWatch(id, 1) },
-                                    onOpenManga = { id -> openReader(id, "") },
-                                    onOpenDetail = { id -> push(Route.DetailRoute(id)) },
-                                    onOpenImportExport = { push(Route.SettingsRoute("import-export")) },
-=======
                                 "library" -> LibraryScreen(
                                     onOpenAnime = { id -> openWatch(id, 1) },
                                     onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
                                     onOpenReaderComic = { seriesId, chapterId -> openReader(seriesId, chapterId) },
->>>>>>> main
                                     onScrollHide = { scrollHidden = it },
                                 )
                                 "downloads" -> DownloadsScreen(
@@ -254,12 +212,9 @@ fun App() {
                                     onOpenSearch = { openSearch() },
                                     onOpenVoice = { openSearch(voice = true) },
                                     onOpenDetail = { id -> push(Route.DetailRoute(id)) },
-<<<<<<< HEAD
-=======
                                     onOpenShorts = { items, startIndex, section ->
                                         push(Route.ShortsRoute(items, startIndex, section))
                                     },
->>>>>>> main
                                     onScrollHide = { scrollHidden = it },
                                 )
                             }
@@ -299,8 +254,6 @@ fun App() {
                 ToastHost(toast)
             }
 
-<<<<<<< HEAD
-=======
             // ---- floating miniplayer (YouTube PiP parity) — floats above
             //      everything except when the watch page itself is open ----
             FloatingMiniPlayerOverlay(
@@ -308,7 +261,6 @@ fun App() {
                 onReopen = { id, ep -> openWatch(id, ep) },
             )
 
->>>>>>> main
             // Crash report from the previous run — shown once, dismissed clears it.
             crashReport?.let { report ->
                 androidx.compose.ui.window.Dialog(onDismissRequest = { CrashBox.clear(); crashReport = null }) {
@@ -334,8 +286,6 @@ fun App() {
     }
 }
 
-<<<<<<< HEAD
-=======
 /**
  * Floating miniplayer — the in-app PiP window (YouTube parity, both
  * platforms). A draggable + PINCH-RESIZABLE glass card that keeps playing
@@ -454,7 +404,6 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
     }
 }
 
->>>>>>> main
 /** Download mini card — live progress of the active download (web DownloadMini). */
 @Composable
 fun DownloadMiniCard(modifier: Modifier = Modifier) {

@@ -3,10 +3,7 @@ package com.arcane.downloads
 import com.arcane.core.store.DownloadItem
 import com.arcane.core.store.DataStore
 import com.arcane.core.store.isMeteredNetwork
-<<<<<<< HEAD
-=======
 import okio.Path.Companion.toPath
->>>>>>> main
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,10 +32,7 @@ object DownloadManager {
         onProgress = { id, done, total -> onEngineProgress(id, done, total) },
         onComplete = { id, paths, kind -> onEngineComplete(id, paths, kind) },
         onFail = { id, msg -> onEngineFail(id, msg) },
-<<<<<<< HEAD
-=======
         onSegments = { id, done, total -> onEngineSegments(id, done, total) },
->>>>>>> main
     )
 
     init {
@@ -97,10 +91,7 @@ object DownloadManager {
         _items.value = listOf(withDefaults) + _items.value
         persist()
         pump()
-<<<<<<< HEAD
-=======
         platformDownloadsKick()
->>>>>>> main
     }
 
     fun update(item: DownloadItem) {
@@ -189,27 +180,6 @@ object DownloadManager {
     private fun onEngineProgress(id: String, done: Long, total: Long) {
         _items.value = _items.value.map { it ->
             if (it.id != id) return@map it
-<<<<<<< HEAD
-            val pct = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else it.progressPct
-            // speed only makes sense for byte-based (progressive) downloads;
-            // HLS progress is segment-count based
-            val kind = it.kind.ifEmpty { if (it.type == "hls") "hls" else "file" }
-            val deltaBytes = if (kind == "file") (done - it.bytesDownloaded).coerceAtLeast(0) else 0
-            val dt = com.arcane.core.store.nowMs() - it.progressAt
-            val speed = if (kind == "file" && dt > 300) (deltaBytes * 1000 / dt) else it.speedBps
-            val eta = if (kind == "file" && speed > 0 && total > done) (total - done) / speed else -1L
-            it.copy(
-                state = "downloading",
-                progressPct = pct,
-                bytesDownloaded = if (kind == "file") done else it.bytesDownloaded,
-                bytesTotal = if (kind == "file") total else it.bytesTotal,
-                speedBps = speed,
-                etaSec = eta,
-                progressAt = com.arcane.core.store.nowMs(),
-                kind = kind,
-                segmentsDone = if (kind == "hls") done.toInt() else it.segmentsDone,
-                segmentsTotal = if (kind == "hls") total.toInt() else it.segmentsTotal,
-=======
             // byte-accurate transport on BOTH kinds: the engine now counts real
             // segment bytes for HLS, so speed/size rows match meetube's
             // "45% · 120 MB of 260 MB · 2.4 MB/s" exactly
@@ -224,7 +194,6 @@ object DownloadManager {
                 speedBps = speed,
                 etaSec = eta,
                 progressAt = com.arcane.core.store.nowMs(),
->>>>>>> main
             )
         }
         // throttled persistence (500 ms cadence like the meetube registry)
@@ -235,8 +204,6 @@ object DownloadManager {
         }
     }
 
-<<<<<<< HEAD
-=======
     private fun onEngineSegments(id: String, done: Int, total: Int) {
         if (total <= 0) return
         _items.value = _items.value.map { it ->
@@ -249,17 +216,11 @@ object DownloadManager {
         }
     }
 
->>>>>>> main
     private var lastPersist = 0L
 
     private fun onEngineComplete(id: String, paths: List<String>, kind: String) {
         _items.value = _items.value.map {
             if (it.id == id) {
-<<<<<<< HEAD
-                it.copy(
-                    state = "done",
-                    progressPct = 1f,
-=======
                 // fill in the byte total from disk — the size row must be exact
                 var bytes = it.bytesDownloaded
                 runCatching {
@@ -271,7 +232,6 @@ object DownloadManager {
                     progressPct = 1f,
                     bytesDownloaded = bytes,
                     bytesTotal = bytes,
->>>>>>> main
                     filePath = paths.firstOrNull() ?: it.filePath,
                     outputPaths = paths,
                     kind = kind,
@@ -295,9 +255,6 @@ object DownloadManager {
 
 /** Platform cleanup bridge (legacy Media3 artifacts; no-op for new items). */
 expect suspend fun platformDownloadsRemove(item: DownloadItem)
-<<<<<<< HEAD
-=======
 
 /** Platform queue kick — Android restarts the foreground notification service. */
 expect fun platformDownloadsKick()
->>>>>>> main

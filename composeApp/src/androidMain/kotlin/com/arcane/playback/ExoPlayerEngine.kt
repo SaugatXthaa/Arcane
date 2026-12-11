@@ -12,10 +12,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C.TRACK_TYPE_VIDEO
 import androidx.media3.common.C.TRACK_TYPE_TEXT
-<<<<<<< HEAD
-=======
 import androidx.media3.common.Tracks
->>>>>>> main
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -113,8 +110,6 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
             override fun onPlaybackParametersChanged(params: PlaybackParameters) {
                 update { it.copy(speed = params.speed) }
             }
-<<<<<<< HEAD
-=======
 
             override fun onTracksChanged(tracks: Tracks) {
                 // meTube quality sheet parity: the rungs are the video's real
@@ -128,7 +123,6 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
                     update { it.copy(qualities = listOf("auto") + heights.map { h -> "${h}p" }) }
                 }
             }
->>>>>>> main
         })
     }
 

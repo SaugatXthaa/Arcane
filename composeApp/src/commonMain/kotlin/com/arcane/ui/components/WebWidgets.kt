@@ -359,11 +359,7 @@ fun WebBottomSheet(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-<<<<<<< HEAD
-                .heightIn(max = 460.dp)
-=======
                 .heightIn(max = 560.dp)
->>>>>>> main
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(if (arcane.isDark) Color(0xD21C1C1C) else Color(0xD2FAFAFA))
                 .pointerInput(Unit) { detectTapGestures { } }
@@ -597,24 +593,12 @@ fun WebTopBar(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-<<<<<<< HEAD
-            // logo — web Logo.tsx: 36×26 box, 17px play glyph, 20px wordmark
-=======
             // logo — MeeTube-style circular glass pill wrapping the brand mark
->>>>>>> main
             Row(
                 Modifier.clickable { }.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-<<<<<<< HEAD
-                    Modifier.size(width = 36.dp, height = 26.dp).clip(RoundedCornerShape(6.dp)).background(arcane.brand),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WebIcon("play", size = 17.dp, color = arcane.brandText, filled = true)
-                }
-                Spacer(Modifier.width(4.dp))
-=======
                     Modifier.size(44.dp).clip(CircleShape)
                         .background(if (arcane.isDark) Color(0x2EFFFFFF) else Color(0x14000000))
                         .border(0.5.dp, arcane.line, CircleShape),
@@ -628,7 +612,6 @@ fun WebTopBar(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
->>>>>>> main
                 Text("ARCANE", color = arcane.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
             if (isPhone) {
@@ -763,11 +746,7 @@ val DEFAULT_NAV_TABS = listOf(
     NavTabDef("home", "/", "nav_home", "house"),
     NavTabDef("manga", "/manga", "nav_manga", "book-open"),
     NavTabDef("schedule", "/schedule", "nav_schedule", "calendar"),
-<<<<<<< HEAD
-    NavTabDef("mylist", "/my-list", "nav_mylist", "list-video"),
-=======
     NavTabDef("library", "/library", "nav_library", "library"),
->>>>>>> main
     NavTabDef("downloads", "/downloads", "nav_downloads", "download"),
     NavTabDef("you", "/settings", "nav_you", "user-round"),
 )
@@ -784,15 +763,10 @@ fun WebBottomNav(
     val settings = Settings.current
     val tabs = run {
         val ordered = if (settings.navTabs.isNotEmpty()) {
-<<<<<<< HEAD
-            settings.navTabs.mapNotNull { href -> DEFAULT_NAV_TABS.firstOrNull { it.href == href } } +
-                DEFAULT_NAV_TABS.filter { it.href !in settings.navTabs && it.href == "/settings" }
-=======
             // map the stored order, then append any tabs the stored list predates
             // (v3.33: "my-list" became "library") so a rename can't hide a tab
             settings.navTabs.mapNotNull { href -> DEFAULT_NAV_TABS.firstOrNull { it.href == href } } +
                 DEFAULT_NAV_TABS.filter { it.href !in settings.navTabs }
->>>>>>> main
         } else DEFAULT_NAV_TABS
         ordered
     }

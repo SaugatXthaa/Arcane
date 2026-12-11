@@ -27,10 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-<<<<<<< HEAD
-=======
 import androidx.compose.runtime.DisposableEffect
->>>>>>> main
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,19 +40,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-<<<<<<< HEAD
-=======
 import androidx.compose.ui.draw.blur
->>>>>>> main
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-<<<<<<< HEAD
-=======
 import androidx.compose.ui.graphics.graphicsLayer
->>>>>>> main
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
@@ -270,16 +261,11 @@ private fun saveComments(mediaId: Int, ep: Int, list: List<CommentItem>) {
  * stream alive after onBack(), and re-entering the same episode resumes the
  * running playback instead of restarting it (PlayerScreen guards with
  * lastUrl). A different episode releases the previous engine.
-<<<<<<< HEAD
- */
-private object WatchEnginePool {
-=======
  *
  * INTERNAL so the AppRoot floating-miniplayer overlay can reach the same
  * still-playing engine when the watch page is minimized to a window.
  */
 internal object WatchEnginePool {
->>>>>>> main
     var engine: PlayerEngine? = null
     var key: String = ""
     var lastUrl: String = ""
@@ -293,8 +279,6 @@ internal object WatchEnginePool {
         }
         return engine ?: createPlayerEngine().also { engine = it }
     }
-<<<<<<< HEAD
-=======
 
     /** Current engine without acquiring (floating-miniplayer overlay). */
     fun engineOrNull(): PlayerEngine? = engine
@@ -306,7 +290,6 @@ internal object WatchEnginePool {
         key = ""
         lastUrl = ""
     }
->>>>>>> main
 }
 
 /* ---------------- watch screen ---------------- */
@@ -320,10 +303,7 @@ fun WatchScreen(
     onOpenMedia: (Int) -> Unit,        // open another anime's watch page
     onOpenDetail: (Int) -> Unit,       // open anime detail
     onOpenSearch: (String) -> Unit,
-<<<<<<< HEAD
-=======
     onOpenSettings: (String) -> Unit = {},
->>>>>>> main
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -368,10 +348,6 @@ fun WatchScreen(
 
     // download-sheet options
     var dlQueue by remember { mutableStateOf("1") }
-<<<<<<< HEAD
-    var dlStorage by remember { mutableStateOf("internal") }
-=======
->>>>>>> main
     var dlQuality by remember { mutableStateOf(Settings.current.dlDefaultQuality) }
     var dlAudio by remember { mutableStateOf(Settings.current.audioLang) }
     var dlSubs by remember { mutableStateOf("original") }
@@ -386,8 +362,6 @@ fun WatchScreen(
     val lang = settings.language
     fun t(key: String): String = I18n.t(lang, key)
 
-<<<<<<< HEAD
-=======
     // YouTube miniplayer hand-off: when the player minimized itself (chevron
     // down / PiP button / swipe-down), activate the floating window on exit
     // instead of tearing anything down — the pool keeps the engine playing.
@@ -405,7 +379,6 @@ fun WatchScreen(
         }
     }
 
->>>>>>> main
     // keep the resolved position when switching servers/audio (resumeAtRef)
     LaunchedEffect(engineState.positionMs) {
         if (!started && engineState.positionMs > 2000) started = true
@@ -485,10 +458,6 @@ fun WatchScreen(
         resolving = false
         var anyFound = first.isNotEmpty()
         if (first.isEmpty()) {
-<<<<<<< HEAD
-            // nothing yet — keep retrying quietly until servers show up
-            for (d in listOf(6000L, 16000L, 30000L)) {
-=======
             // nothing yet — keep retrying quietly until servers show up.
             // Ladder step 0: a DIRECT site-lane hit — the deployed origin is
             // the same endpoint the web watch page uses and answers in ~1-3s
@@ -501,7 +470,6 @@ fun WatchScreen(
                 anyFound = true
             }
             if (!anyFound) for (d in listOf(6000L, 16000L, 30000L)) {
->>>>>>> main
                 kotlinx.coroutines.delay(d)
                 val r2 = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, d >= 20000L) }.getOrNull() ?: continue
                 val merged = StreamResolver.mergeFull(r2.servers)
@@ -510,8 +478,6 @@ fun WatchScreen(
                     anyFound = true
                     break
                 }
-<<<<<<< HEAD
-=======
                 // every ladder step also re-hits the site lane directly
                 val siteRetry = runCatching { com.arcane.data.providers.SiteStreams.servers(mediaId, currentEpisode) }.getOrNull().orEmpty()
                 if (siteRetry.isNotEmpty()) {
@@ -519,7 +485,6 @@ fun WatchScreen(
                     anyFound = true
                     break
                 }
->>>>>>> main
             }
         }
         // honest failure state: after the full retry ladder, surface a retry
@@ -903,8 +868,6 @@ fun WatchScreen(
         override fun epNumber(): Int = currentEpisode
         override fun totalEps(): Int = total
         override fun onGoEp(n: Int) { goEp(n) }
-<<<<<<< HEAD
-=======
         // YouTube-parity page actions
         override fun likedState(): String? = liked
         override fun onLikeToggle() { setLike("like") }
@@ -914,7 +877,6 @@ fun WatchScreen(
         override fun onDownloadClick() { dlSheet = true }
         override fun onCommentsClick() { commentsOpen = !commentsOpen }
         override fun onOpenSubtitleStyle() { onOpenSettings("subtitles") }
->>>>>>> main
     }
 
     /* ---------------- UI ---------------- */
@@ -943,9 +905,6 @@ fun WatchScreen(
         return
     }
 
-<<<<<<< HEAD
-    Box(Modifier.fillMaxSize().background(arcane.bg)) {
-=======
     // meTube AmbientGlow parity: when Ambient is on (player gear menu) and the
     // video plays, the watch page's background glows with the episode's art —
     // a blurred, saturated cover wash cross-faded behind the content
@@ -969,7 +928,6 @@ fun WatchScreen(
                 }
             }
         }
->>>>>>> main
         Column(Modifier.fillMaxSize()) {
             WebTopBar(
                 visible = true,
@@ -1453,21 +1411,13 @@ fun WatchScreen(
 
         /* ---------------- sheets & dialogs ---------------- */
 
-<<<<<<< HEAD
-        // audio track sheet
-=======
         // audio track sheet — YouTube-style rows: title + availability note,
         // leading check for the active lane, disabled lanes greyed out
->>>>>>> main
         WebBottomSheet(visible = audioSheet, onDismiss = { audioSheet = false }, title = "Audio track") {
             Text(
                 "Playing $actualAudio on ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"} • availability per server.",
                 color = arcane.text2,
-<<<<<<< HEAD
-                fontSize = 14.sp,
-=======
                 fontSize = 13.sp,
->>>>>>> main
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             listOf(
@@ -1476,27 +1426,6 @@ fun WatchScreen(
                 Triple("dub", "Dub (English)", dubAvailable),
             ).forEach { (lane, label, available) ->
                 Row(
-<<<<<<< HEAD
-                    Modifier.fillMaxWidth().clickable {
-                        switchAudio(lane)
-                        audioSheet = false
-                    }.padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = arcane.text, fontSize = 15.sp)
-                        if (!available) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "— not found for this episode, staying on what plays",
-                                color = arcane.text2,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    if (audioLang == lane) {
-                        Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-=======
                     Modifier.fillMaxWidth()
                         .alpha(if (available) 1f else 0.45f)
                         .clickable(enabled = available) {
@@ -1521,7 +1450,6 @@ fun WatchScreen(
                                 modifier = Modifier.padding(top = 2.dp),
                             )
                         }
->>>>>>> main
                     }
                 }
             }
@@ -1574,57 +1502,6 @@ fun WatchScreen(
             }
         }
 
-<<<<<<< HEAD
-        // download sheet
-        WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
-            Text(t("dl_queue"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
-                DlPill(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
-                DlPill(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
-            }
-
-            Text(t("dl_storage"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_internal"), dlStorage == "internal", Modifier.weight(1f)) { dlStorage = "internal" }
-                DlPill(t("dl_external"), dlStorage == "external", Modifier.weight(1f)) { dlStorage = "external" }
-            }
-
-            Text(t("dl_quality"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill("1080p", dlQuality == "1080p") { dlQuality = "1080p" }
-                DlPill("720p", dlQuality == "720p") { dlQuality = "720p" }
-                DlPill("480p", dlQuality == "480p") { dlQuality = "480p" }
-                DlPill(t("dl_best"), dlQuality == "auto") { dlQuality = "auto" }
-            }
-
-            Text(t("dl_audio_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill("Sub", dlAudio == "sub") { dlAudio = "sub" }
-                DlPill("Hardsub", dlAudio == "hardsub") { dlAudio = "hardsub" }
-                DlPill("Dub", dlAudio == "dub") { dlAudio = "dub" }
-                DlPill(t("dl_both"), dlAudio == "both") { dlAudio = "both" }
-            }
-            if (dlAudio == "both") {
-                Text(
-                    "When servers carry both lanes, the dub and the sub are queued together — with the selected subtitles.",
-                    color = arcane.text2,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-
-            Text(t("dl_subs_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_sub_orig"), dlSubs == "original") { dlSubs = "original" }
-                DlPill("English", dlSubs == "english") { dlSubs = "english" }
-                DlPill("日本語", dlSubs == "japanese") { dlSubs = "japanese" }
-                DlPill(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
-            }
-
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-=======
         // download sheet — meTube DownloadPicker parity (meetube
         // DownloadPicker.showOptions): single-choice rows with check gutters,
         // one row per queue scope / quality rung / audio lane / subtitle pick —
@@ -1660,7 +1537,6 @@ fun WatchScreen(
             DlCheckRow(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
 
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
->>>>>>> main
                 if (downloaded != null) {
                     PillButton(
                         label = t("dl_delete"),
@@ -1805,8 +1681,6 @@ private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
     )
 }
 
-<<<<<<< HEAD
-=======
 /** meTube item_mobile_quality_row: check gutter + label (+ optional note), 20dp padding. */
 @Composable
 private fun DlCheckRow(label: String, checked: Boolean, enabled: Boolean = true, note: String? = null, onClick: () -> Unit) {
@@ -1834,7 +1708,6 @@ private fun DlCheckRow(label: String, checked: Boolean, enabled: Boolean = true,
     }
 }
 
->>>>>>> main
 @Composable
 private fun DlPill(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current

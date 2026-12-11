@@ -24,10 +24,7 @@ actual suspend fun platformDownloadsRemove(item: DownloadItem) {
         }
     }
 }
-<<<<<<< HEAD
-=======
 
 actual fun platformDownloadsKick() {
     runCatching { com.arcane.downloads.DownloadService.start(com.arcane.ArcaneApp.appContext()) }
 }
->>>>>>> main

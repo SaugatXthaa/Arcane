@@ -479,8 +479,6 @@ object Settings {
 }
 
 expect fun nowMs(): Long
-<<<<<<< HEAD
-=======
 
 /* ---------------- comic library (scancore Library design) ---------------- */
 
@@ -628,4 +626,3 @@ object ComicLibrary {
         })
     }
 }
->>>>>>> main

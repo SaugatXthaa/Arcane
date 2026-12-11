@@ -30,11 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-<<<<<<< HEAD
-=======
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
->>>>>>> main
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -77,10 +74,7 @@ import com.arcane.core.store.nowMs
 import com.arcane.core.theme.Glass
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.data.anilist.AiringScheduleEdge
-<<<<<<< HEAD
-=======
 import com.arcane.ui.shorts.ShortsItem
->>>>>>> main
 import com.arcane.data.anilist.HomeFeed
 import com.arcane.data.anilist.MEDIA_CARD
 import com.arcane.data.anilist.Media
@@ -137,10 +131,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenDetail: (Int) -> Unit,
-<<<<<<< HEAD
-=======
     onOpenShorts: (items: List<ShortsItem>, startIndex: Int, section: String) -> Unit,
->>>>>>> main
     onScrollHide: (Boolean) -> Unit,   // report top-bar hide state (AppRoot chrome)
 ) {
     val arcane = LocalArcaneColors.current
@@ -172,10 +163,6 @@ fun HomeScreen(
     // shuffle once per load (web shuffle() on every refreshHome) — refresh counter key
     val trendingShuffled = remember(home, refreshTick) { home?.trending.orEmpty().shuffled() }
     val popularShuffled = remember(home, refreshTick) { home?.allTimePopular.orEmpty().shuffled() }
-<<<<<<< HEAD
-    val hero = feed.firstOrNull()
-=======
->>>>>>> main
 
     // fresh fetch every time — native skips the web session snapshot cache
     suspend fun loadAll() {
@@ -389,43 +376,6 @@ fun HomeScreen(
                         }
                     }
                 } else {
-<<<<<<< HEAD
-                    // ---- 2. hero banner (first airing-feed item) ----
-                    item(key = "hero") {
-                        hero?.let {
-                            HeroBanner(
-                                it,
-                                onWatch = { id, ep -> onOpenWatch(id, ep) },
-                                onDetail = onOpenDetail,
-                            )
-                        }
-                    }
-
-                    // ---- 3. Trending (flame) ----
-                    item(key = "hdr_trending") { SectionHeader(tr("home_trending"), flame = true) }
-                    trendingShuffled.take(16).chunked(gridCols).forEachIndexed { i, row ->
-                        item(key = "t$i") {
-                            GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
-                        }
-                    }
-
-                    // ---- 4. New episodes (airing schedule rows) ----
-                    if (feed.isNotEmpty()) {
-                        item(key = "gap_feed") { Spacer(Modifier.height(24.dp)) }
-                        item(key = "hdr_feed") { SectionHeader(tr("home_new_episodes")) }
-                        feed.forEachIndexed { i, ep ->
-                            item(key = "f${ep.media.id}:${ep.episode}") {
-                                Column {
-                                    FeedRow(
-                                        ep,
-                                        hideSpoilers = settings.hideSpoilers,
-                                        onWatch = { id, ep -> onOpenWatch(id, ep) },
-                                    )
-                                    if (i < feed.lastIndex) {
-                                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(arcane.line))
-                                    }
-                                }
-=======
                     // ---- YouTube home pattern: WIDE blocks interleaved with
                     //      SHORTS shelves — some wide content, then a shorts
                     //      shelf (Trending), wide again, shorts (Top 10),
@@ -438,33 +388,10 @@ fun HomeScreen(
                         popularShuffled.take(4).chunked(gridCols).forEachIndexed { i, row ->
                             item(key = "p1-$i") {
                                 GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
->>>>>>> main
                             }
                         }
                     }
 
-<<<<<<< HEAD
-                    // ---- 5. Popular ----
-                    item(key = "gap_popular") { Spacer(Modifier.height(24.dp)) }
-                    item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
-                    popularShuffled.take(16).chunked(gridCols).forEachIndexed { i, row ->
-                        item(key = "p$i") {
-                            GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
-                        }
-                    }
-
-                    // ---- 6. Top 10 (rank badges, NOT shuffled) ----
-                    item(key = "gap_top") { Spacer(Modifier.height(24.dp)) }
-                    item(key = "hdr_top") { SectionHeader(tr("home_top10")) }
-                    h.topRated.take(10).chunked(gridCols).forEachIndexed { i, row ->
-                        item(key = "top$i") {
-                            GridRow(
-                                row,
-                                cols = gridCols,
-                                firstRank = i * gridCols,
-                                onWatch = { id -> onOpenWatch(id, 1) },
-                                onDetail = onOpenDetail,
-=======
                     // ---- 2. TRENDING — shorts shelf ----
                     if (trendingShuffled.isNotEmpty()) {
                         item(key = "hdr_trending") { ShortsSectionHeader(tr("home_trending")) }
@@ -520,13 +447,10 @@ fun HomeScreen(
                                 },
                                 section = tr("home_top10"),
                                 onOpenShorts = onOpenShorts,
->>>>>>> main
                             )
                         }
                     }
 
-<<<<<<< HEAD
-=======
                     // ---- 5. Popular — third wide block ----
                     item(key = "gap_pop3") { Spacer(Modifier.height(16.dp)) }
                     if (popularShuffled.size > 8) {
@@ -573,7 +497,6 @@ fun HomeScreen(
                         }
                     }
 
->>>>>>> main
                     // ---- 7. Discover more anime (endless paged feed) ----
                     item(key = "gap_discover") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_discover") { SectionHeader(tr("home_discover")) }
@@ -660,196 +583,6 @@ private fun SectionHeader(title: String, flame: Boolean = false) {
     }
 }
 
-<<<<<<< HEAD
-/** One grid row of VideoCards — 1-col phone (web), 2-col sm, 3-col lg. */
-@Composable
-private fun GridRow(
-    row: List<Media>,
-    cols: Int,
-    firstRank: Int? = null,
-    onWatch: (Int) -> Unit,
-    onDetail: (Int) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        row.forEachIndexed { i, m ->
-            VideoCard(m, firstRank?.plus(i), Modifier.weight(1f), onWatch, onDetail)
-        }
-        repeat((cols - row.size).coerceAtLeast(0)) {
-            Spacer(Modifier.weight(1f))
-        }
-    }
-    Spacer(Modifier.height(28.dp))
-}
-
-/* ---------------------------------------------------------------- */
-/* Hero banner                                                       */
-/* ---------------------------------------------------------------- */
-
-@Composable
-private fun HeroBanner(item: AiringItem, onWatch: (Int, Int) -> Unit, onDetail: (Int) -> Unit) {
-    val arcane = LocalArcaneColors.current
-    val m = item.media
-    val mins = ((nowMs() / 1000 - item.airingAt) / 60).toInt()
-    val hours = mins / 60
-    val ago = when {
-        mins < 1 -> "just now"
-        mins < 60 -> "$mins mins ago"
-        mins < 1440 -> if (hours == 1) "1 hour ago" else "$hours hours ago"
-        else -> "${mins / 1440} days ago"
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(bottom = 20.dp)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black)
-                .clickable { onWatch(m.id, item.episode) },
-        ) {
-            AsyncImage(
-                m.bannerImage ?: m.coverImage.best(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // bg-gradient-to-t from-black/70 via-black/10 to-black/30
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color(0x4D000000), Color(0x1A000000), Color(0xB3000000))),
-                ),
-            )
-            LensPill(Modifier.align(Alignment.TopEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {
-                WebIcon("subtitles", size = 16.dp, color = Color.White, strokeWidth = 2.dp)
-                Text("CC", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-            LensPill(Modifier.align(Alignment.BottomEnd).padding(12.dp), hPad = 8.dp, vPad = 4.dp) {
-                Text("EP ${item.episode}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Row(
-            Modifier.padding(top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CoverAvatar(m.coverImage.best(), 38.dp) { onDetail(m.id) }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "${m.title.display()}: Episode ${item.episode}",
-                    color = arcane.text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 22.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${m.studios?.main()?.firstOrNull() ?: "Unknown studio"} • ${compactNumber(m.popularity)} views • $ago",
-                    color = arcane.text2,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-    }
-}
-
-/* ---------------------------------------------------------------- */
-/* New episodes rows                                                 */
-/* ---------------------------------------------------------------- */
-
-@Composable
-private fun FeedRow(item: AiringItem, hideSpoilers: Boolean, onWatch: (Int, Int) -> Unit) {
-    val arcane = LocalArcaneColors.current
-    val m = item.media
-    val mins = (((nowMs() / 1000 - item.airingAt) / 60).toInt()).coerceAtLeast(1)
-    val ago = when {
-        mins < 60 -> "$mins mins ago"
-        mins < 1440 -> "${mins / 60} hours ago"
-        else -> "${mins / 1440} days ago"
-    }
-    val label = formatLabel(m.format)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onWatch(m.id, item.episode) }
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier
-                .width(150.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(arcane.surface2),
-        ) {
-            AsyncImage(
-                m.coverImage.best(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Text(
-                "EP ${item.episode}",
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .background(Color(0xCC000000))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
-            if (hideSpoilers) {
-                Box(
-                    Modifier.fillMaxSize().background(Color(0xCC000000)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "Episode ${item.episode}",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                "${m.title.display()}: Episode ${item.episode}",
-                color = arcane.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 20.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                m.studios?.main()?.firstOrNull() ?: "Unknown studio",
-                color = arcane.text2,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                if (label.isEmpty()) ago else "$ago • $label",
-                color = arcane.text2,
-                fontSize = 13.sp,
-            )
-        }
-    }
-}
-
-/* ---------------------------------------------------------------- */
-/* VideoCard (YouTube-style grid card)                               */
-/* ---------------------------------------------------------------- */
-
-=======
 /** YouTube Shorts shelf header — title left, ⋯ overflow right. */
 @Composable
 private fun ShortsSectionHeader(title: String) {
@@ -933,7 +666,6 @@ private fun ShortsGrid(
 }
 
 /** YouTube-style wide card: 16:9 thumb, avatar, 2-line title, meta, 3-dot. */
->>>>>>> main
 @Composable
 private fun VideoCard(
     m: Media,
@@ -992,45 +724,31 @@ private fun VideoCard(
                     m.title.display(),
                     color = arcane.text,
                     fontSize = 14.sp,
-<<<<<<< HEAD
-                    fontWeight = FontWeight.Medium,
-=======
                     fontWeight = FontWeight.SemiBold,
->>>>>>> main
                     lineHeight = 19.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { onWatch(m.id) },
                 )
                 Text(
-<<<<<<< HEAD
-                    m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
-=======
                     "${m.studios?.main()?.firstOrNull() ?: "Unknown Studio"} • ${viewLine(m)}",
->>>>>>> main
                     color = arcane.text2,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
-<<<<<<< HEAD
-                Text(viewLine(m), color = arcane.text2, fontSize = 13.sp)
-=======
             }
             Box(
                 Modifier.size(22.dp).clickable { onDetail(m.id) },
                 contentAlignment = Alignment.Center,
             ) {
                 WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
->>>>>>> main
             }
         }
     }
 }
 
-<<<<<<< HEAD
-=======
 /** One grid row of VideoCards — 1-col phone (web), 2-col sm, 3-col lg. */
 @Composable
 private fun GridRow(
@@ -1054,7 +772,6 @@ private fun GridRow(
     Spacer(Modifier.height(28.dp))
 }
 
->>>>>>> main
 /* ---------------------------------------------------------------- */
 /* Footer                                                            */
 /* ---------------------------------------------------------------- */
@@ -1170,21 +887,6 @@ private fun viewLine(m: Media): String {
     return m.seasonYear?.let { "$views • $it" } ?: views
 }
 
-<<<<<<< HEAD
-/** Web formatLabel: TV Series / TV Short / Movie / Special / OVA / ONA / Music. */
-private fun formatLabel(f: String?): String = when (f) {
-    "TV" -> "TV Series"
-    "TV_SHORT" -> "TV Short"
-    "MOVIE" -> "Movie"
-    "SPECIAL" -> "Special"
-    "OVA" -> "OVA"
-    "ONA" -> "ONA"
-    "MUSIC" -> "Music"
-    else -> ""
-}
-
-=======
->>>>>>> main
 /** compactNumber — ≥1e9 B, ≥1e6 M, ≥1e3 K, trailing ".0" stripped. */
 private fun compactNumber(n: Int?): String {
     val v = n ?: return "0"

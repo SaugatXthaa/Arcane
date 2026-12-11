@@ -8,15 +8,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.Dispatchers
-<<<<<<< HEAD
-import kotlinx.coroutines.withContext
-=======
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
->>>>>>> main
 
 /**
  * MangaDex direct client — no proxy. Fixes the manga "502 Source failed"
@@ -64,29 +60,6 @@ private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInpu
 
 private suspend fun apiGet(path: String, params: String = ""): JsonObject? = withContext(Dispatchers.Default) {
     val q = if (params.isNotEmpty()) "?$params" else ""
-<<<<<<< HEAD
-    var parsed: JsonObject? = null
-    runCatching {
-        val text = com.arcane.core.net.Http.text(
-            "$MANGADEX_API$path$q",
-            mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
-            timeoutMs = 12_000,
-        )
-        parsed = JSON.parseToJsonElement(text).jsonObject
-    }.onFailure {
-        // Direct hit failed (blocked/offline/flaky network) — ride the web
-        // app's MangaDex passthrough, the same lane the site itself uses.
-        runCatching {
-            val text = com.arcane.core.net.Http.text(
-                "$MANGADEX_RELAY$path$q",
-                mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
-                timeoutMs = 12_000,
-            )
-            parsed = JSON.parseToJsonElement(text).jsonObject
-        }
-    }
-    parsed
-=======
     val headers = mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json")
     fun healthy(t: String): JsonObject? = runCatching {
         val o = JSON.parseToJsonElement(t).jsonObject
@@ -117,7 +90,6 @@ private suspend fun apiGet(path: String, params: String = ""): JsonObject? = wit
         jobs.forEach { it.cancel() }
         first
     }
->>>>>>> main
 }
 
 private fun objString(o: JsonObject, key: String): String? =
@@ -282,14 +254,6 @@ private suspend fun mangaInternal(id: String): MdManga? {
 }
 
 suspend fun chapters(mangaId: String, lang: String = "en", limit: Int = 500): List<MdChapter> = withContext(Dispatchers.Default) {
-<<<<<<< HEAD
-    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrDefault(emptyList())
-}
-
-private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter> {
-    // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
-    // in pages of 100, ascending per chapter, up to 2000 rows like the web.
-=======
     runCatching { chaptersInternal(mangaId, lang, limit) }.getOrNull().orEmpty()
 }
 
@@ -304,7 +268,6 @@ private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int):
     // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
     // in pages of 100, ascending per chapter, up to 2000 rows like the web.
     // NULL (only) when the very first page is unreachable on BOTH lanes.
->>>>>>> main
     val out = mutableListOf<MdChapter>()
     var offset = 0
     while (offset < limit && offset < 2000) {
@@ -315,14 +278,9 @@ private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int):
             "includes[]=scanlation_group",
         )
         for (c in listOf("safe", "suggestive", "erotica")) p.add("contentRating[]=$c")
-<<<<<<< HEAD
-        val data = apiGet("/manga/$mangaId/feed", p.joinToString("&")) ?: break
-        val arr = data["data"]?.jsonArray ?: break
-=======
         val data = apiGet("/manga/$mangaId/feed", p.joinToString("&"))
         if (data == null) return if (out.isEmpty()) null else out
         val arr = data["data"]?.jsonArray ?: return if (out.isEmpty()) null else out
->>>>>>> main
         val rows = arr.mapNotNull { parseChapter(it.jsonObject) }
         out.addAll(rows)
         if (rows.size < page) break

@@ -50,11 +50,8 @@ data class SubtitleInfo(val label: String, val url: String, val lang: String? = 
 
 interface PlayerEngine {
     val state: StateFlow<PlayerState>
-<<<<<<< HEAD
-=======
     /** fit | fill | zoom — surface render mode, PinchZoomLayout snap target. */
     val zoomMode: MutableStateFlow<String>
->>>>>>> main
     fun setSource(source: PlayerSource)
     fun play()
     fun pause()
@@ -79,11 +76,7 @@ abstract class BasePlayerEngine : PlayerEngine {
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     /** fit | fill | zoom — read by the platform video surface. */
-<<<<<<< HEAD
-    val zoomMode = MutableStateFlow("fit")
-=======
     override val zoomMode = MutableStateFlow("fit")
->>>>>>> main
 
     protected fun update(transform: (PlayerState) -> PlayerState) {
         _state.value = transform(_state.value)

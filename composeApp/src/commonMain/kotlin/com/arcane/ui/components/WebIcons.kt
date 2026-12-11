@@ -205,8 +205,6 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             circle(12f, 12f, 1.6f, fill = true)
             circle(12f, 19f, 1.6f, fill = true)
         }
-<<<<<<< HEAD
-=======
         "headphones" -> {
             // lucide headphones: arc band + two ear cups
             path({ moveTo(3f, 14f); cubicTo(3f, 8.5f, 7f, 4f, 12f, 4f); cubicTo(17f, 4f, 21f, 8.5f, 21f, 14f) })
@@ -236,7 +234,6 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             circle(3.5f, 12f, 1f, fill = true)
             circle(3.5f, 18f, 1f, fill = true)
         }
->>>>>>> main
         "settings" -> {
             circle(12f, 12f, 3f)
             line(12f, 2f, 12f, 5f)
@@ -293,8 +290,6 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             path({ moveTo(5f, 5f); lineTo(15f, 12f); lineTo(5f, 19f); close() })
             line(19f, 5f, 19f, 19f)
         }
-<<<<<<< HEAD
-=======
         "skip-back" -> {
             path({ moveTo(19f, 5f); lineTo(9f, 12f); lineTo(19f, 19f); close() })
             line(5f, 5f, 5f, 19f)
@@ -331,7 +326,6 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             line(4.6f, 19.4f, 6.1f, 17.9f)
             line(17.9f, 6.1f, 19.4f, 4.6f)
         }
->>>>>>> main
         "volume-2" -> {
             path({ moveTo(11f, 5f); lineTo(6f, 9f); lineTo(2f, 9f); lineTo(2f, 15f); lineTo(6f, 15f); lineTo(11f, 19f); close() })
             path({ moveTo(15.5f, 8.5f); cubicTo(17f, 10f, 17f, 14f, 15.5f, 15.5f) })

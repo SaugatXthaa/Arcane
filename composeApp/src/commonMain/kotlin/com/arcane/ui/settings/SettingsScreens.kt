@@ -91,10 +91,7 @@ import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.WebToggle
 import com.arcane.ui.components.UpdateInfo
 import com.arcane.ui.components.checkForAppUpdate
-<<<<<<< HEAD
-=======
 import kotlinx.coroutines.joinAll
->>>>>>> main
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
@@ -151,10 +148,7 @@ fun SettingsPageScreen(
         "backup" -> BackupPage(onBack)
         "connections" -> ConnectionsPage(onBack)
         "about" -> AboutPage(onBack)
-<<<<<<< HEAD
-=======
         "diagnostics" -> DiagnosticsPage(onBack)
->>>>>>> main
         else -> HubPage(onOpenPage, onOpenHistory, onOpenProfile)
     }
 }
@@ -514,10 +508,7 @@ private val SETTINGS_INDEX = listOf(
     SearchEntry("Network & DNS", "network", listOf("dns", "doh", "network", "anti-block", "1.1.1.1", "proxy")),
     SearchEntry("Navigation", "navigation", listOf("tabs", "bottom bar", "hide", "reorder", "navigation", "destinations")),
     SearchEntry("About", "about", listOf("about", "version", "app", "info", "credits")),
-<<<<<<< HEAD
-=======
     SearchEntry("Connection check", "diagnostics", listOf("connection", "diagnostics", "servers", "network", "lanes", "debug", "ping")),
->>>>>>> main
     SearchEntry("Experimental settings", "experimental", listOf("experimental", "labs", "beta")),
     SearchEntry("Appearance", "hub", listOf("theme", "dark", "light", "oled", "appearance", "system")),
     SearchEntry("Check for Updates", "hub", listOf("update", "ota", "version", "upgrade")),
@@ -579,16 +570,6 @@ private fun HubPage(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 40.dp),
         ) {
-<<<<<<< HEAD
-            // big title under the shared 56dp top bar
-            Text(
-                "You",
-                color = arcane.text,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 58.dp, start = 16.dp, bottom = 14.dp),
-            )
-=======
             // big title under the shared 56dp top bar + UNMISSABLE version
             // marker — three "nothing changed" reports made this mandatory:
             // the user must be able to verify the installed build at a glance
@@ -601,7 +582,6 @@ private fun HubPage(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
->>>>>>> main
 
             // ---- profile card (glass-card rounded-2xl p-4) ----
             val providerLabel = when {
@@ -812,14 +792,11 @@ private fun HubPage(
                 SettingsRow(title = I18n.t(s.language, "settings_language"), onClick = { onOpenPage("language") })
                 SettingsRow(title = I18n.t(s.language, "settings_network"), onClick = { onOpenPage("network") })
                 SettingsRow(title = "Navigation", onClick = { onOpenPage("navigation") })
-<<<<<<< HEAD
-=======
                 SettingsRow(
                     title = "Connection check",
                     summary = "Verify servers, manga and catalog lanes from this device",
                     onClick = { onOpenPage("diagnostics") },
                 )
->>>>>>> main
                 SettingsRow(title = "About", onClick = { onOpenPage("about") })
                 SettingsRow(title = "Experimental settings", onClick = { onOpenPage("experimental") })
                 val appearanceLabel = when (s.themeMode) {
@@ -2442,11 +2419,7 @@ private val NAV_TABS = listOf(
     "Home" to "/",
     "Manga" to "/manga",
     "Schedule" to "/schedule",
-<<<<<<< HEAD
-    "My List" to "/my-list",
-=======
     "Library" to "/library",
->>>>>>> main
     "Downloads" to "/downloads",
     "You" to "/settings",
 )
@@ -3421,42 +3394,13 @@ private fun ConnectionsPage(onBack: () -> Unit) {
 private fun AboutPage(onBack: () -> Unit) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
-<<<<<<< HEAD
-=======
     val scopeAbout = androidx.compose.runtime.rememberCoroutineScope()
->>>>>>> main
 
     SettingsScaffold("About", onBack) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-<<<<<<< HEAD
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(arcane.text),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("A", color = arcane.bg, fontSize = 24.sp, fontWeight = FontWeight.Black)
-            }
-            Text(
-                "ARCANE",
-                color = arcane.text,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Text(
-                "Your anime, your way.",
-                color = arcane.text2,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp).width(280.dp),
-            )
-=======
             // logo mark and wordmark share ONE vertical center line
             // (user fix: the brand block stacked logo above text)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3485,7 +3429,6 @@ private fun AboutPage(onBack: () -> Unit) {
                     )
                 }
             }
->>>>>>> main
         }
 
         Caption("App updates")
@@ -3494,11 +3437,7 @@ private fun AboutPage(onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Update status", color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     Text(
-<<<<<<< HEAD
-                        "You're up to date — 3.24.0 (build 45)",
-=======
                         "Up to date — ARCANE v${com.arcane.core.AppInfo.VERSION} (build ${com.arcane.core.AppInfo.VERSION_CODE})",
->>>>>>> main
                         color = arcane.text2,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
@@ -3510,9 +3449,6 @@ private fun AboutPage(onBack: () -> Unit) {
                 PillButton(
                     label = "Check for updates",
                     primary = false,
-<<<<<<< HEAD
-                    onClick = { toast.show("You're up to date!") },
-=======
                     onClick = {
                         scopeAbout.launch {
                             val u = com.arcane.ui.components.checkForAppUpdate()
@@ -3522,7 +3458,6 @@ private fun AboutPage(onBack: () -> Unit) {
                             )
                         }
                     },
->>>>>>> main
                 )
             }
         }
@@ -3567,8 +3502,6 @@ private fun AboutPage(onBack: () -> Unit) {
         }
     }
 }
-<<<<<<< HEAD
-=======
 
 
 /* ================= connection check (diagnostics) ================= */
@@ -3723,4 +3656,3 @@ private fun DiagnosticsPage(onBack: () -> Unit) {
         }
     }
 }
->>>>>>> main

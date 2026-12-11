@@ -45,8 +45,6 @@
             </intent-filter>
         </service>
 
-<<<<<<< HEAD
-=======
         <service
             android:name=".downloads.DownloadService"
             android:exported="false"
@@ -56,6 +54,5 @@
             android:name=".downloads.DownloadActionReceiver"
             android:exported="false" />
 
->>>>>>> main
     </application>
 </manifest>
