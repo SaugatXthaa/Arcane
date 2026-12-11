@@ -17,6 +17,12 @@ class ArcaneApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+<<<<<<< HEAD
+=======
+        // meetube parity: the download queue posts its notifications through a
+        // foreground dataSync service (self-stops when the queue drains)
+        runCatching { com.arcane.downloads.DownloadService.start(this) }
+>>>>>>> main
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is MainActivity) currentActivity = activity

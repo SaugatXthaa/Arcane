@@ -479,3 +479,153 @@ object Settings {
 }
 
 expect fun nowMs(): Long
+<<<<<<< HEAD
+=======
+
+/* ---------------- comic library (scancore Library design) ---------------- */
+
+/**
+ * One saved comic/manga/manhwa series — the row scancore's Library page
+ * renders (src/app/Library.cpp kBriefSelect): identity, category list,
+ * favourite flag, the "+N new chapters" badge and the reading progress bar.
+ */
+@Serializable
+data class ComicLibraryEntry(
+    val seriesId: String,                 // comick:<hid>
+    val media: String,                    // comic | manga | manhwa (library media switcher)
+    val type: String = "",                // Manga | Manhwa | Manhua | "" (display kind)
+    val title: String,
+    val altTitles: List<String> = emptyList(),
+    val cover: String = "",
+    val category: String = "reading",     // reading | planned | paused | completed | dropped
+    val favourite: Boolean = false,
+    val addedAt: Long = 0,
+    val newUnits: Int = 0,                // unread chapters found at the last check
+    val lastCheckedAt: Long = 0,
+    val knownLatest: String = "",         // newest chapter number at the last check
+    val unitKey: String = "",             // chapter hid of the last read
+    val unitTitle: String = "",           // "Chapter 204" / chapter title
+    val unitNumber: Float = -1f,          // -1 = not started
+    val percent: Float = -1f,             // reader page progress
+    val completedUnit: Boolean = false,
+    val progressAt: Long = 0,
+)
+
+/** scancore's built-in category list (Router.libraryCategories) — media-aware labels. */
+object ComicCategories {
+    val KEYS = listOf("reading", "planned", "paused", "completed", "dropped")
+
+    fun label(key: String, anime: Boolean = false): String = when (key) {
+        "reading" -> if (anime) "Watching" else "Reading"
+        "planned" -> if (anime) "Plan to watch" else "Plan to read"
+        "paused" -> "On hold"
+        "completed" -> "Completed"
+        "dropped" -> "Dropped"
+        else -> key
+    }
+}
+
+object ComicLibrary {
+    private const val FILE = "arcane_comiclibrary.json"
+
+    fun all(): List<ComicLibraryEntry> {
+        val el = DataStore.readJsonElement(FILE) ?: return emptyList()
+        return runCatching {
+            DataStore.json.decodeFromString(
+                kotlinx.serialization.builtins.ListSerializer(ComicLibraryEntry.serializer()),
+                el.toString(),
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persist(list: List<ComicLibraryEntry>) {
+        val ser = kotlinx.serialization.builtins.ListSerializer(ComicLibraryEntry.serializer())
+        DataStore.writeTextSync(FILE, DataStore.json.encodeToString(ser, list))
+    }
+
+    fun get(seriesId: String): ComicLibraryEntry? = all().firstOrNull { it.seriesId == seriesId }
+
+    fun inLibrary(seriesId: String): Boolean = get(seriesId) != null
+
+    /** scancore default sort: new chapters first, then latest progress / added. */
+    fun entries(media: String? = null): List<ComicLibraryEntry> =
+        all()
+            .filter { media == null || it.media == media }
+            .sortedWith(
+                compareByDescending<ComicLibraryEntry> { it.newUnits > 0 }
+                    .thenByDescending { maxOf(it.progressAt, it.addedAt) },
+            )
+
+    fun upsert(entry: ComicLibraryEntry) {
+        val rest = all().filter { it.seriesId != entry.seriesId }
+        persist(listOf(entry) + rest)
+    }
+
+    fun remove(seriesId: String) {
+        persist(all().filter { it.seriesId != seriesId })
+    }
+
+    fun setCategory(seriesId: String, category: String) {
+        persist(all().map { if (it.seriesId == seriesId) it.copy(category = category) else it })
+    }
+
+    fun toggleFavourite(seriesId: String): Boolean {
+        var now = false
+        persist(all().map {
+            if (it.seriesId == seriesId) {
+                now = !it.favourite
+                it.copy(favourite = now)
+            } else it
+        })
+        return now
+    }
+
+    /** Reader hook: remember the furthest chapter + page percent. */
+    fun saveProgress(
+        seriesId: String,
+        unitKey: String,
+        unitTitle: String,
+        unitNumber: Float,
+        percent: Float,
+        completed: Boolean,
+        media: String = "comic",
+        title: String = "",
+        cover: String = "",
+        type: String = "",
+    ) {
+        val cur = get(seriesId)
+        val better = cur == null || unitNumber >= (cur.unitNumber.takeIf { it >= 0 } ?: Float.MIN_VALUE)
+        val next = (cur ?: ComicLibraryEntry(
+            seriesId = seriesId, media = media, title = title, cover = cover, type = type,
+            addedAt = nowMs(),
+        )).copy(
+            unitKey = if (better) unitKey else cur!!.unitKey,
+            unitTitle = if (better) unitTitle else cur!!.unitTitle,
+            unitNumber = if (better) unitNumber else cur!!.unitNumber,
+            percent = percent,
+            completedUnit = completed,
+            progressAt = nowMs(),
+            media = media.ifBlank { cur?.media ?: media },
+            title = title.ifBlank { cur?.title ?: "" },
+            cover = cover.ifBlank { cur?.cover ?: "" },
+        )
+        upsert(next)
+    }
+
+    /** "Check for updates" result: N chapters newer than the last read one. */
+    fun applyUpdateCheck(seriesId: String, newCount: Int, latestChapter: String) {
+        persist(all().map {
+            if (it.seriesId == seriesId) {
+                it.copy(newUnits = newCount, knownLatest = latestChapter, lastCheckedAt = nowMs())
+            } else it
+        })
+    }
+
+    /** Reader opened a chapter from this series — its badge goes away. */
+    fun markRead(seriesId: String) {
+        persist(all().map {
+            if (it.seriesId == seriesId) it.copy(newUnits = 0) else it
+        })
+    }
+}
+>>>>>>> main

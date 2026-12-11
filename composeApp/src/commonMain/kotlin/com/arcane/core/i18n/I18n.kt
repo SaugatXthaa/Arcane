@@ -20,7 +20,11 @@ object I18n {
         "nav_home" to "Home",
         "nav_manga" to "Manga",
         "nav_schedule" to "Schedule",
+<<<<<<< HEAD
         "nav_mylist" to "My List",
+=======
+        "nav_library" to "Library",
+>>>>>>> main
         "nav_downloads" to "Downloads",
         "nav_you" to "You",
         "home_trending" to "Trending",
@@ -146,7 +150,11 @@ object I18n {
         "nav_home" to "Inicio",
         "nav_manga" to "Manga",
         "nav_schedule" to "Calendario",
+<<<<<<< HEAD
         "nav_mylist" to "Mi lista",
+=======
+        "nav_library" to "Biblioteca",
+>>>>>>> main
         "nav_downloads" to "Descargas",
         "nav_you" to "Tú",
         "home_trending" to "Tendencias",
@@ -272,7 +280,11 @@ object I18n {
         "nav_home" to "ホーム",
         "nav_manga" to "漫画",
         "nav_schedule" to "放送予定",
+<<<<<<< HEAD
         "nav_mylist" to "マイリスト",
+=======
+        "nav_library" to "ライブラリ",
+>>>>>>> main
         "nav_downloads" to "ダウンロード",
         "nav_you" to "あなた",
         "home_trending" to "急上昇",
@@ -398,7 +410,11 @@ object I18n {
         "nav_home" to "Início",
         "nav_manga" to "Mangá",
         "nav_schedule" to "Programação",
+<<<<<<< HEAD
         "nav_mylist" to "Minha lista",
+=======
+        "nav_library" to "Biblioteca",
+>>>>>>> main
         "nav_downloads" to "Downloads",
         "nav_you" to "Você",
         "home_trending" to "Em alta",

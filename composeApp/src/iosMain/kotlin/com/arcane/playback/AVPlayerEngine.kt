@@ -3,6 +3,11 @@ package com.arcane.playback
 import com.arcane.player.BasePlayerEngine
 import com.arcane.player.PlayerSource
 import kotlinx.cinterop.ExperimentalForeignApi
+<<<<<<< HEAD
+=======
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
+>>>>>>> main
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -147,6 +152,17 @@ class AVPlayerEngine : BasePlayerEngine() {
     }
 
     override fun play() {
+<<<<<<< HEAD
+=======
+        // playback audio session — required for PiP and correct routing
+        runCatching {
+            // category alone is enough — iOS implicitly activates the session
+            // on playback, and the playback category routes through the
+            // ringer/none path so audio never mutes on silent switch
+            val session: AVAudioSession = AVAudioSession.sharedInstance()
+            session.setCategory(AVAudioSessionCategoryPlayback, null)
+        }
+>>>>>>> main
         player.setValue(state.value.speed.toDouble(), forKey = "rate")
         update { it.copy(playing = true) }
     }

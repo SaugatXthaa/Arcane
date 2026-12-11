@@ -30,6 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+<<<<<<< HEAD
+=======
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+>>>>>>> main
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,6 +77,10 @@ import com.arcane.core.store.nowMs
 import com.arcane.core.theme.Glass
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.data.anilist.AiringScheduleEdge
+<<<<<<< HEAD
+=======
+import com.arcane.ui.shorts.ShortsItem
+>>>>>>> main
 import com.arcane.data.anilist.HomeFeed
 import com.arcane.data.anilist.MEDIA_CARD
 import com.arcane.data.anilist.Media
@@ -128,6 +137,10 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenDetail: (Int) -> Unit,
+<<<<<<< HEAD
+=======
+    onOpenShorts: (items: List<ShortsItem>, startIndex: Int, section: String) -> Unit,
+>>>>>>> main
     onScrollHide: (Boolean) -> Unit,   // report top-bar hide state (AppRoot chrome)
 ) {
     val arcane = LocalArcaneColors.current
@@ -159,7 +172,10 @@ fun HomeScreen(
     // shuffle once per load (web shuffle() on every refreshHome) — refresh counter key
     val trendingShuffled = remember(home, refreshTick) { home?.trending.orEmpty().shuffled() }
     val popularShuffled = remember(home, refreshTick) { home?.allTimePopular.orEmpty().shuffled() }
+<<<<<<< HEAD
     val hero = feed.firstOrNull()
+=======
+>>>>>>> main
 
     // fresh fetch every time — native skips the web session snapshot cache
     suspend fun loadAll() {
@@ -373,6 +389,7 @@ fun HomeScreen(
                         }
                     }
                 } else {
+<<<<<<< HEAD
                     // ---- 2. hero banner (first airing-feed item) ----
                     item(key = "hero") {
                         hero?.let {
@@ -408,10 +425,25 @@ fun HomeScreen(
                                         Box(Modifier.fillMaxWidth().height(0.5.dp).background(arcane.line))
                                     }
                                 }
+=======
+                    // ---- YouTube home pattern: WIDE blocks interleaved with
+                    //      SHORTS shelves — some wide content, then a shorts
+                    //      shelf (Trending), wide again, shorts (Top 10),
+                    //      wide again, shorts (New episodes), then the endless
+                    //      wide discover feed. 2-column portrait-card grid per
+                    //      the reference recording (titles UNDER the cards).
+
+                    // ---- 1. Popular — first wide block ----
+                    if (popularShuffled.isNotEmpty()) {
+                        popularShuffled.take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p1-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+>>>>>>> main
                             }
                         }
                     }
 
+<<<<<<< HEAD
                     // ---- 5. Popular ----
                     item(key = "gap_popular") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
@@ -432,10 +464,116 @@ fun HomeScreen(
                                 firstRank = i * gridCols,
                                 onWatch = { id -> onOpenWatch(id, 1) },
                                 onDetail = onOpenDetail,
+=======
+                    // ---- 2. TRENDING — shorts shelf ----
+                    if (trendingShuffled.isNotEmpty()) {
+                        item(key = "hdr_trending") { ShortsSectionHeader(tr("home_trending")) }
+                        item(key = "rail_trending") {
+                            ShortsGrid(
+                                items = trendingShuffled.take(6).map { m ->
+                                    ShortsItem(
+                                        mediaId = m.id,
+                                        episode = 1,
+                                        title = m.title.display(),
+                                        cover = m.coverImage.best(),
+                                        backdrop = m.bannerImage ?: m.coverImage.best(),
+                                        studio = m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+                                        views = "${compactNumber(m.popularity)} views",
+                                        badge = if (m.status == "RELEASING") "TRENDING" else null,
+                                        isMovie = m.format == "MOVIE",
+                                    )
+                                },
+                                section = tr("home_trending"),
+                                onOpenShorts = onOpenShorts,
                             )
                         }
                     }
 
+                    // ---- 3. Popular — second wide block ----
+                    item(key = "gap_pop2") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 4) {
+                        popularShuffled.drop(4).take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p2-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+
+                    // ---- 4. TOP 10 — shorts shelf with rank badges ----
+                    if (h.topRated.isNotEmpty()) {
+                        item(key = "gap_top") { Spacer(Modifier.height(16.dp)) }
+                        item(key = "hdr_top") { ShortsSectionHeader(tr("home_top10")) }
+                        item(key = "rail_top") {
+                            ShortsGrid(
+                                items = h.topRated.take(6).mapIndexed { idx, m ->
+                                    ShortsItem(
+                                        mediaId = m.id,
+                                        episode = 1,
+                                        title = m.title.display(),
+                                        cover = m.coverImage.best(),
+                                        backdrop = m.bannerImage ?: m.coverImage.best(),
+                                        studio = m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+                                        views = "${compactNumber(m.popularity)} views",
+                                        badge = "#${idx + 1}",
+                                        isMovie = m.format == "MOVIE",
+                                    )
+                                },
+                                section = tr("home_top10"),
+                                onOpenShorts = onOpenShorts,
+>>>>>>> main
+                            )
+                        }
+                    }
+
+<<<<<<< HEAD
+=======
+                    // ---- 5. Popular — third wide block ----
+                    item(key = "gap_pop3") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 8) {
+                        popularShuffled.drop(8).take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p3-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+
+                    // ---- 6. NEW EPISODES — shorts shelf with EP badges ----
+                    if (feed.isNotEmpty()) {
+                        item(key = "gap_feed") { Spacer(Modifier.height(16.dp)) }
+                        item(key = "hdr_feed") { ShortsSectionHeader(tr("home_new_episodes")) }
+                        item(key = "rail_feed") {
+                            ShortsGrid(
+                                items = feed.take(6).map { ep ->
+                                    ShortsItem(
+                                        mediaId = ep.media.id,
+                                        episode = ep.episode,
+                                        title = ep.media.title.display(),
+                                        cover = ep.media.coverImage.best(),
+                                        backdrop = ep.media.bannerImage ?: ep.media.coverImage.best(),
+                                        studio = ep.media.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+                                        views = "${compactNumber(ep.media.popularity)} views",
+                                        badge = "EP ${ep.episode}",
+                                        isMovie = ep.media.format == "MOVIE",
+                                    )
+                                },
+                                section = tr("home_new_episodes"),
+                                onOpenShorts = onOpenShorts,
+                            )
+                        }
+                    }
+
+                    // ---- 7. Popular — remainder, wide ----
+                    item(key = "gap_pop4") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 12) {
+                        item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
+                        popularShuffled.drop(12).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p4-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+
+>>>>>>> main
                     // ---- 7. Discover more anime (endless paged feed) ----
                     item(key = "gap_discover") { Spacer(Modifier.height(24.dp)) }
                     item(key = "hdr_discover") { SectionHeader(tr("home_discover")) }
@@ -522,6 +660,7 @@ private fun SectionHeader(title: String, flame: Boolean = false) {
     }
 }
 
+<<<<<<< HEAD
 /** One grid row of VideoCards — 1-col phone (web), 2-col sm, 3-col lg. */
 @Composable
 private fun GridRow(
@@ -710,6 +849,91 @@ private fun FeedRow(item: AiringItem, hideSpoilers: Boolean, onWatch: (Int, Int)
 /* VideoCard (YouTube-style grid card)                               */
 /* ---------------------------------------------------------------- */
 
+=======
+/** YouTube Shorts shelf header — title left, ⋯ overflow right. */
+@Composable
+private fun ShortsSectionHeader(title: String) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = arcane.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
+    }
+}
+
+/**
+ * YouTube Shorts shelf — 2-COLUMN GRID of 9:16 portrait cards (2 visible
+ * columns per row, titles UNDER the cards like the reference recording),
+ * badge chip (rank / EP / TRENDING) on the card's top-left corner. Tap
+ * opens the full-screen vertical pager at that index.
+ */
+@Composable
+private fun ShortsGrid(
+    items: List<ShortsItem>,
+    section: String,
+    onOpenShorts: (List<ShortsItem>, Int, String) -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        items.chunked(2).forEachIndexed { rowIdx, row ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                row.forEachIndexed { colIdx, item ->
+                    val idx = rowIdx * 2 + colIdx
+                    Column(
+                        Modifier.weight(1f)
+                            .clickable { onOpenShorts(items, idx, section) },
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(9f / 16f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
+                        ) {
+                            AsyncImage(
+                                item.cover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (item.badge != null) {
+                                Text(
+                                    item.badge,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (item.badge.startsWith("#")) Color(0xE6E50915)
+                                            else Color(0x8C000000),
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            item.title,
+                            color = arcane.text,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
+                        )
+                    }
+                }
+                if (row.size < 2) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** YouTube-style wide card: 16:9 thumb, avatar, 2-line title, meta, 3-dot. */
+>>>>>>> main
 @Composable
 private fun VideoCard(
     m: Media,
@@ -768,26 +992,69 @@ private fun VideoCard(
                     m.title.display(),
                     color = arcane.text,
                     fontSize = 14.sp,
+<<<<<<< HEAD
                     fontWeight = FontWeight.Medium,
+=======
+                    fontWeight = FontWeight.SemiBold,
+>>>>>>> main
                     lineHeight = 19.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { onWatch(m.id) },
                 )
                 Text(
+<<<<<<< HEAD
                     m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+=======
+                    "${m.studios?.main()?.firstOrNull() ?: "Unknown Studio"} • ${viewLine(m)}",
+>>>>>>> main
                     color = arcane.text2,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+<<<<<<< HEAD
                 Text(viewLine(m), color = arcane.text2, fontSize = 13.sp)
+=======
+            }
+            Box(
+                Modifier.size(22.dp).clickable { onDetail(m.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
+>>>>>>> main
             }
         }
     }
 }
 
+<<<<<<< HEAD
+=======
+/** One grid row of VideoCards — 1-col phone (web), 2-col sm, 3-col lg. */
+@Composable
+private fun GridRow(
+    row: List<Media>,
+    cols: Int,
+    firstRank: Int? = null,
+    onWatch: (Int) -> Unit,
+    onDetail: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        row.forEachIndexed { i, m ->
+            VideoCard(m, firstRank?.plus(i), Modifier.weight(1f), onWatch, onDetail)
+        }
+        repeat((cols - row.size).coerceAtLeast(0)) {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+    Spacer(Modifier.height(28.dp))
+}
+
+>>>>>>> main
 /* ---------------------------------------------------------------- */
 /* Footer                                                            */
 /* ---------------------------------------------------------------- */
@@ -903,6 +1170,7 @@ private fun viewLine(m: Media): String {
     return m.seasonYear?.let { "$views • $it" } ?: views
 }
 
+<<<<<<< HEAD
 /** Web formatLabel: TV Series / TV Short / Movie / Special / OVA / ONA / Music. */
 private fun formatLabel(f: String?): String = when (f) {
     "TV" -> "TV Series"
@@ -915,6 +1183,8 @@ private fun formatLabel(f: String?): String = when (f) {
     else -> ""
 }
 
+=======
+>>>>>>> main
 /** compactNumber — ≥1e9 B, ≥1e6 M, ≥1e3 K, trailing ".0" stripped. */
 private fun compactNumber(n: Int?): String {
     val v = n ?: return "0"

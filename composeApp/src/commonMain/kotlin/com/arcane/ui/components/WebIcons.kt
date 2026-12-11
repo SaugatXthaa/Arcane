@@ -205,6 +205,38 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             circle(12f, 12f, 1.6f, fill = true)
             circle(12f, 19f, 1.6f, fill = true)
         }
+<<<<<<< HEAD
+=======
+        "headphones" -> {
+            // lucide headphones: arc band + two ear cups
+            path({ moveTo(3f, 14f); cubicTo(3f, 8.5f, 7f, 4f, 12f, 4f); cubicTo(17f, 4f, 21f, 8.5f, 21f, 14f) })
+            path({ moveTo(3f, 14f); lineTo(3f, 18f); cubicTo(3f, 19.1f, 3.9f, 20f, 5f, 20f); lineTo(6f, 20f); cubicTo(7.1f, 20f, 8f, 19.1f, 8f, 18f); lineTo(8f, 15f); cubicTo(8f, 13.9f, 7.1f, 13f, 6f, 13f); lineTo(3f, 13f); close() })
+            path({ moveTo(21f, 14f); lineTo(21f, 18f); cubicTo(21f, 19.1f, 20.1f, 20f, 19f, 20f); lineTo(18f, 20f); cubicTo(16.9f, 20f, 16f, 19.1f, 16f, 18f); lineTo(16f, 15f); cubicTo(16f, 13.9f, 16.9f, 13f, 18f, 13f); lineTo(21f, 13f); close() })
+        }
+        "arrow-up-down" -> {
+            // lucide arrow-up-down
+            path({ moveTo(21f, 3f); lineTo(21f, 9f); lineTo(15f, 9f) })
+            path({ moveTo(21f, 9f); lineTo(15.5f, 3.5f) })
+            path({ moveTo(3f, 21f); lineTo(3f, 15f); lineTo(9f, 15f) })
+            path({ moveTo(3f, 15f); lineTo(8.5f, 20.5f) })
+        }
+        "layout-grid" -> {
+            // lucide layout-grid: four rounded squares
+            path({ moveTo(3f, 3f); lineTo(10f, 3f); lineTo(10f, 10f); lineTo(3f, 10f); close() })
+            path({ moveTo(14f, 3f); lineTo(21f, 3f); lineTo(21f, 10f); lineTo(14f, 10f); close() })
+            path({ moveTo(14f, 14f); lineTo(21f, 14f); lineTo(21f, 21f); lineTo(14f, 21f); close() })
+            path({ moveTo(3f, 14f); lineTo(10f, 14f); lineTo(10f, 21f); lineTo(3f, 21f); close() })
+        }
+        "list-view" -> {
+            // lucide list: bullet rows
+            line(8f, 6f, 21f, 6f)
+            line(8f, 12f, 21f, 12f)
+            line(8f, 18f, 21f, 18f)
+            circle(3.5f, 6f, 1f, fill = true)
+            circle(3.5f, 12f, 1f, fill = true)
+            circle(3.5f, 18f, 1f, fill = true)
+        }
+>>>>>>> main
         "settings" -> {
             circle(12f, 12f, 3f)
             line(12f, 2f, 12f, 5f)
@@ -261,6 +293,45 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             path({ moveTo(5f, 5f); lineTo(15f, 12f); lineTo(5f, 19f); close() })
             line(19f, 5f, 19f, 19f)
         }
+<<<<<<< HEAD
+=======
+        "skip-back" -> {
+            path({ moveTo(19f, 5f); lineTo(9f, 12f); lineTo(19f, 19f); close() })
+            line(5f, 5f, 5f, 19f)
+        }
+        "lock" -> {
+            path({ moveTo(7f, 11f); lineTo(7f, 8f); cubicTo(7f, 5.2f, 9.2f, 3f, 12f, 3f)
+                cubicTo(14.8f, 3f, 17f, 5.2f, 17f, 8f); lineTo(17f, 11f) })
+            path({ moveTo(5f, 11f); lineTo(19f, 11f); cubicTo(19.6f, 11f, 20f, 11.4f, 20f, 12f); lineTo(20f, 20f)
+                cubicTo(20f, 20.6f, 19.6f, 21f, 19f, 21f); lineTo(5f, 21f)
+                cubicTo(4.4f, 21f, 4f, 20.6f, 4f, 20f); lineTo(4f, 12f)
+                cubicTo(4f, 11.4f, 4.4f, 11f, 5f, 11f) }, close = true)
+        }
+        "lock-open" -> {
+            path({ moveTo(7f, 11f); lineTo(7f, 8f); cubicTo(7f, 5.2f, 9.2f, 3f, 12f, 3f)
+                cubicTo(14.8f, 3f, 17f, 5.2f, 17f, 8f); lineTo(17f, 10f) })
+            path({ moveTo(5f, 11f); lineTo(19f, 11f); cubicTo(19.6f, 11f, 20f, 11.4f, 20f, 12f); lineTo(20f, 20f)
+                cubicTo(20f, 20.6f, 19.6f, 21f, 19f, 21f); lineTo(5f, 21f)
+                cubicTo(4.4f, 21f, 4f, 20.6f, 4f, 20f); lineTo(4f, 12f)
+                cubicTo(4f, 11.4f, 4.4f, 11f, 5f, 11f) }, close = true)
+        }
+        "bookmark" -> {
+            path({ moveTo(6f, 3f); lineTo(18f, 3f); cubicTo(18.6f, 3f, 19f, 3.4f, 19f, 4f); lineTo(19f, 21f)
+                lineTo(12f, 16f); lineTo(5f, 21f); lineTo(5f, 4f)
+                cubicTo(5f, 3.4f, 5.4f, 3f, 6f, 3f) }, close = true)
+        }
+        "sun" -> {
+            circle(12f, 12f, 4.2f)
+            line(12f, 1.5f, 12f, 3.6f)
+            line(12f, 20.4f, 12f, 22.5f)
+            line(1.5f, 12f, 3.6f, 12f)
+            line(20.4f, 12f, 22.5f, 12f)
+            line(4.6f, 4.6f, 6.1f, 6.1f)
+            line(17.9f, 17.9f, 19.4f, 19.4f)
+            line(4.6f, 19.4f, 6.1f, 17.9f)
+            line(17.9f, 6.1f, 19.4f, 4.6f)
+        }
+>>>>>>> main
         "volume-2" -> {
             path({ moveTo(11f, 5f); lineTo(6f, 9f); lineTo(2f, 9f); lineTo(2f, 15f); lineTo(6f, 15f); lineTo(11f, 19f); close() })
             path({ moveTo(15.5f, 8.5f); cubicTo(17f, 10f, 17f, 14f, 15.5f, 15.5f) })

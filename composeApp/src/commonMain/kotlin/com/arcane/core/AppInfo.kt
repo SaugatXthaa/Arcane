@@ -6,6 +6,11 @@ package com.arcane.core
  * release workflow asset names (scripts in .github/workflows/build.yml).
  */
 object AppInfo {
+<<<<<<< HEAD
     const val VERSION = "3.30.0"
     const val VERSION_CODE = 51
+=======
+    const val VERSION = "3.33.0"
+    const val VERSION_CODE = 54
+>>>>>>> main
 }

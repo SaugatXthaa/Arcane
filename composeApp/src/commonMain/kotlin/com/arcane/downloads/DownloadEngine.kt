@@ -578,6 +578,10 @@ class DownloadEngine(
     private val onProgress: (id: String, bytesDone: Long, bytesTotal: Long) -> Unit,
     private val onComplete: (id: String, outputPaths: List<String>, kind: String) -> Unit,
     private val onFail: (id: String, message: String) -> Unit,
+<<<<<<< HEAD
+=======
+    private val onSegments: (id: String, done: Int, total: Int) -> Unit = { _, _, _ -> },
+>>>>>>> main
 ) {
     private val jobs = mutableMapOf<String, Job>()
     private val cancelled = mutableSetOf<String>()
@@ -694,7 +698,11 @@ class DownloadEngine(
         }
 
         when (item.type.lowercase()) {
+<<<<<<< HEAD
             "hls", "m3u8" -> runHls(item, ::tick)
+=======
+            "hls", "m3u8" -> runHls(item, ::tick) { d, t -> onSegments(item.id, d, t) }
+>>>>>>> main
             else -> runProgressive(item, ::tick)
         }
     }
@@ -718,7 +726,11 @@ class DownloadEngine(
     }
 
     /* ---- HLS — scancore segment batches + local playlist bundle ---- */
+<<<<<<< HEAD
     private suspend fun runHls(item: DownloadItem, tick: (Long, Long) -> Unit) {
+=======
+    private suspend fun runHls(item: DownloadItem, tick: (Long, Long) -> Unit, segTick: (Int, Int) -> Unit) {
+>>>>>>> main
         val dir = Files.itemDir(item.id)
         val headers = item.headers
         val hdrs = headers
@@ -736,7 +748,11 @@ class DownloadEngine(
         if (!master.isMaster) {
             val segs = HlsParser.segments(masterText)
             val ext = extOf(segs.firstOrNull() ?: "")
+<<<<<<< HEAD
             downloadSegments(segs, item.sourceUrl, dir, headers, "v", ext, tick)
+=======
+            downloadSegments(segs, item.sourceUrl, dir, headers, "v", ext, tick, segTick)
+>>>>>>> main
             Files.writeText(dir / "video.m3u8", localMediaPlaylist(segs.size, "v", ext))
             val playlist = dir / "video.m3u8"
             onComplete(item.id, listOf(playlist.toString()), "hls")
@@ -768,6 +784,7 @@ class DownloadEngine(
         val aExt = extOf(aSegs.firstOrNull() ?: "")
 
         val totalSegs = vSegs.size + aSegs.size
+<<<<<<< HEAD
         var done = 0
 
         downloadSegmentsCounted(vSegs, variantUrl, dir, headers, "v", vExt) { d, _ ->
@@ -779,6 +796,12 @@ class DownloadEngine(
                 done = vSegs.size + d.toInt()
                 tick((vSegs.size + d).toLong(), totalSegs.toLong())
             }
+=======
+
+        downloadSegmentsCounted(vSegs, variantUrl, dir, headers, "v", vExt, tick, segTick)
+        if (aSegs.isNotEmpty()) {
+            downloadSegmentsCounted(aSegs, audioUrl, dir, headers, "a", aExt, tick, segTick)
+>>>>>>> main
         }
 
         // local master bundle
@@ -872,7 +895,12 @@ class DownloadEngine(
         prefix: String,
         ext: String,
         tick: (Long, Long) -> Unit,
+<<<<<<< HEAD
     ): Int = downloadSegmentsCounted(segs, baseUrl, dir, headers, prefix, ext, tick)
+=======
+        segTick: (Int, Int) -> Unit,
+    ): Int = downloadSegmentsCounted(segs, baseUrl, dir, headers, prefix, ext, tick, segTick)
+>>>>>>> main
 
     private suspend fun downloadSegmentsCounted(
         segs: List<String>,
@@ -882,9 +910,17 @@ class DownloadEngine(
         prefix: String,
         ext: String,
         tick: (Long, Long) -> Unit,
+<<<<<<< HEAD
     ): Int {
         val total = segs.size
         var done = 0
+=======
+        segTick: (Int, Int) -> Unit,
+    ): Int {
+        val total = segs.size
+        var done = 0
+        var bytes = 0L
+>>>>>>> main
         // resume: segments already on disk with size > 0 are skipped (scancore)
         val pendingIdx = segs.withIndex().filter { (i, _) ->
             val p = dir / segName(prefix, i, ext)
@@ -893,7 +929,19 @@ class DownloadEngine(
         val resumed = segs.size - pendingIdx.size
         if (resumed > 0) {
             done += resumed
+<<<<<<< HEAD
             tick(done.toLong(), total.toLong())
+=======
+            // count the bytes that were already on disk so speed/ETA stay honest
+            var resumedBytes = 0L
+            for ((i, _) in segs.withIndex()) {
+                val p = dir / segName(prefix, i, ext)
+                if (Files.exists(p)) resumedBytes += Files.sizeOf(p)
+            }
+            bytes += resumedBytes
+            segTick(done, total)
+            tick(bytes, -1L)
+>>>>>>> main
         }
         val groups = pendingIdx.chunked(DL.HLS_BATCH)
         for (group in groups) {
@@ -905,12 +953,23 @@ class DownloadEngine(
                         val data = fetchRangedBytes(url, 0L, 0x7FFFFFFFL, headers)
                         val p = dir / segName(prefix, i, ext)
                         Files.append(p, data)
+<<<<<<< HEAD
                         1
                     }
                 }.awaitAll().sum()
             }
             done += got
             tick(done.toLong(), total.toLong())
+=======
+                        data.size
+                    }
+                }.awaitAll().sum()
+            }
+            done += group.size
+            bytes += got
+            segTick(done, total)
+            tick(bytes, -1L)
+>>>>>>> main
         }
         return done
     }

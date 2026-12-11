@@ -27,6 +27,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+<<<<<<< HEAD
+=======
+import androidx.compose.runtime.DisposableEffect
+>>>>>>> main
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,11 +43,19 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+<<<<<<< HEAD
+=======
+import androidx.compose.ui.draw.blur
+>>>>>>> main
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+<<<<<<< HEAD
+=======
+import androidx.compose.ui.graphics.graphicsLayer
+>>>>>>> main
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
@@ -258,8 +270,16 @@ private fun saveComments(mediaId: Int, ep: Int, list: List<CommentItem>) {
  * stream alive after onBack(), and re-entering the same episode resumes the
  * running playback instead of restarting it (PlayerScreen guards with
  * lastUrl). A different episode releases the previous engine.
+<<<<<<< HEAD
  */
 private object WatchEnginePool {
+=======
+ *
+ * INTERNAL so the AppRoot floating-miniplayer overlay can reach the same
+ * still-playing engine when the watch page is minimized to a window.
+ */
+internal object WatchEnginePool {
+>>>>>>> main
     var engine: PlayerEngine? = null
     var key: String = ""
     var lastUrl: String = ""
@@ -273,6 +293,20 @@ private object WatchEnginePool {
         }
         return engine ?: createPlayerEngine().also { engine = it }
     }
+<<<<<<< HEAD
+=======
+
+    /** Current engine without acquiring (floating-miniplayer overlay). */
+    fun engineOrNull(): PlayerEngine? = engine
+
+    /** Close the floating miniplayer for good — stop and drop the engine. */
+    fun releaseAndClear() {
+        runCatching { engine?.release() }
+        engine = null
+        key = ""
+        lastUrl = ""
+    }
+>>>>>>> main
 }
 
 /* ---------------- watch screen ---------------- */
@@ -286,6 +320,10 @@ fun WatchScreen(
     onOpenMedia: (Int) -> Unit,        // open another anime's watch page
     onOpenDetail: (Int) -> Unit,       // open anime detail
     onOpenSearch: (String) -> Unit,
+<<<<<<< HEAD
+=======
+    onOpenSettings: (String) -> Unit = {},
+>>>>>>> main
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -330,7 +368,10 @@ fun WatchScreen(
 
     // download-sheet options
     var dlQueue by remember { mutableStateOf("1") }
+<<<<<<< HEAD
     var dlStorage by remember { mutableStateOf("internal") }
+=======
+>>>>>>> main
     var dlQuality by remember { mutableStateOf(Settings.current.dlDefaultQuality) }
     var dlAudio by remember { mutableStateOf(Settings.current.audioLang) }
     var dlSubs by remember { mutableStateOf("original") }
@@ -345,6 +386,26 @@ fun WatchScreen(
     val lang = settings.language
     fun t(key: String): String = I18n.t(lang, key)
 
+<<<<<<< HEAD
+=======
+    // YouTube miniplayer hand-off: when the player minimized itself (chevron
+    // down / PiP button / swipe-down), activate the floating window on exit
+    // instead of tearing anything down — the pool keeps the engine playing.
+    DisposableEffect(mediaId, currentEpisode) {
+        onDispose {
+            if (com.arcane.player.MiniPlayer.minimizePending) {
+                com.arcane.player.MiniPlayer.minimizePending = false
+                com.arcane.player.MiniPlayer.activate(
+                    mediaId = mediaId,
+                    episode = currentEpisode,
+                    title = media?.title?.display() ?: "",
+                    epLabel = episodeLabelFor(currentEpisode, episodeTotal(media)),
+                )
+            }
+        }
+    }
+
+>>>>>>> main
     // keep the resolved position when switching servers/audio (resumeAtRef)
     LaunchedEffect(engineState.positionMs) {
         if (!started && engineState.positionMs > 2000) started = true
@@ -424,8 +485,23 @@ fun WatchScreen(
         resolving = false
         var anyFound = first.isNotEmpty()
         if (first.isEmpty()) {
+<<<<<<< HEAD
             // nothing yet — keep retrying quietly until servers show up
             for (d in listOf(6000L, 16000L, 30000L)) {
+=======
+            // nothing yet — keep retrying quietly until servers show up.
+            // Ladder step 0: a DIRECT site-lane hit — the deployed origin is
+            // the same endpoint the web watch page uses and answers in ~1-3s
+            // when healthy, so a device whose on-device scraper lanes are
+            // blocked gets servers in seconds instead of "Searching for
+            // server" forever. Later steps keep the full resolver (forced).
+            val fastSite = runCatching { com.arcane.data.providers.SiteStreams.servers(mediaId, currentEpisode) }.getOrNull().orEmpty()
+            if (fastSite.isNotEmpty()) {
+                servers = StreamResolver.mergeFull(fastSite)
+                anyFound = true
+            }
+            if (!anyFound) for (d in listOf(6000L, 16000L, 30000L)) {
+>>>>>>> main
                 kotlinx.coroutines.delay(d)
                 val r2 = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, d >= 20000L) }.getOrNull() ?: continue
                 val merged = StreamResolver.mergeFull(r2.servers)
@@ -434,6 +510,16 @@ fun WatchScreen(
                     anyFound = true
                     break
                 }
+<<<<<<< HEAD
+=======
+                // every ladder step also re-hits the site lane directly
+                val siteRetry = runCatching { com.arcane.data.providers.SiteStreams.servers(mediaId, currentEpisode) }.getOrNull().orEmpty()
+                if (siteRetry.isNotEmpty()) {
+                    servers = StreamResolver.mergeFull(siteRetry)
+                    anyFound = true
+                    break
+                }
+>>>>>>> main
             }
         }
         // honest failure state: after the full retry ladder, surface a retry
@@ -817,6 +903,18 @@ fun WatchScreen(
         override fun epNumber(): Int = currentEpisode
         override fun totalEps(): Int = total
         override fun onGoEp(n: Int) { goEp(n) }
+<<<<<<< HEAD
+=======
+        // YouTube-parity page actions
+        override fun likedState(): String? = liked
+        override fun onLikeToggle() { setLike("like") }
+        override fun onDislikeToggle() { setLike("dislike") }
+        override fun onSaveToList() { saveMenuOpen = !saveMenuOpen }
+        override fun onShareClick() { shareSheet = true }
+        override fun onDownloadClick() { dlSheet = true }
+        override fun onCommentsClick() { commentsOpen = !commentsOpen }
+        override fun onOpenSubtitleStyle() { onOpenSettings("subtitles") }
+>>>>>>> main
     }
 
     /* ---------------- UI ---------------- */
@@ -845,7 +943,33 @@ fun WatchScreen(
         return
     }
 
+<<<<<<< HEAD
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
+=======
+    // meTube AmbientGlow parity: when Ambient is on (player gear menu) and the
+    // video plays, the watch page's background glows with the episode's art —
+    // a blurred, saturated cover wash cross-faded behind the content
+    val ambientOn = settings.ambientMode && engineState.playing
+    Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        if (ambientOn) {
+            val glowCover = media?.coverImage?.best() ?: ""
+            if (glowCover.isNotEmpty()) {
+                Box(Modifier.matchParentSize()) {
+                    AsyncImage(
+                        glowCover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().blur(64.dp).graphicsLayer {
+                            alpha = 0.34f
+                            scaleX = 1.35f
+                            scaleY = 1.35f
+                        },
+                    )
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
+                }
+            }
+        }
+>>>>>>> main
         Column(Modifier.fillMaxSize()) {
             WebTopBar(
                 visible = true,
@@ -1329,12 +1453,21 @@ fun WatchScreen(
 
         /* ---------------- sheets & dialogs ---------------- */
 
+<<<<<<< HEAD
         // audio track sheet
+=======
+        // audio track sheet — YouTube-style rows: title + availability note,
+        // leading check for the active lane, disabled lanes greyed out
+>>>>>>> main
         WebBottomSheet(visible = audioSheet, onDismiss = { audioSheet = false }, title = "Audio track") {
             Text(
                 "Playing $actualAudio on ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"} • availability per server.",
                 color = arcane.text2,
+<<<<<<< HEAD
                 fontSize = 14.sp,
+=======
+                fontSize = 13.sp,
+>>>>>>> main
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             listOf(
@@ -1343,6 +1476,7 @@ fun WatchScreen(
                 Triple("dub", "Dub (English)", dubAvailable),
             ).forEach { (lane, label, available) ->
                 Row(
+<<<<<<< HEAD
                     Modifier.fillMaxWidth().clickable {
                         switchAudio(lane)
                         audioSheet = false
@@ -1362,6 +1496,32 @@ fun WatchScreen(
                     }
                     if (audioLang == lane) {
                         Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+=======
+                    Modifier.fillMaxWidth()
+                        .alpha(if (available) 1f else 0.45f)
+                        .clickable(enabled = available) {
+                            switchAudio(lane)
+                            audioSheet = false
+                        }
+                        .padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                        if (audioLang == lane) {
+                            WebIcon("check", size = 18.dp, color = arcane.text)
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(label, color = arcane.text, fontSize = 15.sp)
+                        if (!available) {
+                            Text(
+                                "Not found for this episode — staying on what plays",
+                                color = arcane.text2,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+>>>>>>> main
                     }
                 }
             }
@@ -1414,6 +1574,7 @@ fun WatchScreen(
             }
         }
 
+<<<<<<< HEAD
         // download sheet
         WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
             Text(t("dl_queue"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -1463,6 +1624,43 @@ fun WatchScreen(
             }
 
             Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+=======
+        // download sheet — meTube DownloadPicker parity (meetube
+        // DownloadPicker.showOptions): single-choice rows with check gutters,
+        // one row per queue scope / quality rung / audio lane / subtitle pick —
+        // no pill grids, nothing cramped
+        WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
+            Text(t("dl_queue"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
+            DlCheckRow(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
+            DlCheckRow(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_quality"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow("1080p · Sharpest", dlQuality == "1080p") { dlQuality = "1080p" }
+            DlCheckRow("720p · Balanced", dlQuality == "720p") { dlQuality = "720p" }
+            DlCheckRow("480p · Saves data", dlQuality == "480p") { dlQuality = "480p" }
+            DlCheckRow("${t("dl_best")} · picks the top server quality", dlQuality == "auto") { dlQuality = "auto" }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_audio_pref"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            val anySub = servers.any { it.audio == "sub" }
+            val anyHard = servers.any { it.audio == "hardsub" }
+            val anyDub = servers.any { it.audio == "dub" }
+            DlCheckRow("Sub (Japanese)", dlAudio == "sub", enabled = anySub) { dlAudio = "sub" }
+            DlCheckRow("Hardsub (Japanese)", dlAudio == "hardsub", enabled = anyHard, note = if (anyHard) null else "Not found for this episode") { dlAudio = "hardsub" }
+            DlCheckRow("Dub (English)", dlAudio == "dub", enabled = anyDub, note = if (anyDub) null else "Not found for this episode") { dlAudio = "dub" }
+            DlCheckRow(t("dl_both") + " — queue the dub and the sub together", dlAudio == "both") { dlAudio = "both" }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_subs_pref"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow(t("dl_sub_orig"), dlSubs == "original") { dlSubs = "original" }
+            DlCheckRow("English", dlSubs == "english") { dlSubs = "english" }
+            DlCheckRow("日本語", dlSubs == "japanese") { dlSubs = "japanese" }
+            DlCheckRow(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
+
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+>>>>>>> main
                 if (downloaded != null) {
                     PillButton(
                         label = t("dl_delete"),
@@ -1607,6 +1805,36 @@ private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
     )
 }
 
+<<<<<<< HEAD
+=======
+/** meTube item_mobile_quality_row: check gutter + label (+ optional note), 20dp padding. */
+@Composable
+private fun DlCheckRow(label: String, checked: Boolean, enabled: Boolean = true, note: String? = null, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (checked) WebIcon("check", size = 18.dp, color = arcane.text)
+        }
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(
+                label,
+                color = if (enabled) arcane.text else arcane.text2.copy(alpha = 0.6f),
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+            )
+            note?.let {
+                Text(it, color = arcane.text2, fontSize = 11.sp, lineHeight = 14.sp)
+            }
+        }
+    }
+}
+
+>>>>>>> main
 @Composable
 private fun DlPill(label: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val arcane = LocalArcaneColors.current

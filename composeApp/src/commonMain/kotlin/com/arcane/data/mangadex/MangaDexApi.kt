@@ -8,7 +8,15 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.Dispatchers
+<<<<<<< HEAD
 import kotlinx.coroutines.withContext
+=======
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+>>>>>>> main
 
 /**
  * MangaDex direct client — no proxy. Fixes the manga "502 Source failed"
@@ -56,6 +64,7 @@ private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInpu
 
 private suspend fun apiGet(path: String, params: String = ""): JsonObject? = withContext(Dispatchers.Default) {
     val q = if (params.isNotEmpty()) "?$params" else ""
+<<<<<<< HEAD
     var parsed: JsonObject? = null
     runCatching {
         val text = com.arcane.core.net.Http.text(
@@ -77,6 +86,38 @@ private suspend fun apiGet(path: String, params: String = ""): JsonObject? = wit
         }
     }
     parsed
+=======
+    val headers = mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json")
+    fun healthy(t: String): JsonObject? = runCatching {
+        val o = JSON.parseToJsonElement(t).jsonObject
+        // relay/direct both answer {"result":"ok"} collections or objects;
+        // an error payload without data/result is treated as a dead lane
+        if (o.containsKey("data") || o.containsKey("result") || o.containsKey("volume")) o else null
+    }.getOrNull()
+    // RACE direct + relay in parallel — first healthy JSON wins. The old
+    // serial fallback (12s direct timeout, THEN 12s relay) put cold/blocked
+    // networks 24s+ behind, which read as "stuck on loading" forever.
+    coroutineScope {
+        val results = Channel<JsonObject>(2)
+        val jobs = listOf(
+            launch {
+                val t = runCatching {
+                    com.arcane.core.net.Http.text("$MANGADEX_API$path$q", headers, timeoutMs = 8_000)
+                }.getOrNull() ?: return@launch
+                healthy(t)?.let { results.trySend(it) }
+            },
+            launch {
+                val t = runCatching {
+                    com.arcane.core.net.Http.text("$MANGADEX_RELAY$path$q", headers, timeoutMs = 9_000)
+                }.getOrNull() ?: return@launch
+                healthy(t)?.let { results.trySend(it) }
+            },
+        )
+        val first = withTimeoutOrNull(11_000) { results.receive() }
+        jobs.forEach { it.cancel() }
+        first
+    }
+>>>>>>> main
 }
 
 private fun objString(o: JsonObject, key: String): String? =
@@ -241,12 +282,29 @@ private suspend fun mangaInternal(id: String): MdManga? {
 }
 
 suspend fun chapters(mangaId: String, lang: String = "en", limit: Int = 500): List<MdChapter> = withContext(Dispatchers.Default) {
+<<<<<<< HEAD
     runCatching { chaptersInternal(mangaId, lang, limit) }.getOrDefault(emptyList())
 }
 
 private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter> {
     // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
     // in pages of 100, ascending per chapter, up to 2000 rows like the web.
+=======
+    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrNull().orEmpty()
+}
+
+/** Failure-aware chapter fetch: NULL when the feed API is unreachable on
+ *  both lanes, so the detail page can show a retry instead of a misleading
+ *  "no results". */
+suspend fun chaptersOrNull(mangaId: String, lang: String = "en", limit: Int = 500): List<MdChapter>? = withContext(Dispatchers.Default) {
+    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrNull()
+}
+
+private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter>? {
+    // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
+    // in pages of 100, ascending per chapter, up to 2000 rows like the web.
+    // NULL (only) when the very first page is unreachable on BOTH lanes.
+>>>>>>> main
     val out = mutableListOf<MdChapter>()
     var offset = 0
     while (offset < limit && offset < 2000) {
@@ -257,8 +315,14 @@ private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int):
             "includes[]=scanlation_group",
         )
         for (c in listOf("safe", "suggestive", "erotica")) p.add("contentRating[]=$c")
+<<<<<<< HEAD
         val data = apiGet("/manga/$mangaId/feed", p.joinToString("&")) ?: break
         val arr = data["data"]?.jsonArray ?: break
+=======
+        val data = apiGet("/manga/$mangaId/feed", p.joinToString("&"))
+        if (data == null) return if (out.isEmpty()) null else out
+        val arr = data["data"]?.jsonArray ?: return if (out.isEmpty()) null else out
+>>>>>>> main
         val rows = arr.mapNotNull { parseChapter(it.jsonObject) }
         out.addAll(rows)
         if (rows.size < page) break

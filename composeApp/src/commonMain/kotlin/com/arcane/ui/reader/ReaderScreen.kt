@@ -69,6 +69,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.arcane.core.i18n.I18n
+<<<<<<< HEAD
+=======
+import com.arcane.core.store.ComicLibrary
+>>>>>>> main
 import com.arcane.core.store.Settings
 import com.arcane.core.store.nowMs
 import com.arcane.core.theme.LocalArcaneColors
@@ -152,8 +156,40 @@ fun ReaderScreen(
     LaunchedEffect(args.mangaId) {
         if (args.mangaId.isEmpty()) return@LaunchedEffect
         runCatching {
+<<<<<<< HEAD
             manga = mdManga(args.mangaId)
             chapterList = mdChapters(args.mangaId, I18n.mangaLangsFor(settings.language).first())
+=======
+            if (args.mangaId.startsWith("comick:")) {
+                // Comick catalogue series (scancore lane) — chapters come from
+                // /comic/<hid>/chapters and pages resolve through mdid/at-home
+                // or Comick's own md_images
+                val hid = args.mangaId.removePrefix("comick:")
+                val entry = com.arcane.data.comick.details(hid)
+                manga = entry?.let {
+                    MdManga(
+                        id = args.mangaId,
+                        title = it.title,
+                        coverUrl = it.cover,
+                        altTitles = it.altTitles,
+                    )
+                }
+                val lang = I18n.mangaLangsFor(settings.language).firstOrNull() ?: "en"
+                val fetched = com.arcane.data.comick.chapters(hid, lang = lang, maxChapters = 1000)
+                chapterList = fetched.orEmpty().map {
+                    MdChapter(
+                        id = it.hid,
+                        chapter = it.chapter,
+                        title = it.title,
+                        translatedLanguage = it.lang,
+                        scanlationGroup = it.group,
+                    )
+                }
+            } else {
+                manga = mdManga(args.mangaId)
+                chapterList = mdChapters(args.mangaId, I18n.mangaLangsFor(settings.language).first())
+            }
+>>>>>>> main
         }
     }
 
@@ -166,8 +202,19 @@ fun ReaderScreen(
         error = null
         offline = false
         pages = emptyList()
+<<<<<<< HEAD
         val fetched = runCatching { chapterPages(chapterId) }.getOrNull()
         val urls = fetched?.second?.map { it.url } ?: emptyList()
+=======
+        val urls: List<String> = if (args.mangaId.startsWith("comick:")) {
+            val comickChapter = com.arcane.data.comick.ComickChapter(hid = chapterId)
+            val fetched = runCatching { com.arcane.data.comick.chapterPages(comickChapter) }.getOrNull()
+            fetched?.map { it.url } ?: emptyList()
+        } else {
+            val fetched = runCatching { chapterPages(chapterId) }.getOrNull()
+            fetched?.second?.map { it.url } ?: emptyList()
+        }
+>>>>>>> main
         if (urls.isEmpty()) {
             error = "Failed to load chapter"
             loading = false
@@ -198,6 +245,35 @@ fun ReaderScreen(
                 sourceId = MANGA_DEFAULT_SOURCE,
             ),
         )
+<<<<<<< HEAD
+=======
+        // Library sync — scancore keeps reading progress on the library row,
+        // so the Library tab's progress bar and "Chapter N" subtitle stay live
+        if (args.mangaId.startsWith("comick:")) {
+            val ch = chapterList.firstOrNull { it.id == chapterId }
+            val num = ch?.chapter?.toFloatOrNull() ?: -1f
+            val completed = p >= pages.size - 1
+            runCatching {
+                ComicLibrary.saveProgress(
+                    seriesId = args.mangaId,
+                    unitKey = chapterId,
+                    unitTitle = "Chapter ${ch?.chapter ?: ""}",
+                    unitNumber = num,
+                    percent = (p + 1f) / pages.size,
+                    completed = completed,
+                    media = when (ComicLibrary.get(args.mangaId)?.type) {
+                        "Manga" -> "manga"
+                        "Manhwa" -> "manhwa"
+                        else -> "comic"
+                    },
+                    title = manga?.title ?: "",
+                    cover = manga?.coverUrl ?: "",
+                )
+                // opening a chapter clears its "+N new chapters" badge
+                ComicLibrary.markRead(args.mangaId)
+            }
+        }
+>>>>>>> main
     }
 
     val saver = rememberUpdatedState { saveProgress(page) }
