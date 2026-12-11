@@ -3,8 +3,13 @@
 # packaged as a minimal Simulator .app (same layout the device IPA uses)
 set -e
 cd "$(dirname "$0")/.."
+mkdir -p ~/.gradle
+printf 'org.gradle.jvmargs=-Xmx3g\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/gradle.properties
 LOG=/tmp/gradle-ios.log
-./gradlew :composeApp:linkDebugExecutableIosSimulatorArm64 --no-daemon > "$LOG" 2>&1 || { tail -n 80 "$LOG"; exit 1; }
+./gradlew :composeApp:linkDebugExecutableIosSimulatorArm64 --no-daemon > "$LOG" 2>&1 || {
+  { echo "## iOS build failed — gradle tail"; echo '```'; tail -n 60 "$LOG"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+  exit 1
+}
 APP=build/sim/App.app
 rm -rf build/sim && mkdir -p "$APP"
 cp composeApp/build/bin/iosSimulatorArm64/debugExecutable/ArcaneIos.kexe "$APP/Arcane"
