@@ -9,7 +9,7 @@ echo "JAVA_HOME=$JAVA_HOME"; java -version 2>&1 | head -1
 mkdir -p ~/.gradle
 printf 'org.gradle.jvmargs=-Xmx4g\nkotlin.daemon.jvmargs=-Xmx2g\n' > ~/.gradle/gradle.properties
 LOG=/tmp/gradle-ios.log
-./gradlew :composeApp:linkDebugExecutableIosSimulatorArm64 --no-daemon --console=plain > "$LOG" 2>&1 || {
+./gradlew :composeApp:linkArcaneIosDebugExecutableIosSimulatorArm64 --no-daemon --console=plain > "$LOG" 2>&1 || {
   cp "$LOG" "$(pwd)/results/gradle-ios-error.log"
   echo "iOS build failed — see results/gradle-ios-error.log"
   tail -n 30 "$LOG"
