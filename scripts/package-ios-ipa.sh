@@ -96,6 +96,13 @@ cat > "$APP/Info.plist" << PLIST
         <true/>
         <key>MinimumOSVersion</key>
         <string>14.0</string>
+        <key>NSAppTransportSecurity</key>
+        <dict>
+                <key>NSAllowsArbitraryLoads</key>
+                <true/>
+                <key>NSAllowsArbitraryLoadsForMedia</key>
+                <true/>
+        </dict>
         <key>NSMicrophoneUsageDescription</key>
         <string>ARCANE uses the microphone for voice search.</string>
         <key>NSSpeechRecognitionUsageDescription</key>

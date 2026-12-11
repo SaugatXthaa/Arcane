@@ -144,6 +144,7 @@ fun ArcanePlayer(
     var holdSeekSide by remember { mutableStateOf<String?>(null) }
     var swipeHud by remember { mutableStateOf<SwipeHud?>(null) }
     var brightLens by remember { mutableStateOf<Int?>(null) }
+    var volumeLens by remember { mutableStateOf<Int?>(null) }
     var upNext by remember { mutableStateOf(false) }
     var countdownSec by remember { mutableIntStateOf(5) }
     var fullscreen by remember { mutableStateOf(startFullscreen) }
@@ -153,7 +154,8 @@ fun ArcanePlayer(
     var showSkipOutro by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     // drag session
-    var dragMode by remember { mutableIntStateOf(0) }        // 0 none | 1 seek | 2 brightness | 3 volume
+    var dragMode by remember { mutableIntStateOf(0) }        // 0 none | 1 seek | 2 brightness | 3 volume | 4 enter-fs | 5 exit-fs
+    var lastDragY by remember { mutableStateOf(0f) }
     var dragStart by remember { mutableStateOf(Offset.Zero) }
     var dragT0 by remember { mutableStateOf(0.0) }
     var dragVol0 by remember { mutableStateOf(0f) }
@@ -326,6 +328,7 @@ fun ArcanePlayer(
                             dragT0 = engine.state.value.positionMs / 1000.0
                             dragVol0 = engine.state.value.volume
                             dragBright0 = runCatching { getSystemBrightness() }.getOrDefault(0.5f)
+                            lastDragY = 0f
                             dragMode = 0
                         },
                         onDragEnd = {
@@ -333,16 +336,32 @@ fun ArcanePlayer(
                                 swipeHud?.let { engine.seekTo((it.targetSec * 1000).toLong()) }
                                 swipeHud = null
                             }
-                            brightLens = null
+                            // commit the fullscreen swipes (MeeTube GESTURES.md)
+                            val dy = lastDragY
+                            if (dragMode == 4 && dy < -size.height * 0.08f) {
+                                enterImmersiveFullscreen()
+                                fullscreen = true
+                                playerHaptic()
+                            }
+                            if (dragMode == 5 && dy > size.height * 0.08f) {
+                                exitImmersiveFullscreen()
+                                fullscreen = false
+                                playerHaptic()
+                            }
+                            lastDragY = 0f
+                            // lens pills linger 700ms after the finger lifts
+                            scope.launch { delay(700); brightLens = null; volumeLens = null }
                             dragMode = 0
                         },
                         onDragCancel = {
                             swipeHud = null
                             brightLens = null
+                            volumeLens = null
                             dragMode = 0
                         },
                     ) { change, _ ->
                         change.consume()
+                        lastDragY = change.position.y - dragStart.y
                         if (menu != null) return@detectDragGestures
                         val s = Settings.current
                         val w = size.width.coerceAtLeast(1).toFloat()
@@ -357,6 +376,14 @@ fun ArcanePlayer(
                                 dragMode = when {
                                     s.volBrightGestures && s.swipeVolume && dragStart.x > w * (1f - zone) -> 3
                                     s.volBrightGestures && s.swipeBrightness && dragStart.x < w * zone -> 2
+                                    // MeeTube/YouTube fullscreen swipes (always on):
+                                    // portrait video — swipe UP (outside side zones)
+                                    // enters fullscreen; fullscreen centre — swipe
+                                    // DOWN leaves it. Side bands stay reserved for
+                                    // brightness/volume and edge Back.
+                                    s.fullscreenSwipe && !fullscreen && dy < 0f -> 4
+                                    s.fullscreenSwipe && fullscreen &&
+                                        dragStart.x > w * 0.375f && dragStart.x < w * 0.625f && dy > 0f -> 5
                                     else -> 0
                                 }
                             }
@@ -379,6 +406,7 @@ fun ArcanePlayer(
                                 val next = (dragVol0 + (dragStart.y - change.position.y) / h * 1.5f).coerceIn(0f, 1f)
                                 engine.setMuted(false)
                                 engine.setVolume(next)
+                                volumeLens = (next * 100).roundToInt()
                             }
                         }
                     }
@@ -474,15 +502,24 @@ fun ArcanePlayer(
             }
         }
 
-        // brightness lens (left-edge vertical drag)
+        // brightness / volume lenses (edge vertical drags) — MeeTube-style
+        // top-centre pill: icon + thin level bar + percent
         brightLens?.let { pct ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(100.dp)).background(Glass.PlayerPill)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Text("Brightness $pct%", color = Color.White, fontSize = 13.sp)
-                }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                GesturePill(
+                    icon = { WebIcon("sun", size = 15.dp, color = Color.White) },
+                    level = pct / 100f,
+                )
+            }
+        }
+        volumeLens?.let { pct ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                GesturePill(
+                    icon = {
+                        WebIcon(if (pct == 0) "volume-x" else "volume-2", size = 15.dp, color = Color.White)
+                    },
+                    level = pct / 100f,
+                )
             }
         }
 
@@ -1057,5 +1094,33 @@ private fun MenuItem(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(if (selected) "✓" else "", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
         Text(label, color = Color.White, fontSize = 14.sp)
+    }
+}
+
+
+/** MeeTube-style gesture pill: glass capsule, icon + thin level bar. */
+@Composable
+private fun GesturePill(icon: @Composable () -> Unit, level: Float) {
+    Row(
+        Modifier.padding(top = 64.dp)
+            .clip(RoundedCornerShape(100.dp))
+            .background(Glass.PlayerPill)
+            .border(0.5.dp, Glass.Stroke, RoundedCornerShape(100.dp))
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon()
+        Spacer(Modifier.width(9.dp))
+        Box(
+            Modifier.size(width = 74.dp, height = 4.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White.copy(alpha = 0.28f)),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(level.coerceIn(0.04f, 1f)).fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White),
+            )
+        }
     }
 }

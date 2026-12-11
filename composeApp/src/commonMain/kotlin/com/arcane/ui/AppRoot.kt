@@ -27,6 +27,8 @@ import com.arcane.ui.downloads.DownloadsScreen
 import com.arcane.ui.settings.SettingsPageScreen
 import com.arcane.ui.watch.WatchScreen
 import com.arcane.ui.reader.ReaderScreen
+import com.arcane.ui.shorts.ShortsScreen
+import com.arcane.ui.shorts.ShortsItem
 import com.arcane.ui.history.HistoryScreen
 import com.arcane.ui.profile.ProfileScreen
 import com.arcane.ui.results.ResultsScreen
@@ -49,6 +51,7 @@ sealed class Route {
     data object HistoryRoute : Route()
     data object ProfileRoute : Route()
     data class ResultsRoute(val query: String = "", val genre: String = "") : Route()
+    data class ShortsRoute(val items: List<ShortsItem>, val startIndex: Int, val section: String) : Route()
     data class SettingsRoute(val page: String) : Route()
 }
 
@@ -98,6 +101,16 @@ fun App() {
                             onOpenMedia = { id -> openWatch(id, 1) },
                             onOpenDetail = { id -> openWatch(id, 1) },
                             onOpenSearch = { q -> openSearch(q) },
+                        )
+                    }
+                    top is Route.ShortsRoute -> {
+                        ShortsScreen(
+                            items = top.items,
+                            startIndex = top.startIndex,
+                            section = top.section,
+                            onBack = { pop() },
+                            onWatch = { id, ep -> openWatch(id, ep) },
+                            onDetail = { id -> push(Route.DetailRoute(id)) },
                         )
                     }
                     top is Route.DetailRoute -> {
@@ -160,6 +173,10 @@ fun App() {
                                     onOpenManga = { id -> openReader(id, "") },
                                     onOpenDetail = { id -> push(Route.DetailRoute(id)) },
                                     onOpenImportExport = { push(Route.SettingsRoute("import-export")) },
+                                    onOpenHistory = { push(Route.HistoryRoute) },
+                                    onOpenDownloads = { tab.value = "downloads"; scrollHidden = false },
+                                    onOpenSchedule = { tab.value = "schedule"; scrollHidden = false },
+                                    onOpenHome = { tab.value = "home"; scrollHidden = false },
                                     onScrollHide = { scrollHidden = it },
                                 )
                                 "downloads" -> DownloadsScreen(
@@ -180,6 +197,9 @@ fun App() {
                                     onOpenSearch = { openSearch() },
                                     onOpenVoice = { openSearch(voice = true) },
                                     onOpenDetail = { id -> push(Route.DetailRoute(id)) },
+                                    onOpenShorts = { items, startIndex, section ->
+                                        push(Route.ShortsRoute(items, startIndex, section))
+                                    },
                                     onScrollHide = { scrollHidden = it },
                                 )
                             }

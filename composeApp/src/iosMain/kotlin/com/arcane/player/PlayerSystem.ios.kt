@@ -23,6 +23,9 @@ actual fun PlayerSurface(engine: PlayerEngine, modifier: Modifier) {
             val vc = AVPlayerViewController()
             vc.player = avEngine.player
             vc.showsPlaybackControls = false
+            // PiP affordance — the system shows the PiP control when the
+            // entitlement/session allow it (MeeTube parity)
+            runCatching { vc.allowsPictureInPicturePlayback = true }
             vc
         },
         update = { vc ->

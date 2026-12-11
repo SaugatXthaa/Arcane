@@ -95,6 +95,10 @@ fun MyListScreen(
     onOpenManga: (String) -> Unit,
     onOpenDetail: (Int) -> Unit,
     onOpenImportExport: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSchedule: () -> Unit,
+    onOpenHome: () -> Unit,
     onScrollHide: (Boolean) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
@@ -168,6 +172,23 @@ fun MyListScreen(
                 }
             }
 
+            // ---- Library quick tiles (MeeTube You-page tile grid) ----
+            item(key = "tiles") {
+                Column(Modifier.padding(bottom = 20.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Tile("history", "History") { onOpenHistory() }
+                        Spacer(Modifier.width(10.dp))
+                        Tile("download", "Downloads") { onOpenDownloads() }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        Tile("calendar", "Schedule") { onOpenSchedule() }
+                        Spacer(Modifier.width(10.dp))
+                        Tile("file-json", "Import / Export") { onOpenImportExport() }
+                    }
+                }
+            }
+
             if (sorted.isEmpty()) {
                 // ---- empty state ----
                 item(key = "empty") {
@@ -194,7 +215,7 @@ fun MyListScreen(
                                 .padding(top = 24.dp)
                                 .clip(RoundedCornerShape(100.dp))
                                 .background(arcane.brand)
-                                .clickable { }
+                                .clickable { onOpenHome() }
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                         ) {
                             Text(
@@ -480,5 +501,37 @@ private fun EntryCard(
                 }
             }
         }
+    }
+}
+
+
+/** MeeTube You-page library tile — icon + label in a rounded tile. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Tile(icon: String, label: String, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.weight(1f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(arcane.surface)
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp, horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                .background(arcane.chipBg.copy(alpha = 0.35f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon(icon, size = 18.dp, color = arcane.text)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            label,
+            color = arcane.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

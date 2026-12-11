@@ -114,13 +114,16 @@ object StreamResolver {
         }
         val anyCount = { results.values.sumOf { it.size } }
 
-        // FAST-FIRST collect window: return as soon as 4+ servers landed or
-        // COLLECT_MS passed with any server present
+        // FAST-FIRST collect window: return as soon as 4+ servers landed,
+        // the collect window passed with any server present, or the deployed
+        // site lane (head of the list, same endpoint the web watch page uses)
+        // has landed and had a moment to be joined by the fastest scrapers
         val t0 = nowMs()
         while (nowMs() - t0 < MAX_WAIT_MS) {
             val elapsed = nowMs() - t0
             if (anyCount() >= 4) break
             if (elapsed >= COLLECT_MS && anyCount() > 0) break
+            if (elapsed >= 2200 && (results["site"]?.isNotEmpty() == true)) break
             delay(120)
         }
         val first = mergeResults(results, media, episode)

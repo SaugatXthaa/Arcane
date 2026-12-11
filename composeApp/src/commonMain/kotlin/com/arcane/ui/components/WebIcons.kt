@@ -261,6 +261,17 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             path({ moveTo(5f, 5f); lineTo(15f, 12f); lineTo(5f, 19f); close() })
             line(19f, 5f, 19f, 19f)
         }
+        "sun" -> {
+            circle(12f, 12f, 4.2f)
+            line(12f, 1.5f, 12f, 3.6f)
+            line(12f, 20.4f, 12f, 22.5f)
+            line(1.5f, 12f, 3.6f, 12f)
+            line(20.4f, 12f, 22.5f, 12f)
+            line(4.6f, 4.6f, 6.1f, 6.1f)
+            line(17.9f, 17.9f, 19.4f, 19.4f)
+            line(4.6f, 19.4f, 6.1f, 17.9f)
+            line(17.9f, 6.1f, 19.4f, 4.6f)
+        }
         "volume-2" -> {
             path({ moveTo(11f, 5f); lineTo(6f, 9f); lineTo(2f, 9f); lineTo(2f, 15f); lineTo(6f, 15f); lineTo(11f, 19f); close() })
             path({ moveTo(15.5f, 8.5f); cubicTo(17f, 10f, 17f, 14f, 15.5f, 15.5f) })

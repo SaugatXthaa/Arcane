@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.30.0",
-  "latestVersionCode": 51,
+  "latestVersion": "3.31.0",
+  "latestVersionCode": 52,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.30.0/ARCANE-3.30.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.30.0/ARCANE-3.30.0-ios-arm64.ipa",
-  "notes": "3.30.0 - iOS BUILD FIXED FOR STANDARD XCODE TOOLING: the asset catalog carried an empty Contents.json, which made every standard Xcode / Simulator build fail (actool: 'Unable to parse empty data'), and the Kotlin/Native framework link died with 'Java heap space' at the old 1536m JVM heap; both repaired (valid asset manifest + 1024px app icon, CI-grade 6g heap). BOTTOM NAV no longer hidden behind the Android system navigation bar: the floating glass nav and the download mini card now respect the bottom system inset (3-button and gesture nav) and the iOS home indicator. Verified by the mobile-agent-testers automated campaign: Android build on clean CI runners (3m55s), iOS Simulator build through the standard xcodebuild path (17.6 min), robot crawls across 21 screens on two phones. Manga tab loads sources and chapters (MangaDex / Mangakakalot / Manganato / MangaPill). Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1796947688469
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.31.0/ARCANE-3.31.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.31.0/ARCANE-3.31.0-ios-arm64.ipa",
+  "notes": "3.31.0 - MEE-TUBE UPGRADE: every tab redesigned (Home, Manga, Downloads, Library, Settings) with YouTube-style top bar, filter chips, shorts-style rails for Top 10 / Trending / Aired and wide cards for everything else; compact watch page with action pills and comments preview; player upgraded with MeeTube-style brightness/volume gesture pills, fullscreen, PiP, sensitivity settings and full server/audio/subtitle/quality menus. FIXES: iOS App Transport Security exception added (plain-http stream URLs were silently blocked on iPhone - the real cause of 'Searching for server' and 'Starting playback' stuck states on iOS); manga browse now races MangaDex direct + deployed relay in parallel (no more infinite loading); server resolution adds an instant site-lane retry ladder so playback never sits empty. Visible version marker in You > About. Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1796981472538
 }

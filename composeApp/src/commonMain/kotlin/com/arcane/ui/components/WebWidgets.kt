@@ -593,18 +593,25 @@ fun WebTopBar(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // logo — web Logo.tsx: 36×26 box, 17px play glyph, 20px wordmark
+            // logo — MeeTube-style circular glass pill wrapping the brand mark
             Row(
                 Modifier.clickable { }.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(width = 36.dp, height = 26.dp).clip(RoundedCornerShape(6.dp)).background(arcane.brand),
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .background(if (arcane.isDark) Color(0x2EFFFFFF) else Color(0x14000000))
+                        .border(0.5.dp, arcane.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("play", size = 17.dp, color = arcane.brandText, filled = true)
+                    Box(
+                        Modifier.size(width = 30.dp, height = 22.dp).clip(RoundedCornerShape(6.dp)).background(arcane.brand),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon("play", size = 14.dp, color = arcane.brandText, filled = true)
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text("ARCANE", color = arcane.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
             if (isPhone) {

@@ -424,13 +424,30 @@ fun WatchScreen(
         resolving = false
         var anyFound = first.isNotEmpty()
         if (first.isEmpty()) {
-            // nothing yet — keep retrying quietly until servers show up
-            for (d in listOf(6000L, 16000L, 30000L)) {
+            // nothing yet — keep retrying quietly until servers show up.
+            // Ladder step 0: a DIRECT site-lane hit — the deployed origin is
+            // the same endpoint the web watch page uses and answers in ~1-3s
+            // when healthy, so a device whose on-device scraper lanes are
+            // blocked gets servers in seconds instead of "Searching for
+            // server" forever. Later steps keep the full resolver (forced).
+            val fastSite = runCatching { com.arcane.data.providers.SiteStreams.servers(mediaId, currentEpisode) }.getOrNull().orEmpty()
+            if (fastSite.isNotEmpty()) {
+                servers = StreamResolver.mergeFull(fastSite)
+                anyFound = true
+            }
+            if (!anyFound) for (d in listOf(6000L, 16000L, 30000L)) {
                 kotlinx.coroutines.delay(d)
                 val r2 = runCatching { StreamResolver.resolveAll(mediaId, currentEpisode, d >= 20000L) }.getOrNull() ?: continue
                 val merged = StreamResolver.mergeFull(r2.servers)
                 if (merged.isNotEmpty()) {
                     servers = merged
+                    anyFound = true
+                    break
+                }
+                // every ladder step also re-hits the site lane directly
+                val siteRetry = runCatching { com.arcane.data.providers.SiteStreams.servers(mediaId, currentEpisode) }.getOrNull().orEmpty()
+                if (siteRetry.isNotEmpty()) {
+                    servers = StreamResolver.mergeFull(siteRetry)
                     anyFound = true
                     break
                 }

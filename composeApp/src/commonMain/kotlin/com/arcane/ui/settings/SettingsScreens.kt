@@ -91,6 +91,7 @@ import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.WebToggle
 import com.arcane.ui.components.UpdateInfo
 import com.arcane.ui.components.checkForAppUpdate
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
@@ -147,6 +148,7 @@ fun SettingsPageScreen(
         "backup" -> BackupPage(onBack)
         "connections" -> ConnectionsPage(onBack)
         "about" -> AboutPage(onBack)
+        "diagnostics" -> DiagnosticsPage(onBack)
         else -> HubPage(onOpenPage, onOpenHistory, onOpenProfile)
     }
 }
@@ -506,6 +508,7 @@ private val SETTINGS_INDEX = listOf(
     SearchEntry("Network & DNS", "network", listOf("dns", "doh", "network", "anti-block", "1.1.1.1", "proxy")),
     SearchEntry("Navigation", "navigation", listOf("tabs", "bottom bar", "hide", "reorder", "navigation", "destinations")),
     SearchEntry("About", "about", listOf("about", "version", "app", "info", "credits")),
+    SearchEntry("Connection check", "diagnostics", listOf("connection", "diagnostics", "servers", "network", "lanes", "debug", "ping")),
     SearchEntry("Experimental settings", "experimental", listOf("experimental", "labs", "beta")),
     SearchEntry("Appearance", "hub", listOf("theme", "dark", "light", "oled", "appearance", "system")),
     SearchEntry("Check for Updates", "hub", listOf("update", "ota", "version", "upgrade")),
@@ -567,14 +570,18 @@ private fun HubPage(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 40.dp),
         ) {
-            // big title under the shared 56dp top bar
-            Text(
-                "You",
-                color = arcane.text,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 58.dp, start = 16.dp, bottom = 14.dp),
-            )
+            // big title under the shared 56dp top bar + UNMISSABLE version
+            // marker — three "nothing changed" reports made this mandatory:
+            // the user must be able to verify the installed build at a glance
+            Column(Modifier.padding(top = 58.dp, start = 16.dp, bottom = 14.dp)) {
+                Text("You", color = arcane.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "ARCANE v${com.arcane.core.AppInfo.VERSION} (build ${com.arcane.core.AppInfo.VERSION_CODE})",
+                    color = arcane.text2,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
 
             // ---- profile card (glass-card rounded-2xl p-4) ----
             val providerLabel = when {
@@ -785,6 +792,11 @@ private fun HubPage(
                 SettingsRow(title = I18n.t(s.language, "settings_language"), onClick = { onOpenPage("language") })
                 SettingsRow(title = I18n.t(s.language, "settings_network"), onClick = { onOpenPage("network") })
                 SettingsRow(title = "Navigation", onClick = { onOpenPage("navigation") })
+                SettingsRow(
+                    title = "Connection check",
+                    summary = "Verify servers, manga and catalog lanes from this device",
+                    onClick = { onOpenPage("diagnostics") },
+                )
                 SettingsRow(title = "About", onClick = { onOpenPage("about") })
                 SettingsRow(title = "Experimental settings", onClick = { onOpenPage("experimental") })
                 val appearanceLabel = when (s.themeMode) {
@@ -3474,6 +3486,160 @@ private fun AboutPage(onBack: () -> Unit) {
                 lineHeight = 17.sp,
                 modifier = Modifier.padding(top = 8.dp),
             )
+        }
+    }
+}
+
+
+/* ================= connection check (diagnostics) ================= */
+
+private data class LaneProbe(val label: String, val hint: String, val state: String, val ms: Long)
+
+/**
+ * Connection check — live probes of every lane the app needs for playback,
+ * manga and catalog data. Answers the "Searching for server / stuck on
+ * loading" support question on-device: the user (and any tester) can see
+ * exactly which lane is dead. Site streams probe is the REAL endpoint the
+ * player uses — a green row there means playback must resolve.
+ */
+@Composable
+private fun DiagnosticsPage(onBack: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    val scope = rememberCoroutineScope()
+    var probes by remember { mutableStateOf(listOf<LaneProbe>()) }
+    var running by remember { mutableStateOf(true) }
+
+    fun run() {
+        running = true
+        probes = listOf(
+            LaneProbe("Site streams (playback servers)", "The lane the player resolves first", "running", 0),
+            LaneProbe("Catalog relay (AniList)", "Titles, seasons, airing data", "running", 0),
+            LaneProbe("MangaDex direct", "Manga browse + chapters", "running", 0),
+            LaneProbe("MangaDex relay", "Manga fallback when direct is blocked", "running", 0),
+        )
+        scope.launch {
+            fun update(i: Int, state: String, ms: Long) {
+                probes = probes.toMutableList().also { it[i] = it[i].copy(state = state, ms = ms) }
+            }
+            val t0 = com.arcane.core.store.nowMs()
+            val jobs = listOf(
+                launch {
+                    val a = com.arcane.core.store.nowMs()
+                    val ok = runCatching {
+                        val txt = Http.text(
+                            "${com.arcane.core.net.SITE_ORIGIN}/api/streams?anilist_id=16498&episode=1",
+                            mapOf("Accept" to "application/json"),
+                            timeoutMs = 12_000,
+                        )
+                        txt.contains("\"servers\"") && !txt.contains("\"error\"")
+                    }.getOrDefault(false)
+                    update(0, if (ok) "ok" else "fail", com.arcane.core.store.nowMs() - a)
+                },
+                launch {
+                    val a = com.arcane.core.store.nowMs()
+                    val ok = runCatching {
+                        val body = "{\"query\":\"{ Media(id: 1) { id } }\"}"
+                        val txt = Http.post(
+                            "https://graphql.anilist.co",
+                            body,
+                            mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+                            timeoutMs = 12_000,
+                        )
+                        txt.contains("\"data\"")
+                    }.getOrDefault(false)
+                    update(1, if (ok) "ok" else "fail", com.arcane.core.store.nowMs() - a)
+                },
+                launch {
+                    val a = com.arcane.core.store.nowMs()
+                    val ok = runCatching {
+                        val txt = Http.text(
+                            "https://api.mangadex.org/manga?limit=1&order%5BfollowedCount%5D=desc",
+                            mapOf("Accept" to "application/json"),
+                            timeoutMs = 12_000,
+                        )
+                        txt.contains("\"data\"")
+                    }.getOrDefault(false)
+                    update(2, if (ok) "ok" else "fail", com.arcane.core.store.nowMs() - a)
+                },
+                launch {
+                    val a = com.arcane.core.store.nowMs()
+                    val ok = runCatching {
+                        val txt = Http.text(
+                            "${com.arcane.core.net.SITE_ORIGIN}/api/mangadex/manga?limit=1&order%5BfollowedCount%5D=desc",
+                            mapOf("Accept" to "application/json"),
+                            timeoutMs = 12_000,
+                        )
+                        txt.contains("\"data\"")
+                    }.getOrDefault(false)
+                    update(3, if (ok) "ok" else "fail", com.arcane.core.store.nowMs() - a)
+                },
+            )
+            jobs.joinAll()
+            running = false
+        }
+    }
+
+    LaunchedEffect(Unit) { run() }
+
+    Column(Modifier.fillMaxSize().background(arcane.bg)) {
+        PageHeader(title = "Connection check", onBack = onBack)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        ) {
+            SettingsGroup {
+                probes.forEachIndexed { i, pr ->
+                    SettingsRow(
+                        title = pr.label,
+                        summary = pr.hint,
+                        right = {
+                            when (pr.state) {
+                                "running" -> Box(
+                                    Modifier.size(16.dp).clip(CircleShape)
+                                        .border(2.dp, arcane.text2.copy(alpha = 0.5f), CircleShape),
+                                )
+                                "ok" -> Box(
+                                    Modifier.size(22.dp).clip(CircleShape)
+                                        .background(Color(0xFF22C55E)),
+                                    contentAlignment = Alignment.Center,
+                                ) { WebIcon("check", size = 13.dp, color = Color.White) }
+                                else -> Box(
+                                    Modifier.size(22.dp).clip(CircleShape)
+                                        .background(Color(0xFFEF4444)),
+                                    contentAlignment = Alignment.Center,
+                                ) { WebIcon("x", size = 13.dp, color = Color.White) }
+                            }
+                        },
+                    )
+                }
+            }
+            val okCount = probes.count { it.state == "ok" }
+            val allOk = okCount == probes.size && probes.isNotEmpty()
+            Text(
+                when {
+                    running -> "Probing lanes…"
+                    allOk -> "All lanes healthy ($okCount/${probes.size}). Playback servers, manga and catalog data should all load. If a screen still stalls, switch servers/audio in the player or tap Retry."
+                    else -> "$okCount/${probes.size} lanes healthy. Red lanes are unreachable from this network — playback falls back to the site lane; manga falls back to the relay. A VPN or different network usually clears red rows."
+                },
+                color = arcane.text2,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(100.dp)).background(arcane.surface)
+                    .clickable { run() }.padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Run again", color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(
+                "ARCANE v${com.arcane.core.AppInfo.VERSION} (build ${com.arcane.core.AppInfo.VERSION_CODE})",
+                color = arcane.text2,
+                fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

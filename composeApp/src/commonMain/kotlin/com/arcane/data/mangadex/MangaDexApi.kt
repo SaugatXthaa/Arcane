@@ -8,7 +8,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * MangaDex direct client — no proxy. Fixes the manga "502 Source failed"
@@ -56,27 +60,36 @@ private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInpu
 
 private suspend fun apiGet(path: String, params: String = ""): JsonObject? = withContext(Dispatchers.Default) {
     val q = if (params.isNotEmpty()) "?$params" else ""
-    var parsed: JsonObject? = null
-    runCatching {
-        val text = com.arcane.core.net.Http.text(
-            "$MANGADEX_API$path$q",
-            mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
-            timeoutMs = 12_000,
+    val headers = mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json")
+    fun healthy(t: String): JsonObject? = runCatching {
+        val o = JSON.parseToJsonElement(t).jsonObject
+        // relay/direct both answer {"result":"ok"} collections or objects;
+        // an error payload without data/result is treated as a dead lane
+        if (o.containsKey("data") || o.containsKey("result") || o.containsKey("volume")) o else null
+    }.getOrNull()
+    // RACE direct + relay in parallel — first healthy JSON wins. The old
+    // serial fallback (12s direct timeout, THEN 12s relay) put cold/blocked
+    // networks 24s+ behind, which read as "stuck on loading" forever.
+    coroutineScope {
+        val results = Channel<JsonObject>(2)
+        val jobs = listOf(
+            launch {
+                val t = runCatching {
+                    com.arcane.core.net.Http.text("$MANGADEX_API$path$q", headers, timeoutMs = 8_000)
+                }.getOrNull() ?: return@launch
+                healthy(t)?.let { results.trySend(it) }
+            },
+            launch {
+                val t = runCatching {
+                    com.arcane.core.net.Http.text("$MANGADEX_RELAY$path$q", headers, timeoutMs = 9_000)
+                }.getOrNull() ?: return@launch
+                healthy(t)?.let { results.trySend(it) }
+            },
         )
-        parsed = JSON.parseToJsonElement(text).jsonObject
-    }.onFailure {
-        // Direct hit failed (blocked/offline/flaky network) — ride the web
-        // app's MangaDex passthrough, the same lane the site itself uses.
-        runCatching {
-            val text = com.arcane.core.net.Http.text(
-                "$MANGADEX_RELAY$path$q",
-                mapOf("User-Agent" to MANGADEX_UA, "Accept" to "application/json"),
-                timeoutMs = 12_000,
-            )
-            parsed = JSON.parseToJsonElement(text).jsonObject
-        }
+        val first = withTimeoutOrNull(11_000) { results.receive() }
+        jobs.forEach { it.cancel() }
+        first
     }
-    parsed
 }
 
 private fun objString(o: JsonObject, key: String): String? =
