@@ -10,7 +10,18 @@ printf 'org.gradle.jvmargs=-Xmx3g\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/
 chmod +x gradlew
 LOG=/tmp/gradle-android.log
 ./gradlew :composeApp:assembleDebug --no-daemon > "$LOG" 2>&1 || {
-  { echo "## Android build failed — gradle tail"; echo '```'; tail -n 60 "$LOG"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+  {
+    echo "## Android build failed — gradle tail (last 150 lines)"
+    echo '```'
+    tail -n 150 "$LOG"
+    echo '```'
+    echo "Environment:"
+    echo '```'
+    java -version 2>&1 | head -3
+    echo "ANDROID_HOME=$ANDROID_HOME"
+    ls -la gradlew | head -1
+    echo '```'
+  } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   exit 1
 }
 ls -la composeApp/build/outputs/apk/debug/*.apk
