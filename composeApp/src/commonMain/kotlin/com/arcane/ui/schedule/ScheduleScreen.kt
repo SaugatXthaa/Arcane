@@ -303,7 +303,7 @@ fun ScheduleScreen(
     }
 }
 
-/** one airing row — local HH:MM + aired/upcoming, 168dp cover with EP badge, info. */
+/** one airing row — local 12-hour AM/PM time + aired/upcoming, cover with EP badge, info. */
 @Composable
 private fun ScheduleRow(
     edge: AiringScheduleEdge,
@@ -313,7 +313,14 @@ private fun ScheduleRow(
     val arcane = LocalArcaneColors.current
     val media = edge.media ?: return
     val ldt = Instant.fromEpochSeconds(edge.airingAt).toLocalDateTime(TimeZone.currentSystemDefault())
-    val time = "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
+    // 12-hour clock with AM/PM (user requirement) — "2:05 PM", "12:30 AM"
+    val hour12 = when {
+        ldt.hour == 0 -> 12
+        ldt.hour > 12 -> ldt.hour - 12
+        else -> ldt.hour
+    }
+    val ampm = if (ldt.hour < 12) "AM" else "PM"
+    val time = "$hour12:${ldt.minute.toString().padStart(2, '0')} $ampm"
     val aired = edge.airingAt * 1000 <= nowMs
 
     Row(
@@ -322,8 +329,8 @@ private fun ScheduleRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // time column
-        Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(time, color = arcane.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.width(78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(time, color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Text(
                 if (aired) "aired" else "upcoming",
                 color = if (aired) Color(0xFF34D399) else arcane.text2,

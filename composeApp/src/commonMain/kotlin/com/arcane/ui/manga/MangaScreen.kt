@@ -1478,6 +1478,7 @@ private fun MangaDetail(
 
     var manga by remember(mangaId) { mutableStateOf<MdManga?>(null) }
     var chapters by remember(mangaId) { mutableStateOf<List<MdChapter>>(emptyList()) }
+    var chaptersError by remember(mangaId) { mutableStateOf(false) }
     var loading by remember(mangaId) { mutableStateOf(true) }
     var detailTick by remember(mangaId) { mutableIntStateOf(0) }
     var inLib by remember(mangaId) { mutableStateOf(MangaLib.has(mangaId)) }
@@ -1493,9 +1494,11 @@ private fun MangaDetail(
             loading = false
             return@LaunchedEffect
         }
-        chapters = runCatching {
-            mdChapters(mangaId, I18n.mangaLangsFor(settings.language).first())
-        }.getOrDefault(emptyList())
+        val ch = runCatching {
+            com.arcane.data.mangadex.chaptersOrNull(mangaId, I18n.mangaLangsFor(settings.language).first())
+        }.getOrNull()
+        chapters = ch.orEmpty()
+        chaptersError = ch == null
         loading = false
     }
 
@@ -1740,6 +1743,14 @@ private fun MangaDetail(
                             )
                         }
                     }
+                }
+            } else if (chaptersError) {
+                item(key = "chapters-error") {
+                    ErrorRetryState(
+                        title = "Couldn't load chapters",
+                        hint = "The source may be blocked — check your connection and retry.",
+                        onRetry = { detailTick++ },
+                    )
                 }
             } else if (chapters.isEmpty()) {
                 item(key = "chapters-empty") { EmptyNote(I18n.t(lang, "manga_no_results")) }

@@ -3394,36 +3394,41 @@ private fun ConnectionsPage(onBack: () -> Unit) {
 private fun AboutPage(onBack: () -> Unit) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
+    val scopeAbout = androidx.compose.runtime.rememberCoroutineScope()
 
     SettingsScaffold("About", onBack) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(arcane.text),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("A", color = arcane.bg, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            // logo mark and wordmark share ONE vertical center line
+            // (user fix: the brand block stacked logo above text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(arcane.text),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("A", color = arcane.bg, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "ARCANE",
+                        color = arcane.text,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "Your anime, your way.",
+                        color = arcane.text2,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
             }
-            Text(
-                "ARCANE",
-                color = arcane.text,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-            Text(
-                "Your anime, your way.",
-                color = arcane.text2,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 4.dp).width(280.dp),
-            )
         }
 
         Caption("App updates")
@@ -3432,7 +3437,7 @@ private fun AboutPage(onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Update status", color = arcane.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     Text(
-                        "You're up to date — 3.24.0 (build 45)",
+                        "Up to date — ARCANE v${com.arcane.core.AppInfo.VERSION} (build ${com.arcane.core.AppInfo.VERSION_CODE})",
                         color = arcane.text2,
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
@@ -3444,7 +3449,15 @@ private fun AboutPage(onBack: () -> Unit) {
                 PillButton(
                     label = "Check for updates",
                     primary = false,
-                    onClick = { toast.show("You're up to date!") },
+                    onClick = {
+                        scopeAbout.launch {
+                            val u = com.arcane.ui.components.checkForAppUpdate()
+                            toast.show(
+                                if (u != null) "ARCANE ${u.version} available"
+                                else "You're up to date! (ARCANE ${com.arcane.core.AppInfo.VERSION})",
+                            )
+                        }
+                    },
                 )
             }
         }

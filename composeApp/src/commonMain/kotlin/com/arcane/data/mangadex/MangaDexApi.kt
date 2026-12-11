@@ -254,12 +254,20 @@ private suspend fun mangaInternal(id: String): MdManga? {
 }
 
 suspend fun chapters(mangaId: String, lang: String = "en", limit: Int = 500): List<MdChapter> = withContext(Dispatchers.Default) {
-    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrDefault(emptyList())
+    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrNull().orEmpty()
 }
 
-private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter> {
+/** Failure-aware chapter fetch: NULL when the feed API is unreachable on
+ *  both lanes, so the detail page can show a retry instead of a misleading
+ *  "no results". */
+suspend fun chaptersOrNull(mangaId: String, lang: String = "en", limit: Int = 500): List<MdChapter>? = withContext(Dispatchers.Default) {
+    runCatching { chaptersInternal(mangaId, lang, limit) }.getOrNull()
+}
+
+private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int): List<MdChapter>? {
     // MangaDex caps the feed endpoint at limit=100 (HTTP 400 above) — walk it
     // in pages of 100, ascending per chapter, up to 2000 rows like the web.
+    // NULL (only) when the very first page is unreachable on BOTH lanes.
     val out = mutableListOf<MdChapter>()
     var offset = 0
     while (offset < limit && offset < 2000) {
@@ -270,8 +278,9 @@ private suspend fun chaptersInternal(mangaId: String, lang: String, limit: Int):
             "includes[]=scanlation_group",
         )
         for (c in listOf("safe", "suggestive", "erotica")) p.add("contentRating[]=$c")
-        val data = apiGet("/manga/$mangaId/feed", p.joinToString("&")) ?: break
-        val arr = data["data"]?.jsonArray ?: break
+        val data = apiGet("/manga/$mangaId/feed", p.joinToString("&"))
+        if (data == null) return if (out.isEmpty()) null else out
+        val arr = data["data"]?.jsonArray ?: return if (out.isEmpty()) null else out
         val rows = arr.mapNotNull { parseChapter(it.jsonObject) }
         out.addAll(rows)
         if (rows.size < page) break

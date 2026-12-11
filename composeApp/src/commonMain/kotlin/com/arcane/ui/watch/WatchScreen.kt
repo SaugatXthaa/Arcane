@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -258,8 +259,11 @@ private fun saveComments(mediaId: Int, ep: Int, list: List<CommentItem>) {
  * stream alive after onBack(), and re-entering the same episode resumes the
  * running playback instead of restarting it (PlayerScreen guards with
  * lastUrl). A different episode releases the previous engine.
+ *
+ * INTERNAL so the AppRoot floating-miniplayer overlay can reach the same
+ * still-playing engine when the watch page is minimized to a window.
  */
-private object WatchEnginePool {
+internal object WatchEnginePool {
     var engine: PlayerEngine? = null
     var key: String = ""
     var lastUrl: String = ""
@@ -272,6 +276,17 @@ private object WatchEnginePool {
             lastUrl = ""
         }
         return engine ?: createPlayerEngine().also { engine = it }
+    }
+
+    /** Current engine without acquiring (floating-miniplayer overlay). */
+    fun engineOrNull(): PlayerEngine? = engine
+
+    /** Close the floating miniplayer for good — stop and drop the engine. */
+    fun releaseAndClear() {
+        runCatching { engine?.release() }
+        engine = null
+        key = ""
+        lastUrl = ""
     }
 }
 
@@ -330,7 +345,6 @@ fun WatchScreen(
 
     // download-sheet options
     var dlQueue by remember { mutableStateOf("1") }
-    var dlStorage by remember { mutableStateOf("internal") }
     var dlQuality by remember { mutableStateOf(Settings.current.dlDefaultQuality) }
     var dlAudio by remember { mutableStateOf(Settings.current.audioLang) }
     var dlSubs by remember { mutableStateOf("original") }
@@ -344,6 +358,23 @@ fun WatchScreen(
     val downloaded = downloads.firstOrNull { it.anilistId == mediaId && it.episode == currentEpisode }
     val lang = settings.language
     fun t(key: String): String = I18n.t(lang, key)
+
+    // YouTube miniplayer hand-off: when the player minimized itself (chevron
+    // down / PiP button / swipe-down), activate the floating window on exit
+    // instead of tearing anything down — the pool keeps the engine playing.
+    DisposableEffect(mediaId, currentEpisode) {
+        onDispose {
+            if (com.arcane.player.MiniPlayer.minimizePending) {
+                com.arcane.player.MiniPlayer.minimizePending = false
+                com.arcane.player.MiniPlayer.activate(
+                    mediaId = mediaId,
+                    episode = currentEpisode,
+                    title = media?.title?.display() ?: "",
+                    epLabel = episodeLabelFor(currentEpisode, episodeTotal(media)),
+                )
+            }
+        }
+    }
 
     // keep the resolved position when switching servers/audio (resumeAtRef)
     LaunchedEffect(engineState.positionMs) {
@@ -834,6 +865,14 @@ fun WatchScreen(
         override fun epNumber(): Int = currentEpisode
         override fun totalEps(): Int = total
         override fun onGoEp(n: Int) { goEp(n) }
+        // YouTube-parity page actions
+        override fun likedState(): String? = liked
+        override fun onLikeToggle() { setLike("like") }
+        override fun onDislikeToggle() { setLike("dislike") }
+        override fun onSaveToList() { saveMenuOpen = !saveMenuOpen }
+        override fun onShareClick() { shareSheet = true }
+        override fun onDownloadClick() { dlSheet = true }
+        override fun onCommentsClick() { commentsOpen = !commentsOpen }
     }
 
     /* ---------------- UI ---------------- */
@@ -1346,12 +1385,13 @@ fun WatchScreen(
 
         /* ---------------- sheets & dialogs ---------------- */
 
-        // audio track sheet
+        // audio track sheet — YouTube-style rows: title + availability note,
+        // leading check for the active lane, disabled lanes greyed out
         WebBottomSheet(visible = audioSheet, onDismiss = { audioSheet = false }, title = "Audio track") {
             Text(
                 "Playing $actualAudio on ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"} • availability per server.",
                 color = arcane.text2,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             listOf(
@@ -1360,25 +1400,30 @@ fun WatchScreen(
                 Triple("dub", "Dub (English)", dubAvailable),
             ).forEach { (lane, label, available) ->
                 Row(
-                    Modifier.fillMaxWidth().clickable {
-                        switchAudio(lane)
-                        audioSheet = false
-                    }.padding(vertical = 12.dp),
+                    Modifier.fillMaxWidth()
+                        .alpha(if (available) 1f else 0.45f)
+                        .clickable(enabled = available) {
+                            switchAudio(lane)
+                            audioSheet = false
+                        }
+                        .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = arcane.text, fontSize = 15.sp)
-                        if (!available) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "— not found for this episode, staying on what plays",
-                                color = arcane.text2,
-                                fontSize = 12.sp,
-                            )
+                    Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                        if (audioLang == lane) {
+                            WebIcon("check", size = 18.dp, color = arcane.text)
                         }
                     }
-                    if (audioLang == lane) {
-                        Text("✓", color = arcane.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) {
+                        Text(label, color = arcane.text, fontSize = 15.sp)
+                        if (!available) {
+                            Text(
+                                "Not found for this episode — staying on what plays",
+                                color = arcane.text2,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1431,19 +1476,14 @@ fun WatchScreen(
             }
         }
 
-        // download sheet
+        // download sheet — Storage section REMOVED (single engine-managed
+        // storage lane; the Internal/External picker was dead UI)
         WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
             Text(t("dl_queue"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DlPill(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
                 DlPill(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
                 DlPill(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
-            }
-
-            Text(t("dl_storage"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_internal"), dlStorage == "internal", Modifier.weight(1f)) { dlStorage = "internal" }
-                DlPill(t("dl_external"), dlStorage == "external", Modifier.weight(1f)) { dlStorage = "external" }
             }
 
             Text(t("dl_quality"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))

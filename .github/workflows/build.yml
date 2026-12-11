@@ -54,7 +54,7 @@ jobs:
           # Verify the APK is really signed before shipping it
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | head -5
-          cp "$APK" out/ARCANE-3.31.0.apk
+          cp "$APK" out/ARCANE-3.32.0.apk
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -75,8 +75,8 @@ jobs:
 
       - name: Stamp version for the IPA bundle
         run: |
-          echo "ARCANE_VERSION=3.31.0" >> "$GITHUB_ENV"
-          echo "ARCANE_BUILD=52" >> "$GITHUB_ENV"
+          echo "ARCANE_VERSION=3.32.0" >> "$GITHUB_ENV"
+          echo "ARCANE_BUILD=53" >> "$GITHUB_ENV"
 
       - name: Build Kotlin/Native executable (framework-free variant)
         run: |
@@ -97,11 +97,11 @@ jobs:
           fi
           echo "kt executable: $EXE ($(stat -f%z "$EXE") bytes)"
           chmod +x scripts/package-ios-ipa.sh
-          ./scripts/package-ios-ipa.sh "$EXE" "ARCANE-3.31.0-ios-arm64.ipa"
+          ./scripts/package-ios-ipa.sh "$EXE" "ARCANE-3.32.0-ios-arm64.ipa"
 
       - name: Inspect IPA structure (proves the bundle shape)
         run: |
-          mkdir -p inspect && unzip -q ARCANE-3.31.0-ios-arm64.ipa -d inspect
+          mkdir -p inspect && unzip -q ARCANE-3.32.0-ios-arm64.ipa -d inspect
           echo "── bundle contents:"; ls -la inspect/Payload/Arcane.app
           echo "── binary load commands:"; otool -l inspect/Payload/Arcane.app/Arcane | grep -E 'LC_LOAD_DYLIB|LC_CODE_SIGNATURE|cmd LC_BUILD_VERSION' | head -20
           echo "── no ComposeApp.framework link:"; ! otool -l inspect/Payload/Arcane.app/Arcane | grep -q ComposeApp.framework && echo OK

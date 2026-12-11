@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.31.0",
-  "latestVersionCode": 52,
+  "latestVersion": "3.32.0",
+  "latestVersionCode": 53,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.31.0/ARCANE-3.31.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.31.0/ARCANE-3.31.0-ios-arm64.ipa",
-  "notes": "3.31.0 - MEE-TUBE UPGRADE: every tab redesigned (Home, Manga, Downloads, Library, Settings) with YouTube-style top bar, filter chips, shorts-style rails for Top 10 / Trending / Aired and wide cards for everything else; compact watch page with action pills and comments preview; player upgraded with MeeTube-style brightness/volume gesture pills, fullscreen, PiP, sensitivity settings and full server/audio/subtitle/quality menus. FIXES: iOS App Transport Security exception added (plain-http stream URLs were silently blocked on iPhone - the real cause of 'Searching for server' and 'Starting playback' stuck states on iOS); manga browse now races MangaDex direct + deployed relay in parallel (no more infinite loading); server resolution adds an instant site-lane retry ladder so playback never sits empty. Visible version marker in You > About. Native KMP/Compose app for Android and iOS - no WebView.",
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.32.0/ARCANE-3.32.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.32.0/ARCANE-3.32.0-ios-arm64.ipa",
+  "notes": "3.32.0 - YOUTUBE PARITY PASS: Home feed now interleaves wide blocks with YouTube Shorts shelves (Trending / Top 10 with rank badges / New episodes with EP badges - 2-column portrait grid, titles under cards); player rebuilt same-to-same with YouTube: portrait controls (minimize chevron, captions + settings top-right, center transport, seek bar with time + chapter chip + fullscreen), full-screen landscape layout with like/save/share/download actions and Up-next card, press-and-slide-up/down zoom gestures, screen lock, and the settings bottom sheet (Quality with Auto/Higher/Data saver, Playback speed, Captions, Audio track, Servers, Lock screen, Up next, Loop); NEW floating miniplayer (PiP) with drag + pinch zoom in/out on both platforms; download dialog cleaned (Internal/External storage option removed, no more compressed layout); audio track sheet cleaned; schedule now uses 12-hour AM/PM times with the 2:00 AM day boundary; Downloads tab rebuilt (filter chips, storage card, YouTube-style episode rows); Library rebuilt as YouTube You-page rows; manga chapters show a retry panel instead of a false 'no results'; About page version marker fixed. Native KMP/Compose app for Android and iOS - no WebView.",
   "updatedAt": 1796981472538
 }

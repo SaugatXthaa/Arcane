@@ -376,14 +376,28 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    // ---- 2. Trending Now — MeeTube/YouTube shorts rail ----
-                    // Top 10 / Trending / Aired show as shorts; everything else
-                    // stays normal wide content (product decision, YT parity)
+                    // ---- YouTube home pattern: WIDE blocks interleaved with
+                    //      SHORTS shelves — some wide content, then a shorts
+                    //      shelf (Trending), wide again, shorts (Top 10),
+                    //      wide again, shorts (New episodes), then the endless
+                    //      wide discover feed. 2-column portrait-card grid per
+                    //      the reference recording (titles UNDER the cards).
+
+                    // ---- 1. Popular — first wide block ----
+                    if (popularShuffled.isNotEmpty()) {
+                        popularShuffled.take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p1-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+
+                    // ---- 2. TRENDING — shorts shelf ----
                     if (trendingShuffled.isNotEmpty()) {
-                        item(key = "hdr_trending") { SectionHeader(tr("home_trending"), flame = true) }
+                        item(key = "hdr_trending") { ShortsSectionHeader(tr("home_trending")) }
                         item(key = "rail_trending") {
-                            ShortsRail(
-                                items = trendingShuffled.take(12).map { m ->
+                            ShortsGrid(
+                                items = trendingShuffled.take(6).map { m ->
                                     ShortsItem(
                                         mediaId = m.id,
                                         episode = 1,
@@ -392,7 +406,7 @@ fun HomeScreen(
                                         backdrop = m.bannerImage ?: m.coverImage.best(),
                                         studio = m.studios?.main()?.firstOrNull() ?: "Unknown Studio",
                                         views = "${compactNumber(m.popularity)} views",
-                                        badge = if (m.status == "RELEASING") "AIRING" else null,
+                                        badge = if (m.status == "RELEASING") "TRENDING" else null,
                                         isMovie = m.format == "MOVIE",
                                     )
                                 },
@@ -402,38 +416,23 @@ fun HomeScreen(
                         }
                     }
 
-                    // ---- 3. New episodes — shorts rail with EP badges ----
-                    if (feed.isNotEmpty()) {
-                        item(key = "gap_feed") { Spacer(Modifier.height(24.dp)) }
-                        item(key = "hdr_feed") { SectionHeader(tr("home_new_episodes")) }
-                        item(key = "rail_feed") {
-                            ShortsRail(
-                                items = feed.take(12).map { ep ->
-                                    ShortsItem(
-                                        mediaId = ep.media.id,
-                                        episode = ep.episode,
-                                        title = ep.media.title.display(),
-                                        cover = ep.media.coverImage.best(),
-                                        backdrop = ep.media.bannerImage ?: ep.media.coverImage.best(),
-                                        studio = ep.media.studios?.main()?.firstOrNull() ?: "Unknown Studio",
-                                        views = "${compactNumber(ep.media.popularity)} views",
-                                        badge = "EP ${ep.episode}",
-                                        isMovie = ep.media.format == "MOVIE",
-                                    )
-                                },
-                                section = tr("home_new_episodes"),
-                                onOpenShorts = onOpenShorts,
-                            )
+                    // ---- 3. Popular — second wide block ----
+                    item(key = "gap_pop2") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 4) {
+                        popularShuffled.drop(4).take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p2-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
                         }
                     }
 
-                    // ---- 4. Top 10 — shorts rail with rank badges ----
+                    // ---- 4. TOP 10 — shorts shelf with rank badges ----
                     if (h.topRated.isNotEmpty()) {
-                        item(key = "gap_top") { Spacer(Modifier.height(24.dp)) }
-                        item(key = "hdr_top") { SectionHeader(tr("home_top10")) }
+                        item(key = "gap_top") { Spacer(Modifier.height(16.dp)) }
+                        item(key = "hdr_top") { ShortsSectionHeader(tr("home_top10")) }
                         item(key = "rail_top") {
-                            ShortsRail(
-                                items = h.topRated.take(10).mapIndexed { idx, m ->
+                            ShortsGrid(
+                                items = h.topRated.take(6).mapIndexed { idx, m ->
                                     ShortsItem(
                                         mediaId = m.id,
                                         episode = 1,
@@ -452,12 +451,49 @@ fun HomeScreen(
                         }
                     }
 
-                    // ---- 5. Popular — normal wide content ----
-                    item(key = "gap_popular") { Spacer(Modifier.height(24.dp)) }
-                    item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
-                    popularShuffled.take(16).chunked(gridCols).forEachIndexed { i, row ->
-                        item(key = "p$i") {
-                            GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                    // ---- 5. Popular — third wide block ----
+                    item(key = "gap_pop3") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 8) {
+                        popularShuffled.drop(8).take(4).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p3-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
+                        }
+                    }
+
+                    // ---- 6. NEW EPISODES — shorts shelf with EP badges ----
+                    if (feed.isNotEmpty()) {
+                        item(key = "gap_feed") { Spacer(Modifier.height(16.dp)) }
+                        item(key = "hdr_feed") { ShortsSectionHeader(tr("home_new_episodes")) }
+                        item(key = "rail_feed") {
+                            ShortsGrid(
+                                items = feed.take(6).map { ep ->
+                                    ShortsItem(
+                                        mediaId = ep.media.id,
+                                        episode = ep.episode,
+                                        title = ep.media.title.display(),
+                                        cover = ep.media.coverImage.best(),
+                                        backdrop = ep.media.bannerImage ?: ep.media.coverImage.best(),
+                                        studio = ep.media.studios?.main()?.firstOrNull() ?: "Unknown Studio",
+                                        views = "${compactNumber(ep.media.popularity)} views",
+                                        badge = "EP ${ep.episode}",
+                                        isMovie = ep.media.format == "MOVIE",
+                                    )
+                                },
+                                section = tr("home_new_episodes"),
+                                onOpenShorts = onOpenShorts,
+                            )
+                        }
+                    }
+
+                    // ---- 7. Popular — remainder, wide ----
+                    item(key = "gap_pop4") { Spacer(Modifier.height(16.dp)) }
+                    if (popularShuffled.size > 12) {
+                        item(key = "hdr_popular") { SectionHeader(tr("home_popular")) }
+                        popularShuffled.drop(12).chunked(gridCols).forEachIndexed { i, row ->
+                            item(key = "p4-$i") {
+                                GridRow(row, cols = gridCols, onWatch = { id -> onOpenWatch(id, 1) }, onDetail = onOpenDetail)
+                            }
                         }
                     }
 
@@ -547,81 +583,86 @@ private fun SectionHeader(title: String, flame: Boolean = false) {
     }
 }
 
-/** MeeTube/YouTube shorts rail — horizontal 9:16 cards (Top 10 / Trending /
- *  Aired Today). Tap opens the full-screen vertical pager at that index. */
+/** YouTube Shorts shelf header — title left, ⋯ overflow right. */
 @Composable
-private fun ShortsRail(
+private fun ShortsSectionHeader(title: String) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = arcane.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        WebIcon("more-vertical", size = 18.dp, color = arcane.text2)
+    }
+}
+
+/**
+ * YouTube Shorts shelf — 2-COLUMN GRID of 9:16 portrait cards (2 visible
+ * columns per row, titles UNDER the cards like the reference recording),
+ * badge chip (rank / EP / TRENDING) on the card's top-left corner. Tap
+ * opens the full-screen vertical pager at that index.
+ */
+@Composable
+private fun ShortsGrid(
     items: List<ShortsItem>,
     section: String,
     onOpenShorts: (List<ShortsItem>, Int, String) -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        itemsIndexed(items) { idx, item ->
-            Box(
-                Modifier.width(122.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenShorts(items, idx, section) },
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        items.chunked(2).forEachIndexed { rowIdx, row ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(arcane.surface2),
-                ) {
-                    AsyncImage(
-                        item.cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000))),
-                        ),
-                    )
-                    if (item.badge != null) {
-                        Text(
-                            item.badge,
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.TopStart).padding(7.dp)
-                                .clip(RoundedCornerShape(100.dp))
-                                .background(
-                                    if (item.badge.startsWith("#")) Color(0xE6E50915)
-                                    else Color(0x8C000000),
+                row.forEachIndexed { colIdx, item ->
+                    val idx = rowIdx * 2 + colIdx
+                    Column(
+                        Modifier.weight(1f)
+                            .clickable { onOpenShorts(items, idx, section) },
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(9f / 16f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(arcane.surface2),
+                        ) {
+                            AsyncImage(
+                                item.cover,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            if (item.badge != null) {
+                                Text(
+                                    item.badge,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (item.badge.startsWith("#")) Color(0xE6E50915)
+                                            else Color(0x8C000000),
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
                                 )
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
-                    }
-                    Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
+                            }
+                        }
                         Text(
                             item.title,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 14.sp,
+                            color = arcane.text,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            item.views,
-                            color = Color(0xCCFFFFFF),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 1.dp),
+                            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
                         )
                     }
                 }
+                if (row.size < 2) Spacer(Modifier.weight(1f))
             }
         }
     }
-    Spacer(Modifier.height(4.dp))
 }
 
 /** YouTube-style wide card: 16:9 thumb, avatar, 2-line title, meta, 3-dot. */

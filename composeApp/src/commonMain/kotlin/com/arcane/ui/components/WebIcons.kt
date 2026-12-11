@@ -261,6 +261,31 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             path({ moveTo(5f, 5f); lineTo(15f, 12f); lineTo(5f, 19f); close() })
             line(19f, 5f, 19f, 19f)
         }
+        "skip-back" -> {
+            path({ moveTo(19f, 5f); lineTo(9f, 12f); lineTo(19f, 19f); close() })
+            line(5f, 5f, 5f, 19f)
+        }
+        "lock" -> {
+            path({ moveTo(7f, 11f); lineTo(7f, 8f); cubicTo(7f, 5.2f, 9.2f, 3f, 12f, 3f)
+                cubicTo(14.8f, 3f, 17f, 5.2f, 17f, 8f); lineTo(17f, 11f) })
+            path({ moveTo(5f, 11f); lineTo(19f, 11f); cubicTo(19.6f, 11f, 20f, 11.4f, 20f, 12f); lineTo(20f, 20f)
+                cubicTo(20f, 20.6f, 19.6f, 21f, 19f, 21f); lineTo(5f, 21f)
+                cubicTo(4.4f, 21f, 4f, 20.6f, 4f, 20f); lineTo(4f, 12f)
+                cubicTo(4f, 11.4f, 4.4f, 11f, 5f, 11f) }, close = true)
+        }
+        "lock-open" -> {
+            path({ moveTo(7f, 11f); lineTo(7f, 8f); cubicTo(7f, 5.2f, 9.2f, 3f, 12f, 3f)
+                cubicTo(14.8f, 3f, 17f, 5.2f, 17f, 8f); lineTo(17f, 10f) })
+            path({ moveTo(5f, 11f); lineTo(19f, 11f); cubicTo(19.6f, 11f, 20f, 11.4f, 20f, 12f); lineTo(20f, 20f)
+                cubicTo(20f, 20.6f, 19.6f, 21f, 19f, 21f); lineTo(5f, 21f)
+                cubicTo(4.4f, 21f, 4f, 20.6f, 4f, 20f); lineTo(4f, 12f)
+                cubicTo(4f, 11.4f, 4.4f, 11f, 5f, 11f) }, close = true)
+        }
+        "bookmark" -> {
+            path({ moveTo(6f, 3f); lineTo(18f, 3f); cubicTo(18.6f, 3f, 19f, 3.4f, 19f, 4f); lineTo(19f, 21f)
+                lineTo(12f, 16f); lineTo(5f, 21f); lineTo(5f, 4f)
+                cubicTo(5f, 3.4f, 5.4f, 3f, 6f, 3f) }, close = true)
+        }
         "sun" -> {
             circle(12f, 12f, 4.2f)
             line(12f, 1.5f, 12f, 3.6f)
