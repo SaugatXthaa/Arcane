@@ -22,3 +22,9 @@ actual suspend fun platformDownloadsRemove(item: DownloadItem) {
         }
     }
 }
+
+actual fun platformDownloadsKick() {
+    // iOS: no foreground-service model — the shared engine's coroutines and
+    // the in-app queue UI carry the progress (system notifications are not
+    // available to an unsigned build)
+}

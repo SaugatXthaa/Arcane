@@ -81,6 +81,9 @@ import com.arcane.ui.components.rememberScrollHide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -435,6 +438,7 @@ fun MangaScreen(
     onOpenManga: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onScrollHide: (Boolean) -> Unit,
+    onOpenComic: (String) -> Unit = {},
 ) {
     val arcane = LocalArcaneColors.current
     val settings = Settings.current
@@ -482,6 +486,36 @@ fun MangaScreen(
     val catalog = remember { sourceCatalog(settings) }
     val activeSourceName = catalog.firstOrNull { it.id == sourceId }?.name ?: "MangaDex"
 
+    // ---- Comick catalogue shelves (scancore's Comics page rails) ----
+    var comickShelves by remember { mutableStateOf<List<Pair<String, List<MangaCard>>>?>(null) }
+    LaunchedEffect(browseTick) {
+        comickShelves = null
+        val defs = listOf(
+            "trending" to "Trending this week",
+            "ongoing" to "Popular ongoing",
+            "manhwa" to "Top manhwa",
+            "manga" to "Top manga",
+            "manhua" to "Top manhua",
+            "newest" to "Recently added",
+            "finished" to "Completed series",
+        )
+        val results = defs.map { (key, title) ->
+            async(Dispatchers.Default) {
+                val entries = runCatching { com.arcane.data.comick.shelfPage(key, 1, 16) }.getOrNull().orEmpty()
+                title to entries.map {
+                    MangaCard(
+                        id = "comick:${it.hid}",
+                        title = it.title,
+                        cover = it.cover,
+                        year = it.year.takeIf { y -> y > 0 },
+                        latestChapter = it.lastChapter.ifBlank { null },
+                    )
+                }
+            }
+        }.awaitAll().filter { it.second.isNotEmpty() }
+        comickShelves = results
+    }
+
     LaunchedEffect(sourceId, order, browseTick) {
         searchResults = null
         shown = 24
@@ -515,12 +549,31 @@ fun MangaScreen(
         if (q.isEmpty()) return
         scope.launch {
             searching = true
-            val res = runCatching { searchOrNull(q, 40) }.getOrNull()
-            if (res == null) {
+            // Comick first (the scancore catalogue), MangaDex second — merged
+            val res = runCatching {
+                coroutineScope {
+                    val comickRes = async(Dispatchers.Default) {
+                        runCatching { com.arcane.data.comick.search(q, 1, 30) }.getOrNull()
+                    }
+                    val dexRes = async(Dispatchers.Default) { searchOrNull(q, 40) }
+                    comickRes.await() to dexRes.await()
+                }
+            }.getOrNull()
+            val comickCards = res?.first?.map {
+                MangaCard(
+                    id = "comick:${it.hid}",
+                    title = it.title,
+                    cover = it.cover,
+                    year = it.year.takeIf { y -> y > 0 },
+                    latestChapter = it.lastChapter.ifBlank { null },
+                )
+            }
+            val dexCards = res?.second?.map { it.toCard() }
+            if (res == null || (res.first == null && res.second == null)) {
                 searchResults = emptyList()
                 toast.show("Search failed — check your connection")
             } else {
-                searchResults = res.map { it.toCard() }
+                searchResults = comickCards.orEmpty() + dexCards.orEmpty()
             }
             searching = false
         }
@@ -537,7 +590,12 @@ fun MangaScreen(
     }
 
     fun openDetail(id: String) {
-        detailId = id
+        // Comick catalogue series open the scancore-style detail (comic/manga/manhwa)
+        if (id.startsWith("comick:")) {
+            onOpenComic(id.removePrefix("comick:"))
+        } else {
+            detailId = id
+        }
     }
 
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
@@ -620,6 +678,29 @@ fun MangaScreen(
                         )
                     }
                 } else {
+                    // ---- Comick catalogue shelves (scancore Comics page) ----
+                    val shelves = comickShelves
+                    if (shelves == null) {
+                        item(key = "comick-loading") { LoadingGrid() }
+                    } else if (shelves.isEmpty()) {
+                        item(key = "comick-error") {
+                            ErrorRetryState(
+                                title = "Couldn't load Comick",
+                                hint = "The comics catalogue is unreachable right now.",
+                                onRetry = { browseTick++ },
+                            )
+                        }
+                    } else {
+                        shelves.forEach { (title, cards) ->
+                            item(key = "comick-$title") {
+                                ShelfRail(title = title, cards = cards) { openDetail(it.id) }
+                            }
+                        }
+                    }
+                    // ---- MangaDex browse (kept as a second source below) ----
+                    item(key = "dex-title") {
+                        SectionTitle("More from MangaDex")
+                    }
                     items(browse.take(shown).chunked(3)) { rowOf ->
                         GridRow(rowOf) { openDetail(it.id) }
                     }
@@ -1129,6 +1210,30 @@ private fun CoverGrid(cards: List<MangaCard>, onOpen: (MangaCard) -> Unit) {
     ) {
         cards.chunked(3).forEach { rowOf ->
             GridRow(rowOf, onOpen)
+        }
+    }
+}
+
+/** scancore Shelf.qml — titled horizontal rail of 2:3 cover cards. */
+@Composable
+private fun ShelfRail(title: String, cards: List<MangaCard>, onOpen: (MangaCard) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(
+            title,
+            color = LocalArcaneColors.current.text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(cards) { card ->
+                Box(Modifier.width(112.dp)) {
+                    MangaCoverCard(card, Modifier.fillMaxWidth()) { onOpen(card) }
+                }
+            }
         }
     }
 }

@@ -45,5 +45,14 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".downloads.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".downloads.DownloadActionReceiver"
+            android:exported="false" />
+
     </application>
 </manifest>

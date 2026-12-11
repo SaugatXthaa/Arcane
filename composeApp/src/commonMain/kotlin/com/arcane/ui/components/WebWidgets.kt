@@ -359,7 +359,7 @@ fun WebBottomSheet(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = 460.dp)
+                .heightIn(max = 560.dp)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(if (arcane.isDark) Color(0xD21C1C1C) else Color(0xD2FAFAFA))
                 .pointerInput(Unit) { detectTapGestures { } }
@@ -746,7 +746,7 @@ val DEFAULT_NAV_TABS = listOf(
     NavTabDef("home", "/", "nav_home", "house"),
     NavTabDef("manga", "/manga", "nav_manga", "book-open"),
     NavTabDef("schedule", "/schedule", "nav_schedule", "calendar"),
-    NavTabDef("mylist", "/my-list", "nav_mylist", "list-video"),
+    NavTabDef("library", "/library", "nav_library", "library"),
     NavTabDef("downloads", "/downloads", "nav_downloads", "download"),
     NavTabDef("you", "/settings", "nav_you", "user-round"),
 )
@@ -763,8 +763,10 @@ fun WebBottomNav(
     val settings = Settings.current
     val tabs = run {
         val ordered = if (settings.navTabs.isNotEmpty()) {
+            // map the stored order, then append any tabs the stored list predates
+            // (v3.33: "my-list" became "library") so a rename can't hide a tab
             settings.navTabs.mapNotNull { href -> DEFAULT_NAV_TABS.firstOrNull { it.href == href } } +
-                DEFAULT_NAV_TABS.filter { it.href !in settings.navTabs && it.href == "/settings" }
+                DEFAULT_NAV_TABS.filter { it.href !in settings.navTabs }
         } else DEFAULT_NAV_TABS
         ordered
     }

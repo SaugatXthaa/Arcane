@@ -205,6 +205,35 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             circle(12f, 12f, 1.6f, fill = true)
             circle(12f, 19f, 1.6f, fill = true)
         }
+        "headphones" -> {
+            // lucide headphones: arc band + two ear cups
+            path({ moveTo(3f, 14f); cubicTo(3f, 8.5f, 7f, 4f, 12f, 4f); cubicTo(17f, 4f, 21f, 8.5f, 21f, 14f) })
+            path({ moveTo(3f, 14f); lineTo(3f, 18f); cubicTo(3f, 19.1f, 3.9f, 20f, 5f, 20f); lineTo(6f, 20f); cubicTo(7.1f, 20f, 8f, 19.1f, 8f, 18f); lineTo(8f, 15f); cubicTo(8f, 13.9f, 7.1f, 13f, 6f, 13f); lineTo(3f, 13f); close() })
+            path({ moveTo(21f, 14f); lineTo(21f, 18f); cubicTo(21f, 19.1f, 20.1f, 20f, 19f, 20f); lineTo(18f, 20f); cubicTo(16.9f, 20f, 16f, 19.1f, 16f, 18f); lineTo(16f, 15f); cubicTo(16f, 13.9f, 16.9f, 13f, 18f, 13f); lineTo(21f, 13f); close() })
+        }
+        "arrow-up-down" -> {
+            // lucide arrow-up-down
+            path({ moveTo(21f, 3f); lineTo(21f, 9f); lineTo(15f, 9f) })
+            path({ moveTo(21f, 9f); lineTo(15.5f, 3.5f) })
+            path({ moveTo(3f, 21f); lineTo(3f, 15f); lineTo(9f, 15f) })
+            path({ moveTo(3f, 15f); lineTo(8.5f, 20.5f) })
+        }
+        "layout-grid" -> {
+            // lucide layout-grid: four rounded squares
+            path({ moveTo(3f, 3f); lineTo(10f, 3f); lineTo(10f, 10f); lineTo(3f, 10f); close() })
+            path({ moveTo(14f, 3f); lineTo(21f, 3f); lineTo(21f, 10f); lineTo(14f, 10f); close() })
+            path({ moveTo(14f, 14f); lineTo(21f, 14f); lineTo(21f, 21f); lineTo(14f, 21f); close() })
+            path({ moveTo(3f, 14f); lineTo(10f, 14f); lineTo(10f, 21f); lineTo(3f, 21f); close() })
+        }
+        "list-view" -> {
+            // lucide list: bullet rows
+            line(8f, 6f, 21f, 6f)
+            line(8f, 12f, 21f, 12f)
+            line(8f, 18f, 21f, 18f)
+            circle(3.5f, 6f, 1f, fill = true)
+            circle(3.5f, 12f, 1f, fill = true)
+            circle(3.5f, 18f, 1f, fill = true)
+        }
         "settings" -> {
             circle(12f, 12f, 3f)
             line(12f, 2f, 12f, 5f)

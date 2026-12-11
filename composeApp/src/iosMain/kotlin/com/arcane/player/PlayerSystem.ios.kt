@@ -9,27 +9,39 @@ import androidx.compose.ui.viewinterop.UIKitViewController
 import com.arcane.playback.AVPlayerEngine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import platform.AVFoundation.AVLayerVideoGravityResizeAspect
+import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
 import platform.AVKit.AVPlayerViewController
 import platform.Foundation.NSError
 import platform.UIKit.UIScreen
+
+/** The most recent engine surface — lets the brightness/volume expect fns reach AVPlayer. */
+internal var activeAvEngine: AVPlayerEngine? = null
 
 /** iOS video surface — native AVPlayerViewController (no WebView). */
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun PlayerSurface(engine: PlayerEngine, modifier: Modifier) {
     val avEngine = engine as? AVPlayerEngine ?: return
+    val zoom by engine.zoomMode.collectAsState()
+    activeAvEngine = avEngine
     UIKitViewController(
         factory = {
             val vc = AVPlayerViewController()
             vc.player = avEngine.player
             vc.showsPlaybackControls = false
             // PiP affordance — the system shows the PiP control when the
-            // entitlement/session allow it (MeeTube parity)
+            // entitlement/session allow it (meTube parity)
             runCatching { vc.allowsPictureInPicturePlayback = true }
             vc
         },
         update = { vc ->
-            // aspect-fit by default; rotation and layout handled natively
+            // PinchZoomLayout snap: fit ↔ fill (meTube animateResizeMode parity)
+            runCatching {
+                vc.videoGravity =
+                    if (zoom == "fill" || zoom == "zoom") AVLayerVideoGravityResizeAspectFill
+                    else AVLayerVideoGravityResizeAspect
+            }
         },
         modifier = modifier,
     )
@@ -45,10 +57,15 @@ actual fun getSystemBrightness(): Float =
     runCatching { UIScreen.mainScreen.brightness.toFloat() }.getOrDefault(0.5f)
 
 actual fun setMediaVolume(value: Float) {
-    // AVPlayer volume is engine-side (per-playback)
+    // meTube SwipeLevels parity — the volume swipe drives the player's own
+    // volume (AVPlayer per-playback volume; iOS has no STREAM_MUSIC API)
+    runCatching {
+        activeAvEngine?.setVolume(value.coerceIn(0f, 1f))
+    }
 }
 
-actual fun getMediaVolume(): Float = 1f
+actual fun getMediaVolume(): Float =
+    activeAvEngine?.let { runCatching { it.state.value.volume }.getOrDefault(1f) } ?: 1f
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun enterImmersiveFullscreen() {

@@ -31,8 +31,9 @@ import com.arcane.ui.components.*
 import com.arcane.ui.home.HomeScreen
 import com.arcane.ui.manga.MangaScreen
 import com.arcane.ui.schedule.ScheduleScreen
-import com.arcane.ui.mylist.MyListScreen
 import com.arcane.ui.downloads.DownloadsScreen
+import com.arcane.ui.library.LibraryScreen
+import com.arcane.ui.library.ComicDetailScreen
 import com.arcane.ui.settings.SettingsPageScreen
 import com.arcane.ui.watch.WatchScreen
 import com.arcane.ui.reader.ReaderScreen
@@ -62,6 +63,7 @@ sealed class Route {
     data class ResultsRoute(val query: String = "", val genre: String = "") : Route()
     data class ShortsRoute(val items: List<ShortsItem>, val startIndex: Int, val section: String) : Route()
     data class SettingsRoute(val page: String) : Route()
+    data class ComicRoute(val hid: String) : Route()
 }
 
 /**
@@ -110,6 +112,7 @@ fun App() {
                             onOpenMedia = { id -> openWatch(id, 1) },
                             onOpenDetail = { id -> openWatch(id, 1) },
                             onOpenSearch = { q -> openSearch(q) },
+                            onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
                         )
                     }
                     top is Route.ShortsRoute -> {
@@ -152,6 +155,13 @@ fun App() {
                             onOpenManga = { id -> openReader(id, "") },
                         )
                     }
+                    top is Route.ComicRoute -> {
+                        ComicDetailScreen(
+                            hid = top.hid,
+                            onBack = { pop() },
+                            onOpenReader = { seriesId, chapterId -> openReader(seriesId, chapterId) },
+                        )
+                    }
                     top is Route.SettingsRoute -> {
                         SettingsPageScreen(
                             page = top.page,
@@ -172,20 +182,16 @@ fun App() {
                                     onOpenManga = { id -> openReader(id, "") },
                                     onOpenSettings = { push(Route.SettingsRoute("manga")) },
                                     onScrollHide = { scrollHidden = it },
+                                    onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
                                 )
                                 "schedule" -> ScheduleScreen(
                                     onOpenAnime = { id -> openWatch(id, 1) },
                                     onScrollHide = { scrollHidden = it },
                                 )
-                                "mylist" -> MyListScreen(
+                                "library" -> LibraryScreen(
                                     onOpenAnime = { id -> openWatch(id, 1) },
-                                    onOpenManga = { id -> openReader(id, "") },
-                                    onOpenDetail = { id -> push(Route.DetailRoute(id)) },
-                                    onOpenImportExport = { push(Route.SettingsRoute("import-export")) },
-                                    onOpenHistory = { push(Route.HistoryRoute) },
-                                    onOpenDownloads = { tab.value = "downloads"; scrollHidden = false },
-                                    onOpenSchedule = { tab.value = "schedule"; scrollHidden = false },
-                                    onOpenHome = { tab.value = "home"; scrollHidden = false },
+                                    onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
+                                    onOpenReaderComic = { seriesId, chapterId -> openReader(seriesId, chapterId) },
                                     onScrollHide = { scrollHidden = it },
                                 )
                                 "downloads" -> DownloadsScreen(

@@ -40,11 +40,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
@@ -301,6 +303,7 @@ fun WatchScreen(
     onOpenMedia: (Int) -> Unit,        // open another anime's watch page
     onOpenDetail: (Int) -> Unit,       // open anime detail
     onOpenSearch: (String) -> Unit,
+    onOpenSettings: (String) -> Unit = {},
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -873,6 +876,7 @@ fun WatchScreen(
         override fun onShareClick() { shareSheet = true }
         override fun onDownloadClick() { dlSheet = true }
         override fun onCommentsClick() { commentsOpen = !commentsOpen }
+        override fun onOpenSubtitleStyle() { onOpenSettings("subtitles") }
     }
 
     /* ---------------- UI ---------------- */
@@ -901,7 +905,29 @@ fun WatchScreen(
         return
     }
 
+    // meTube AmbientGlow parity: when Ambient is on (player gear menu) and the
+    // video plays, the watch page's background glows with the episode's art —
+    // a blurred, saturated cover wash cross-faded behind the content
+    val ambientOn = settings.ambientMode && engineState.playing
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
+        if (ambientOn) {
+            val glowCover = media?.coverImage?.best() ?: ""
+            if (glowCover.isNotEmpty()) {
+                Box(Modifier.matchParentSize()) {
+                    AsyncImage(
+                        glowCover,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().blur(64.dp).graphicsLayer {
+                            alpha = 0.34f
+                            scaleX = 1.35f
+                            scaleY = 1.35f
+                        },
+                    )
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)))
+                }
+            }
+        }
         Column(Modifier.fillMaxSize()) {
             WebTopBar(
                 visible = true,
@@ -1476,50 +1502,41 @@ fun WatchScreen(
             }
         }
 
-        // download sheet — Storage section REMOVED (single engine-managed
-        // storage lane; the Internal/External picker was dead UI)
+        // download sheet — meTube DownloadPicker parity (meetube
+        // DownloadPicker.showOptions): single-choice rows with check gutters,
+        // one row per queue scope / quality rung / audio lane / subtitle pick —
+        // no pill grids, nothing cramped
         WebBottomSheet(visible = dlSheet, onDismiss = { dlSheet = false }, title = "${t("dl_title")} — EP $currentEpisode") {
-            Text(t("dl_queue"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
-                DlPill(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
-                DlPill(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
-            }
+            Text(t("dl_queue"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow(t("dl_queue_1"), dlQueue == "1") { dlQueue = "1" }
+            DlCheckRow(t("dl_queue_5"), dlQueue == "5") { dlQueue = "5" }
+            DlCheckRow(t("dl_queue_season"), dlQueue == "season") { dlQueue = "season" }
 
-            Text(t("dl_quality"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill("1080p", dlQuality == "1080p") { dlQuality = "1080p" }
-                DlPill("720p", dlQuality == "720p") { dlQuality = "720p" }
-                DlPill("480p", dlQuality == "480p") { dlQuality = "480p" }
-                DlPill(t("dl_best"), dlQuality == "auto") { dlQuality = "auto" }
-            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_quality"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow("1080p · Sharpest", dlQuality == "1080p") { dlQuality = "1080p" }
+            DlCheckRow("720p · Balanced", dlQuality == "720p") { dlQuality = "720p" }
+            DlCheckRow("480p · Saves data", dlQuality == "480p") { dlQuality = "480p" }
+            DlCheckRow("${t("dl_best")} · picks the top server quality", dlQuality == "auto") { dlQuality = "auto" }
 
-            Text(t("dl_audio_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill("Sub", dlAudio == "sub") { dlAudio = "sub" }
-                DlPill("Hardsub", dlAudio == "hardsub") { dlAudio = "hardsub" }
-                DlPill("Dub", dlAudio == "dub") { dlAudio = "dub" }
-                DlPill(t("dl_both"), dlAudio == "both") { dlAudio = "both" }
-            }
-            if (dlAudio == "both") {
-                Text(
-                    "When servers carry both lanes, the dub and the sub are queued together — with the selected subtitles.",
-                    color = arcane.text2,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_audio_pref"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            val anySub = servers.any { it.audio == "sub" }
+            val anyHard = servers.any { it.audio == "hardsub" }
+            val anyDub = servers.any { it.audio == "dub" }
+            DlCheckRow("Sub (Japanese)", dlAudio == "sub", enabled = anySub) { dlAudio = "sub" }
+            DlCheckRow("Hardsub (Japanese)", dlAudio == "hardsub", enabled = anyHard, note = if (anyHard) null else "Not found for this episode") { dlAudio = "hardsub" }
+            DlCheckRow("Dub (English)", dlAudio == "dub", enabled = anyDub, note = if (anyDub) null else "Not found for this episode") { dlAudio = "dub" }
+            DlCheckRow(t("dl_both") + " — queue the dub and the sub together", dlAudio == "both") { dlAudio = "both" }
 
-            Text(t("dl_subs_pref"), color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DlPill(t("dl_sub_orig"), dlSubs == "original") { dlSubs = "original" }
-                DlPill("English", dlSubs == "english") { dlSubs = "english" }
-                DlPill("日本語", dlSubs == "japanese") { dlSubs = "japanese" }
-                DlPill(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
-            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
+            Text(t("dl_subs_pref"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            DlCheckRow(t("dl_sub_orig"), dlSubs == "original") { dlSubs = "original" }
+            DlCheckRow("English", dlSubs == "english") { dlSubs = "english" }
+            DlCheckRow("日本語", dlSubs == "japanese") { dlSubs = "japanese" }
+            DlCheckRow(t("dl_sub_off"), dlSubs == "off") { dlSubs = "off" }
 
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (downloaded != null) {
                     PillButton(
                         label = t("dl_delete"),
@@ -1662,6 +1679,33 @@ private fun TabPill(label: String, active: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
     )
+}
+
+/** meTube item_mobile_quality_row: check gutter + label (+ optional note), 20dp padding. */
+@Composable
+private fun DlCheckRow(label: String, checked: Boolean, enabled: Boolean = true, note: String? = null, onClick: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            if (checked) WebIcon("check", size = 18.dp, color = arcane.text)
+        }
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(
+                label,
+                color = if (enabled) arcane.text else arcane.text2.copy(alpha = 0.6f),
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+            )
+            note?.let {
+                Text(it, color = arcane.text2, fontSize = 11.sp, lineHeight = 14.sp)
+            }
+        }
+    }
 }
 
 @Composable

@@ -2419,7 +2419,7 @@ private val NAV_TABS = listOf(
     "Home" to "/",
     "Manga" to "/manga",
     "Schedule" to "/schedule",
-    "My List" to "/my-list",
+    "Library" to "/library",
     "Downloads" to "/downloads",
     "You" to "/settings",
 )
