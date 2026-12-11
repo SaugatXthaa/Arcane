@@ -91,6 +91,7 @@ import com.arcane.ui.components.PillButton
 import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.WebTopBar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -353,6 +354,13 @@ fun WatchScreen(
     var dlSubs by remember { mutableStateOf("original") }
     var dlBusy by remember { mutableStateOf(false) }
     var dlMsg by remember { mutableStateOf("") }
+
+    // YouTube fullscreen: when the player enters fullscreen the watch page
+    // reflows so the player fills the ENTIRE screen (no top bar, no content
+    // below) — the exact behavior the user reported as "full display doesn't work".
+    // Hoisted as a MutableState and handed to ArcanePlayer so the player's own
+    // chrome state survives the layout-slot swap.
+    val playerFullscreen = remember { mutableStateOf(false) }
 
     val total = episodeTotal(media)
     val engine = remember(mediaId, currentEpisode) { WatchEnginePool.acquire("$mediaId:$currentEpisode") }
@@ -816,15 +824,28 @@ fun WatchScreen(
                 "season" -> total
                 else -> currentEpisode
             }
+            // episodes resolve 3-at-a-time instead of strictly serial, so
+            // "Next 5 / Whole season" lands in the queue fast and the engine
+            // starts every download instantly
+            val eps = (from..to).toList()
             var done = 0
-            for (n in from..to) {
-                dlMsg = "${t("dl_queuing")} $done/${to - from + 1} (EP$n)"
-                val r = runCatching { StreamResolver.resolveAll(mediaId, n) }.getOrNull()
-                val list = StreamResolver.mergeFull(r?.servers ?: emptyList())
-                val src = pickSourceFor(dlAudio, list)
-                if (src != null) queueDownload(src, dlAudio, n)
-                done++
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            val jobs = eps.map { n ->
+                scope.launch(Dispatchers.Default) {
+                    gate.acquire()
+                    try {
+                        val r = runCatching { StreamResolver.resolveAll(mediaId, n) }.getOrNull()
+                        val list = StreamResolver.mergeFull(r?.servers ?: emptyList())
+                        val src = pickSourceFor(dlAudio, list)
+                        if (src != null) queueDownload(src, dlAudio, n)
+                    } finally {
+                        gate.release()
+                        done++
+                        dlMsg = "${t("dl_queuing")} $done/${eps.size} (EP$n)"
+                    }
+                }
             }
+            jobs.forEach { it.join() }
             dlBusy = false
             dlMsg = ""
             toast.show(t("dl_queued_toast"))
@@ -858,6 +879,7 @@ fun WatchScreen(
         override fun title(): String = media?.title?.display() ?: ""
         override fun onQualityPicked(q: String) = engine.setQuality(q)
         override fun onPipEntered() {}
+        override fun onFullscreenChanged(fs: Boolean) { playerFullscreen.value = fs }
         override fun serverGroup(): String = selectedServer()?.group ?: ""
         override fun servers(): List<ResolvedServer> = servers
         override fun serverId(): String = serverId
@@ -928,6 +950,15 @@ fun WatchScreen(
                 }
             }
         }
+
+        // FULLSCREEN — the player fills the whole screen (YouTube): no top bar,
+        // no ambient wash, no page content below. Sheets further down in this
+        // Box (download/share/audio/server) stay reachable from the player.
+        if (playerFullscreen.value && selected != null) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize(), fullscreenState = playerFullscreen)
+            }
+        } else {
         Column(Modifier.fillMaxSize()) {
             WebTopBar(
                 visible = true,
@@ -1389,9 +1420,10 @@ fun WatchScreen(
                 }
             }
         }
+        }
 
-        // go-to-top pill
-        if (showTop) {
+        // go-to-top pill (page layout only — never over the fullscreen player)
+        if (showTop && !playerFullscreen.value) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)

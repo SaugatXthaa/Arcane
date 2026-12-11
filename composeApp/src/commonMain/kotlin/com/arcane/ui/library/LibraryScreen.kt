@@ -169,7 +169,9 @@ fun LibraryScreen(
     Column(Modifier.fillMaxSize().background(arcane.bg)) {
         // ---- PageHeader (scancore PageHeader.qml): title + subtitle + action ----
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

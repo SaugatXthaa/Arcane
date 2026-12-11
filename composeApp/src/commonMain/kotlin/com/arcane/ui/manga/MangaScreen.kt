@@ -78,6 +78,7 @@ import com.arcane.data.mangadex.topRatedMangaOrNull
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.rememberScrollHide
+import com.arcane.ui.components.statusHeaderTop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -283,15 +284,37 @@ object MangaDl {
 }
 
 /**
- * Download execution: chapter pages are fetched with Http.bytes and stored
- * NOWHERE (web parity up to blob storage — marked done with the measured
- * byte size; the offline badge keys off the dl store status). Concurrency
- * follows settings.mangaDownloadParallel.
+ * Download execution: chapter pages are fetched and STORED to the app's
+ * downloads dir — v3.33 measured the byte size but discarded the bytes, so
+ * "downloaded" chapters still needed the network. Now a downloaded chapter
+ * is truly offline: the reader loads the stored images from disk.
+ * Sources: MangaDex chapters (chapterId = MangaDex UUID) and Comick chapters
+ * (mangaId starts with "comick:" — chapterId is the Comick hid; pages resolve
+ * through Comick's md_images / MangaDex mirror). Concurrency follows
+ * settings.mangaDownloadParallel.
  */
 internal object MangaDlEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val gate = Mutex()
     private var activeCount = 0
+
+    private fun safe(s: String): String = s.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+
+    fun chapterDir(mangaId: String, chapterId: String): okio.Path =
+        (com.arcane.core.store.dataDirPath() + "/downloads/manga/" + safe(mangaId) + "/" + safe(chapterId))
+            .let { okio.Path.Companion.run { it.toPath() } }
+
+    /** "file://" URLs for a stored chapter, in page order (reader offline path). */
+    fun localPagePaths(mangaId: String, chapterId: String): List<String> {
+        val dir = chapterDir(mangaId, chapterId)
+        val fs = okio.FileSystem.SYSTEM
+        return runCatching {
+            fs.list(dir)
+                .filter { it.name.endsWith(".jpg") }
+                .sortedBy { it.name }
+                .map { "file://$it" }
+        }.getOrDefault(emptyList())
+    }
 
     fun start(entry: MangaDlEntry) {
         scope.launch {
@@ -319,21 +342,38 @@ internal object MangaDlEngine {
 
     private suspend fun runTask(entry: MangaDlEntry) {
         MangaDl.update(entry.key) { it.copy(status = "downloading") }
-        val pages = runCatching { chapterPages(entry.chapterId) }.getOrNull()
-        val list = pages?.second ?: emptyList()
+        val list: List<String> = if (entry.mangaId.startsWith("comick:")) {
+            runCatching {
+                com.arcane.data.comick.chapterPages(
+                    com.arcane.data.comick.ComickChapter(hid = entry.chapterId),
+                )
+            }.getOrNull()?.map { it.url } ?: emptyList()
+        } else {
+            runCatching { chapterPages(entry.chapterId) }.getOrNull()?.second?.map { it.url } ?: emptyList()
+        }
         if (list.isEmpty()) {
             MangaDl.update(entry.key) { it.copy(status = "failed") }
             return
         }
         val total = list.size
         MangaDl.update(entry.key) { it.copy(pagesTotal = total) }
+
+        // store every page image on disk (REAL offline)
+        val dir = chapterDir(entry.mangaId, entry.chapterId)
+        val fs = okio.FileSystem.SYSTEM
+        runCatching { fs.createDirectories(dir) }
         var done = 0
         var size = 0L
-        for (p in list) {
+        for ((idx, pageUrl) in list.withIndex()) {
             val bytes = runCatching {
-                Http.bytes(p.url, mapOf("User-Agent" to MANGADEX_UA), timeoutMs = 30_000)
+                Http.bytes(pageUrl, mapOf("User-Agent" to MANGADEX_UA), timeoutMs = 30_000)
             }.getOrDefault(ByteArray(0))
-            size += bytes.size
+            if (bytes.isNotEmpty()) {
+                runCatching {
+                    fs.write(dir / (idx.toString().padStart(4, '0') + ".jpg")) { write(bytes) }
+                    size += bytes.size
+                }
+            }
             done++
             val d = done
             val s = size
@@ -606,7 +646,7 @@ fun MangaScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 58.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = statusHeaderTop(), bottom = 96.dp),
         ) {
             item(key = "header") {
                 MangaHeader(incognito = settings.mangaIncognito, lang = lang, onOpenSettings = onOpenSettings)
@@ -1614,7 +1654,7 @@ private fun MangaDetail(
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 58.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = statusHeaderTop(), bottom = 96.dp),
         ) {
             item(key = "back") {
                 Row(

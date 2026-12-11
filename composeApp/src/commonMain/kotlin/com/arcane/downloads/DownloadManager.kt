@@ -29,6 +29,7 @@ object DownloadManager {
 
     internal val engine = DownloadEngine(
         scope = scope,
+        onStarted = { id -> onEngineStarted(id) },
         onProgress = { id, done, total -> onEngineProgress(id, done, total) },
         onComplete = { id, paths, kind -> onEngineComplete(id, paths, kind) },
         onFail = { id, msg -> onEngineFail(id, msg) },
@@ -37,13 +38,19 @@ object DownloadManager {
 
     init {
         load()
-        // scancore: interrupted downloads auto-resume shortly after launch
+        // scancore: anything left in-flight (downloading OR queued — e.g. the
+        // process died while items were waiting for a slot) restarts shortly
+        // after launch. This is the "stuck in Queued forever" fix: previously
+        // only downloading/paused items were re-pumped, so an item persisted
+        // as queued never started again after an app restart.
         scope.launch {
             delay(DL.RESUME_AFTER_LAUNCH_MS)
-            val stale = _items.value.filter { it.state == "downloading" || it.state == "paused" }
+            val stale = _items.value.filter {
+                it.state == "downloading" || it.state == "paused" || it.state == "queued"
+            }
             if (stale.isNotEmpty()) {
                 _items.value = _items.value.map {
-                    if (it.state == "downloading" || it.state == "paused") {
+                    if (it.state == "downloading" || it.state == "paused" || it.state == "queued") {
                         it.copy(state = "queued", errorMsg = "")
                     } else it
                 }
@@ -177,6 +184,19 @@ object DownloadManager {
 
     /* ---------------- engine callbacks ---------------- */
 
+    /**
+     * The job actually started running (slot acquired) — flip to "downloading"
+     * IMMEDIATELY instead of waiting for the first byte tick. Before this fix
+     * an HLS item sat in "Queued" in the UI for the whole master-playlist
+     * fetch, which users read as "stuck in Queued".
+     */
+    private fun onEngineStarted(id: String) {
+        _items.value = _items.value.map {
+            if (it.id == id && it.state == "queued") it.copy(state = "downloading", errorMsg = "") else it
+        }
+        persist()
+    }
+
     private fun onEngineProgress(id: String, done: Long, total: Long) {
         _items.value = _items.value.map { it ->
             if (it.id != id) return@map it
@@ -242,6 +262,9 @@ object DownloadManager {
             } else it
         }
         persist()
+        // free slot -> start the next waiting item instantly (also wakes items
+        // that were held for the Wi-Fi-only rule)
+        pump()
     }
 
     private fun onEngineFail(id: String, msg: String) {

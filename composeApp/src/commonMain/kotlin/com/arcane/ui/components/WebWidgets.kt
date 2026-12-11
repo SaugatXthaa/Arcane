@@ -438,6 +438,21 @@ fun WebConfirmDialog(
 
 /* ================= avatars ================= */
 
+/**
+ * Status-bar aware top clearance for the tab screens that draw their own
+ * page header (manga / schedule / downloads / comic detail). The old fixed
+ * `top = 58.dp` let content slide UNDER the status bar on tall-notch phones
+ * — the user reported it as "tabs are not fitting properly, showing above
+ * of the top side". Now: status inset + the same design offset.
+ */
+@Composable
+fun statusHeaderTop(): androidx.compose.ui.unit.Dp {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val status = androidx.compose.foundation.layout.WindowInsets.statusBars
+        .getTop(density).let { with(density) { it.toDp() } }
+    return status + 58.dp
+}
+
 /** Round cover avatar with letter fallback (web CoverAvatar). */
 @Composable
 fun CoverAvatar(url: String, size: Dp = 36.dp, onClick: (() -> Unit)? = null) {

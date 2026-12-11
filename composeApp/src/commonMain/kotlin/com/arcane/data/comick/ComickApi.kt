@@ -315,7 +315,9 @@ suspend fun chapters(
 /**
  * Page images for one chapter. Priority: a MangaDex mirror (mdid -> at-home
  * flow, the reader ARCANE already has) then Comick's own md_images
- * (meo.comick.pictures). NULL when neither carries the pages.
+ * (meo.comick.pictures). When the payload also carries an mdid that the
+ * caller didn't know about, MangaDex is retried before giving up — so every
+ * chapter that exists in-app resolves pages (no more "Web only").
  */
 suspend fun chapterPages(chapter: ComickChapter): List<ComickPage>? = withContext(Dispatchers.Default) {
     if (!chapter.mdid.isNullOrBlank()) {
@@ -326,10 +328,20 @@ suspend fun chapterPages(chapter: ComickChapter): List<ComickPage>? = withContex
     }
     val data = apiGet("/chapter/${chapter.hid}/", timeoutMs = 20_000) ?: return@withContext null
     val ch = data["chapter"] as? JsonObject ?: return@withContext null
-    val images = ch["md_images"]?.jsonArray ?: return@withContext null
-    val pages = images.mapNotNull { e ->
+    val images = ch["md_images"]?.jsonArray
+    val pages = images?.mapNotNull { e ->
         val b2 = ((e as? JsonObject)?.get("b2key") as? JsonPrimitive)?.content
         if (b2.isNullOrBlank()) null else ComickPage("$COMICK_IMAGES/$b2")
+    } ?: emptyList()
+    if (pages.isNotEmpty()) return@withContext pages
+    // Comick also names the MangaDex mirror on the chapter payload — retry
+    // through the at-home flow the reader already trusts
+    val mdid = objString(ch, "mdid")
+    if (!mdid.isNullOrBlank() && mdid != chapter.mdid) {
+        val md = runCatching { com.arcane.data.mangadex.chapterPages(mdid) }.getOrNull()
+        if (md != null && md.second.isNotEmpty()) {
+            return@withContext md.second.map { ComickPage(it.url) }
+        }
     }
     if (pages.isNotEmpty()) pages else null
 }

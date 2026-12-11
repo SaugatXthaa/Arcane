@@ -54,7 +54,7 @@ import okio.buffer
  */
 
 object DL {
-    const val MAX_CONCURRENT_ITEMS = 3          // meetube MobileDownloadService
+    const val MAX_CONCURRENT_ITEMS = 5          // multiple downloads at once (user ask)
     const val START_WORKERS = 3                 // meetube ParallelFetch
     const val MAX_WORKERS = 6                   // meetube unmetered cap
     const val GLOBAL_CONNECTIONS = 8            // meetube CONNECTIONS semaphore
@@ -575,6 +575,7 @@ internal class ParallelFetch(
 /* ------------------------------------------------------------------ */
 class DownloadEngine(
     private val scope: CoroutineScope,
+    private val onStarted: (id: String) -> Unit = { _ -> },
     private val onProgress: (id: String, bytesDone: Long, bytesTotal: Long) -> Unit,
     private val onComplete: (id: String, outputPaths: List<String>, kind: String) -> Unit,
     private val onFail: (id: String, message: String) -> Unit,
@@ -628,6 +629,9 @@ class DownloadEngine(
                     // re-queued behind the host gate — keep UI honest
                     onProgress(item.id, 0, -1)
                 }
+                // the job is now ACTIVELY running — tell the manager so the UI
+                // leaves "queued" right away (no more stuck-Queued look)
+                onStarted(item.id)
                 try {
                     runJob(item)
                 } finally {

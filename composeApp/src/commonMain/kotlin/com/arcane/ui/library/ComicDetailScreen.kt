@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -103,11 +105,9 @@ fun ComicDetailScreen(
 
     fun downloadChapter(ch: ComickChapter) {
         val e = entry ?: return
-        val mdid = ch.mdid
-        if (mdid.isNullOrBlank()) {
-            toast.show("This chapter has no offline source — try another chapter")
-            return
-        }
+        // every chapter downloads in-app: MangaDex mirror when one exists,
+        // Comick's own md_images otherwise (the engine detects the Comick
+        // source from the mangaId prefix)
         MangaDl.enqueueAll(
             listOf(
                 MangaDlEntry(
@@ -115,7 +115,7 @@ fun ComicDetailScreen(
                     mangaId = "comick:$hid",
                     mangaTitle = e.title,
                     cover = e.cover,
-                    chapterId = mdid,
+                    chapterId = ch.hid,
                     chapter = ch.chapter ?: "",
                 ),
             ),
@@ -125,9 +125,12 @@ fun ComicDetailScreen(
     }
 
     Column(Modifier.fillMaxSize().background(arcane.bg)) {
-        // ---- header ----
+        // ---- header (status-bar aware — the old build drew the back chevron
+        //      and "Add to library" up under the clock: "goes above of the top side") ----
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(40.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
@@ -314,9 +317,9 @@ fun ComicDetailScreen(
                                 items(list.take(100), key = { it.hid }) { ch ->
                                     ChapterRow(
                                         ch = ch,
-                                        isRead = progress?.chapterId == ch.mdid,
-                                        offline = MangaDl.isOffline("comick:$hid", ch.mdid ?: ch.hid),
-                                        downloading = MangaDl.queuedFor("comick:$hid").contains(ch.mdid ?: ch.hid),
+                                        isRead = progress?.chapterId == ch.hid,
+                                        offline = MangaDl.isOffline("comick:$hid", ch.hid),
+                                        downloading = MangaDl.queuedFor("comick:$hid").contains(ch.hid),
                                         onOpen = { onOpenReader("comick:$hid", ch.hid) },
                                         onDownload = { downloadChapter(ch) },
                                     )
@@ -384,24 +387,18 @@ private fun ChapterRow(
                 modifier = Modifier.padding(end = 8.dp),
             )
         }
-        if (ch.mdid != null) {
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(100.dp))
-                    .clickable(onClick = onDownload),
-                contentAlignment = Alignment.Center,
-            ) {
-                WebIcon(
-                    if (downloading) "refresh" else if (offline) "check" else "download",
-                    size = 18.dp,
-                    color = if (offline) arcane.brand else arcane.text,
-                )
-            }
-        } else {
-            Text(
-                "Web only",
-                color = arcane.text2.copy(alpha = 0.7f),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(end = 4.dp),
+        // download button on EVERY chapter — "Web only" is gone: chapters
+        // without a MangaDex mirror download through Comick's md_images and
+        // open in the reader in-app either way
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(100.dp))
+                .clickable(onClick = onDownload),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon(
+                if (downloading) "refresh" else if (offline) "check" else "download",
+                size = 18.dp,
+                color = if (offline) arcane.brand else arcane.text,
             )
         }
     }

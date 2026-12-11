@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -93,6 +94,10 @@ interface PlayerHost {
     fun onQualityPicked(q: String)
     fun onPipEntered()
 
+    /** Fullscreen toggle notify — the page must reflow the player to fill the
+     *  whole screen (YouTube: fullscreen video covers everything, chrome hidden). */
+    fun onFullscreenChanged(fs: Boolean) {}
+
     // YouTube-parity page actions (optional — default no-ops keep the offline player compiling)
     fun onMinimize() {}
     fun likedState(): String? = null
@@ -148,6 +153,7 @@ fun ArcanePlayer(
     host: PlayerHost,
     modifier: Modifier = Modifier,
     startFullscreen: Boolean = false,
+    fullscreenState: MutableState<Boolean>? = null,
 ) {
     val state by engine.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -165,7 +171,15 @@ fun ArcanePlayer(
     var seekHud by remember { mutableStateOf<Pair<Double, Double>?>(null) } // (deltaSec, targetSec)
     var upNext by remember { mutableStateOf(false) }
     var countdownSec by remember { mutableIntStateOf(5) }
-    var fullscreen by remember { mutableStateOf(startFullscreen) }
+    // fullscreen is HOISTED when the page provides fullscreenState: entering
+    // fullscreen moves this composable to a different layout slot, which would
+    // otherwise reset a remember-local state mid-session (chrome would flip
+    // back to portrait controls inside the fullscreen layout)
+    var fullscreenLocal by remember { mutableStateOf(startFullscreen) }
+    val fullscreen: Boolean = fullscreenState?.value ?: fullscreenLocal
+    fun setFullscreen(v: Boolean) {
+        if (fullscreenState != null) fullscreenState.value = v else fullscreenLocal = v
+    }
     var locked by remember { mutableStateOf(false) }
     var endedHandled by remember { mutableStateOf(false) }
     var showSkipIntro by remember { mutableStateOf(false) }
@@ -179,7 +193,7 @@ fun ArcanePlayer(
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var lastTapX by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(startFullscreen) { if (startFullscreen) enterImmersiveFullscreen() }
+    LaunchedEffect(startFullscreen) { if (startFullscreen) { host.onFullscreenChanged(true); setFullscreen(true); enterImmersiveFullscreen() } }
 
     // YouTube minimize: collapse the watch page into the floating miniplayer
     fun minimizeToMiniplayer() {
@@ -281,10 +295,21 @@ fun ArcanePlayer(
     }
 
     DisposableEffect(Unit) {
+        // auto-PiP eligibility — Android's onUserLeaveHint reads PipGate while
+        // this player is alive and playing (YouTube home-press behavior)
+        PipGate.eligible = false
         onDispose {
+            PipGate.eligible = false
             runCatching { exitImmersiveFullscreen() }
             val s = engine.state.value
             if (s.durationMs > 0 && s.positionMs > 3000) host.onProgressSave(s.positionMs, s.durationMs)
+        }
+    }
+
+    LaunchedEffect(state.playing, state.ended, state.videoW, state.videoH) {
+        PipGate.eligible = state.playing && !state.ended
+        if (state.videoW > 0 && state.videoH > 0) {
+            PipGate.aspect = state.videoW.toFloat() / state.videoH.toFloat()
         }
     }
 
@@ -313,13 +338,17 @@ fun ArcanePlayer(
     }
 
     fun enterFullscreen() {
-        fullscreen = true
+        setFullscreen(true)
+        // the page reflows FIRST (player -> fillMaxSize over everything), then
+        // the platform hides the system chrome / rotates (YouTube order)
+        host.onFullscreenChanged(true)
         enterImmersiveFullscreen()
     }
 
     fun exitFullscreen() {
-        fullscreen = false
+        setFullscreen(false)
         exitImmersiveFullscreen()
+        host.onFullscreenChanged(false)
     }
 
     Box(modifier.background(Color.Black).onSizeChanged { size = it }) {

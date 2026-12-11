@@ -412,7 +412,7 @@ fun DownloadMiniCard(modifier: Modifier = Modifier) {
     val active = items.firstOrNull { it.state == "downloading" || it.state == "queued" } ?: return
     val toast = LocalToast.current
     val stage = when (active.state) {
-        "queued" -> "Queued"
+        "queued" -> "Starting download"
         "downloading" -> "Downloading"
         else -> "Preparing download"
     }

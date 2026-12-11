@@ -35,6 +35,7 @@ import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.dec
 import com.arcane.ui.components.rememberScrollHide
+import com.arcane.ui.components.statusHeaderTop
 
 /**
  * Downloads — meTube browse-section-200 parity (meetube
@@ -62,7 +63,7 @@ private fun speedRow(item: DownloadItem): String? =
 private fun stateBadge(item: DownloadItem): String? = when (item.state) {
     "paused" -> "Paused"
     "failed" -> "Failed"
-    "queued" -> "Queued"
+    "queued" -> "Starting…"   // "Queued" chip removed — items start instantly
     else -> null
 }
 
@@ -102,7 +103,7 @@ fun DownloadsScreen(
             state = gridState,
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 58.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusHeaderTop(), bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -245,7 +246,12 @@ private fun DownloadCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        if (item.state == "paused") "Paused" else "${item.progressPct.toInt()}%",
+                        when {
+                            item.state == "paused" -> "Paused"
+                            item.state == "queued" -> "Starting…"
+                            item.progressPct > 0.01f -> "${item.progressPct.toInt()}%"
+                            else -> "Starting…"
+                        },
                         color = Color.White,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,

@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -194,7 +197,15 @@ fun ReaderScreen(
         error = null
         offline = false
         pages = emptyList()
-        val urls: List<String> = if (args.mangaId.startsWith("comick:")) {
+        // REAL offline first: a downloaded chapter loads its stored page
+        // images straight from disk (no network at all) — the v3.33 build
+        // only measured bytes, so this path never actually existed
+        val stored = if (MangaDl.isOffline(args.mangaId, chapterId)) {
+            com.arcane.ui.manga.MangaDlEngine.localPagePaths(args.mangaId, chapterId)
+        } else emptyList()
+        val urls: List<String> = if (stored.isNotEmpty()) {
+            stored
+        } else if (args.mangaId.startsWith("comick:")) {
             val comickChapter = com.arcane.data.comick.ComickChapter(hid = chapterId)
             val fetched = runCatching { com.arcane.data.comick.chapterPages(comickChapter) }.getOrNull()
             fetched?.map { it.url } ?: emptyList()
@@ -313,6 +324,7 @@ fun ReaderScreen(
             Modifier
                 .fillMaxWidth()
                 .background(Color(0xD9000000))
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -202,11 +202,44 @@ class ArcaneAppDelegate : UIResponder, UIApplicationDelegateProtocol {
         return true
     }
 
-    override fun applicationDidBecomeActive(application: UIApplication) {
-        CrashBox.markStage("active")
-    }
+    /* Background-execution bridge for downloads (user ask: downloads must not
+     * require the app to stay open). When the app leaves the foreground with
+     * downloads in flight, we claim a UIApplication background task — iOS then
+     * lets the engine keep running (typically 30 s to ~3 min, and longer when
+     * audio plays). When the task expires or the queue drains we hand control
+     * back; anything unfinished auto-resumes on the next launch (DownloadManager). */
+    private var backgroundTaskId: ULong = 0uL
+
+    private fun downloadsActive(): Boolean =
+        runCatching {
+            com.arcane.downloads.DownloadManager.items.value.any {
+                it.state == "downloading" || it.state == "queued"
+            }
+        }.getOrDefault(false)
 
     override fun applicationDidEnterBackground(application: UIApplication) {
         CrashBox.markStage("suspended")
+        if (!downloadsActive()) return
+        runCatching {
+            backgroundTaskId = application.beginBackgroundTaskWithExpirationHandler {
+                // expired — end it cleanly (system will suspend the process)
+                val id = backgroundTaskId
+                if (id != 0uL) {
+                    application.endBackgroundTask(id)
+                    backgroundTaskId = 0uL
+                }
+            }
+        }
+    }
+
+    override fun applicationDidBecomeActive(application: UIApplication) {
+        CrashBox.markStage("active")
+        runCatching {
+            val id = backgroundTaskId
+            if (id != 0uL) {
+                application.endBackgroundTask(id)
+                backgroundTaskId = 0uL
+            }
+        }
     }
 }

@@ -93,6 +93,17 @@ abstract class BasePlayerEngine : PlayerEngine {
     }
 }
 
+/**
+ * PiP eligibility bridge — the player marks "a video is actively playing in
+ * the watch page" so the Android activity can auto-enter system PiP when the
+ * user presses Home (exact YouTube behavior). iOS auto-PiP is handled by
+ * AVPictureInPictureController.canStartPictureInPictureAutomaticallyFromInline.
+ */
+object PipGate {
+    var eligible: Boolean = false
+    var aspect: Float = 16f / 9f
+}
+
 /** Platform video surface (AndroidView with ExoPlayer / UIKitView with AVPlayerLayer). */
 @Composable
 expect fun PlayerSurface(engine: PlayerEngine, modifier: Modifier)

@@ -164,10 +164,11 @@ actual fun tryEnterPip(): Boolean {
     val activity = ArcaneApp.currentActivity ?: return false
     return runCatching {
         if (!isPipSupported()) return@runCatching false
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(android.util.Rational(16, 9))
-            .build()
-        activity.enterPictureInPictureMode(params)
+        val aspect = PipGate.aspect.coerceIn(0.418f, 2.39f)
+        val b = PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational((aspect * 100).toInt().coerceAtLeast(42), 100))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(true)
+        activity.enterPictureInPictureMode(b.build())
     }.getOrDefault(false)
 }
 
