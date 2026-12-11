@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
-# agent-testers custom iOS build: Kotlin/Native simulator debug executable
-# packaged as a minimal Simulator .app (same layout the device IPA uses)
+# agent-testers custom iOS build — JDK 21 + 4g heap like build.yml, then
+# package the Kotlin/Native simulator debug executable as a Simulator .app.
 set -e
 cd "$(dirname "$0")/.."
+J21=$(ls -d /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21*/x64 2>/dev/null | head -1)
+[ -n "$J21" ] && export JAVA_HOME="$J21" && export PATH="$J21/bin:$PATH"
+echo "JAVA_HOME=$JAVA_HOME"; java -version 2>&1 | head -1
 mkdir -p ~/.gradle
-printf 'org.gradle.jvmargs=-Xmx3g\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/gradle.properties
-chmod +x gradlew
+printf 'org.gradle.jvmargs=-Xmx4g\nkotlin.daemon.jvmargs=-Xmx2g\n' > ~/.gradle/gradle.properties
 LOG=/tmp/gradle-ios.log
-./gradlew :composeApp:linkDebugExecutableIosSimulatorArm64 --no-daemon > "$LOG" 2>&1 || {
-  {
-    echo "## Ios build failed — gradle tail (last 150 lines)"
-    echo '```'
-    tail -n 150 "$LOG"
-    echo '```'
-    echo "Environment:"
-    echo '```'
-    java -version 2>&1 | head -3
-    echo "ANDROID_HOME=$ANDROID_HOME"
-    ls -la gradlew | head -1
-    echo '```'
-  } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+./gradlew :composeApp:linkDebugExecutableIosSimulatorArm64 --no-daemon --console=plain > "$LOG" 2>&1 || {
+  cp "$LOG" "$(pwd)/results/gradle-ios-error.log"
+  echo "iOS build failed — see results/gradle-ios-error.log"
+  tail -n 30 "$LOG"
   exit 1
 }
 APP=build/sim/App.app

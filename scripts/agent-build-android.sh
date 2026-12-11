@@ -1,27 +1,20 @@
 #!/usr/bin/env bash
-# agent-testers custom Android build: module-scoped debug APK.
-# The runner has 7 GB — cap the Gradle heap like the release workflow does,
-# and print the error tail into $GITHUB_STEP_SUMMARY (summaries are not
-# encrypted, unlike the plugin's build log).
+# agent-testers custom Android build — mirrors build.yml exactly:
+# JDK 21 (temurin from the runner cache), 4g heap, module-scoped task.
+# Gradle output lands in results/ so it is captured by the encrypted
+# artifact (decrypt with scripts/collect.sh + the owner's private key).
 set -e
 cd "$(dirname "$0")/.."
+J21=$(ls -d /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21*/x64 2>/dev/null | head -1)
+[ -n "$J21" ] && export JAVA_HOME="$J21" && export PATH="$J21/bin:$PATH"
+echo "JAVA_HOME=$JAVA_HOME"; java -version 2>&1 | head -1
 mkdir -p ~/.gradle
-printf 'org.gradle.jvmargs=-Xmx3g\nkotlin.daemon.jvmargs=-Xmx1g\n' >> ~/.gradle/gradle.properties
-chmod +x gradlew
+printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Xmx4g\nkotlin.daemon.jvmargs=-Xmx2g\n' > ~/.gradle/gradle.properties
 LOG=/tmp/gradle-android.log
-./gradlew :composeApp:assembleDebug --no-daemon > "$LOG" 2>&1 || {
-  {
-    echo "## Android build failed — gradle tail (last 150 lines)"
-    echo '```'
-    tail -n 150 "$LOG"
-    echo '```'
-    echo "Environment:"
-    echo '```'
-    java -version 2>&1 | head -3
-    echo "ANDROID_HOME=$ANDROID_HOME"
-    ls -la gradlew | head -1
-    echo '```'
-  } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+./gradlew :composeApp:assembleDebug --no-daemon --console=plain > "$LOG" 2>&1 || {
+  cp "$LOG" "$ROOT_RESULTS/gradle-android-error.log" 2>/dev/null || cp "$LOG" "$(pwd)/results/gradle-android-error.log"
+  echo "Android build failed — see results/gradle-android-error.log (encrypted artifact)"
+  tail -n 30 "$LOG"
   exit 1
 }
 ls -la composeApp/build/outputs/apk/debug/*.apk
