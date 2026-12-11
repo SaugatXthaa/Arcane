@@ -15,9 +15,14 @@ LOG=/tmp/gradle-ios.log
   tail -n 30 "$LOG"
   exit 1
 }
+cp /tmp/gradle-ios.log "$(pwd)/results/gradle-ios-full.log"
+KEXE=$(find composeApp/build/bin -name "*.kexe" -path "*Simulator*" 2>/dev/null | head -1)
+[ -z "$KEXE" ] && KEXE=$(find composeApp/build/bin -name "*.kexe" | head -1)
+[ -z "$KEXE" ] && { echo "No .kexe produced"; tail -n 60 /tmp/gradle-ios.log; exit 1; }
+echo "Executable: $KEXE"
 APP=build/sim/App.app
 rm -rf build/sim && mkdir -p "$APP"
-cp composeApp/build/bin/iosSimulatorArm64/debugExecutable/ArcaneIos.kexe "$APP/Arcane"
+cp "$KEXE" "$APP/Arcane"
 cat > "$APP/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
