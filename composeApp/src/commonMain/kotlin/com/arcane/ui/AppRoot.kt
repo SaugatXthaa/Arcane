@@ -199,7 +199,9 @@ fun App() {
                                 // You page draws its own large title under the bar
                             }
                             DownloadMiniCard(
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 86.dp),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .navigationBarsPadding() // keep above the system nav bar (B-03)
+                                    .padding(bottom = 86.dp),
                             )
                             WebBottomNav(
                                 modifier = Modifier.align(Alignment.BottomCenter),

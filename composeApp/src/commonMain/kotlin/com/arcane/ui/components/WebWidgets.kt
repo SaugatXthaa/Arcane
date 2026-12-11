@@ -766,7 +766,13 @@ fun WebBottomNav(
         animationSpec = tween(300),
         label = "nav",
     )
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+    // SYSTEM-NAV SAFE (B-03): lift the floating pill above the system navigation
+    // bar. The app runs edge-to-edge (enableEdgeToEdge) and only handled the
+    // status-bar inset, so on 3-button-nav devices (and the iOS home indicator)
+    // the system bar drew straight over the nav labels. navigationBarsPadding()
+    // resolves to the bottom system inset on Android and the home indicator on
+    // iOS; it is 0 where no bottom inset exists, so web-parity layout is kept.
+    Box(modifier.navigationBarsPadding().fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         Row(
             Modifier
                 .graphicsLayer { translationY = offset * 84.dp.toPx() }
