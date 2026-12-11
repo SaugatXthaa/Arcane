@@ -178,7 +178,6 @@ fun ArcanePlayer(
     // drag session
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var lastTapX by remember { mutableFloatStateOf(0f) }
-    var pendingTap by remember { mutableStateOf(false) }
 
     LaunchedEffect(startFullscreen) { if (startFullscreen) enterImmersiveFullscreen() }
 
@@ -351,6 +350,7 @@ fun ArcanePlayer(
                         var pinchBaseDist = 0f
                         var pinchBaseScale = 1f
                         var pinchedSnap = false
+                        var prevCentroid = Offset.Zero
                         var holdJob: Job? = null
 
                         fun cancelHold() {
@@ -361,31 +361,24 @@ fun ArcanePlayer(
                         fun finishTap(posX: Float) {
                             val now = com.arcane.core.store.nowMs()
                             if (now - lastTapAt < 300 && abs(posX - lastTapX) < size.width * 0.35f) {
-                                // second tap of a double-tap — YouTubeOverlay ±N seconds
-                                pendingTap = false
+                                // second tap of a double-tap — undo the first tap's
+                                // controls toggle so the net effect is seek-only
+                                // (YouTube: a double-tap never shows the controls)
                                 lastTapAt = 0
                                 if (!locked && menu == null) {
-                                    val forward = posX > size.width * 0.5f
-                                    doDoubleTap(forward)
+                                    controlsVisible = !controlsVisible
+                                    doDoubleTap(posX > size.width * 0.5f)
                                 }
                             } else {
                                 lastTapAt = now
                                 lastTapX = posX
-                                // arm a delayed single tap so a quick second tap can upgrade it
-                                pendingTap = true
-                                scope.launch {
-                                    delay(300)
-                                    if (pendingTap) {
-                                        pendingTap = false
-                                        if (locked) {
-                                            // taps on a locked screen do nothing (unlock pill handles it)
-                                        } else if (menu != null) {
-                                            menu = null
-                                        } else {
-                                            controlsVisible = !controlsVisible
-                                        }
-                                    }
+                                // instant single tap (meTube isInstantSingleTap)
+                                if (locked) return
+                                if (menu != null) {
+                                    menu = null
+                                    return
                                 }
+                                controlsVisible = !controlsVisible
                             }
                         }
 
@@ -433,6 +426,10 @@ fun ArcanePlayer(
                                         (pressed[0].position.y - pressed[1].position.y).toDouble(),
                                     ).toFloat().coerceAtLeast(1f)
                                     pinchBaseScale = zoomScale
+                                    prevCentroid = Offset(
+                                        (pressed[0].position.x + pressed[1].position.x) / 2f,
+                                        (pressed[0].position.y + pressed[1].position.y) / 2f,
+                                    )
                                 }
                                 val d = kotlin.math.hypot(
                                     (pressed[0].position.x - pressed[1].position.x).toDouble(),
@@ -455,20 +452,23 @@ fun ArcanePlayer(
                                 }
                                 val free = (pinchBaseScale * ratio).coerceIn(1f, MAX_ZOOM)
                                 if (free > 1.01f) {
+                                    // pan follows the centroid delta (PinchZoomLayout zoom-around-fingers)
                                     zoomScale = free
                                     zoomPan = Offset(
-                                        (zoomPan.x + (centroid.x - lastPos.x)).coerceIn(
-                                            -(zoomScale - 1f) * size.width,
-                                            (zoomScale - 1f) * size.width,
+                                        (zoomPan.x + (centroid.x - prevCentroid.x)).coerceIn(
+                                            -(zoomScale - 1f) * size.width / 2f,
+                                            (zoomScale - 1f) * size.width / 2f,
                                         ),
-                                        (zoomPan.y + (centroid.y - lastPos.y)).coerceIn(
-                                            -(zoomScale - 1f) * size.height,
-                                            (zoomScale - 1f) * size.height,
+                                        (zoomPan.y + (centroid.y - prevCentroid.y)).coerceIn(
+                                            -(zoomScale - 1f) * size.height / 2f,
+                                            (zoomScale - 1f) * size.height / 2f,
                                         ),
                                     )
+                                    prevCentroid = centroid
                                 } else {
                                     zoomScale = 1f
                                     zoomPan = Offset.Zero
+                                    prevCentroid = centroid
                                 }
                             } else if (pressed.size == 1) {
                                 val pos = pressed[0].position
