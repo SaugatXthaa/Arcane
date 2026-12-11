@@ -1,9 +1,9 @@
 {
-  "latestVersion": "3.29.0",
-  "latestVersionCode": 50,
+  "latestVersion": "3.30.0",
+  "latestVersionCode": 51,
   "minVersionCode": 1,
-  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.29.0/ARCANE-3.29.0.apk",
-  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.29.0/ARCANE-3.29.0-ios-arm64.ipa",
-  "notes": "3.29.0 - THE ICON BUG IS DEAD: every icon in the app (top bar, bottom nav, player controls, chips, pills, settings) rendered at ~8dp because WebIcon ignored its size parameter; the glyph now sizes and scales exactly like the web (lucide parity). BOTTOM NAV now shows the text labels under the icons (Home/Manga/Schedule/My List/Downloads/You) with the red lens pill, exactly like the web. TOP BAR matches the web logo (36x26 play box + ARCANE wordmark) and 22dp search/bell icons. WATCH PAGE: like/dislike/share/download/comment controls, Audio-Sub / Server-Auto chips and tab pills sized to the web; no more icon-overlapping-text. PLAYER CONTROLS sized to the web (play 26, skip 22, volume/subs/pip/settings 20). HANG PROOF: every network call is capped by a hard coroutine-level wall-clock timeout on BOTH platforms - the manga skeleton-forever and player Starting-playback-forever states can no longer happen; failed resolution now shows an honest Tap-to-retry state. LAUNCHER ICON: text removed on Android and iOS - pure red play-glyph brand mark. Native KMP/Compose app for Android and iOS - no WebView.",
-  "updatedAt": 1797027000000
+  "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.30.0/ARCANE-3.30.0.apk",
+  "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.30.0/ARCANE-3.30.0-ios-arm64.ipa",
+  "notes": "3.30.0 - iOS BUILD FIXED FOR STANDARD XCODE TOOLING: the asset catalog carried an empty Contents.json, which made every standard Xcode / Simulator build fail (actool: 'Unable to parse empty data'), and the Kotlin/Native framework link died with 'Java heap space' at the old 1536m JVM heap; both repaired (valid asset manifest + 1024px app icon, CI-grade 6g heap). BOTTOM NAV no longer hidden behind the Android system navigation bar: the floating glass nav and the download mini card now respect the bottom system inset (3-button and gesture nav) and the iOS home indicator. Verified by the mobile-agent-testers automated campaign: Android build on clean CI runners (3m55s), iOS Simulator build through the standard xcodebuild path (17.6 min), robot crawls across 21 screens on two phones. Manga tab loads sources and chapters (MangaDex / Mangakakalot / Manganato / MangaPill). Native KMP/Compose app for Android and iOS - no WebView.",
+  "updatedAt": 1796947688469
 }
