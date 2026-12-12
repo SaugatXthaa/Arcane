@@ -72,6 +72,7 @@ import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.data.anilist.FuzzyDate
 import com.arcane.data.anilist.Media
 import com.arcane.data.anilist.fetchMedia
+import com.arcane.data.anilist.fetchMediaBatch
 import com.arcane.data.providers.ResolvedServer
 import com.arcane.data.providers.StreamResolver
 import com.arcane.data.providers.nextFallbackServer
@@ -564,11 +565,14 @@ fun WatchScreen(
         }
     }
 
-    // series chain (PREQUEL root → SEQUELs), lazy-loaded when the SERIES tab opens
-    LaunchedEffect(tab, mediaId) {
-        if (tab != "series" || order.isNotEmpty() || orderLoading) return@LaunchedEffect
+    // series chain (PREQUEL root → SEQUELs) — PRELOADED the moment the page's
+    // media is known (not when the SERIES tab opens), so the list is already
+    // there when the user taps the tab. Cached per media for instant reopens.
+    LaunchedEffect(mediaId, media) {
+        if (media == null || order.isNotEmpty() || orderLoading) return@LaunchedEffect
         orderLoading = true
-        order = runCatching { buildWatchOrder(mediaId, media) }.getOrDefault(emptyList())
+        order = orderCache[mediaId] ?: runCatching { buildWatchOrder(mediaId, media) }.getOrDefault(emptyList())
+        if (order.isNotEmpty()) orderCache[mediaId] = order
         orderLoading = false
     }
 
@@ -1199,9 +1203,10 @@ fun WatchScreen(
 
                     // ---------- series tab (renamed from "watch order") ----------
                     // YouTube season-switcher parity: every series of the franchise
-                    // listed as Series 1, Series 2, … — tapping one swaps the page
-                    // to that series so its FULL episode list loads (select season 2
-                    // → all season-2 episodes).
+                    // listed as Season 1, Season 2, … (the TAB itself stays
+                    // "Series" — only the list entries say Season). Tapping one
+                    // swaps the page to that series so its FULL episode list
+                    // loads (select season 2 → all season-2 episodes).
                     if (tab == "series") {
                         if (orderLoading) {
                             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1231,7 +1236,7 @@ fun WatchScreen(
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                             Text(
-                                                "Series ${i + 1}",
+                                                "Season ${i + 1}",
                                                 color = if (isCurrent) arcane.brand else arcane.text,
                                                 fontSize = 15.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -2057,30 +2062,62 @@ private fun VerticalLine() {
     Box(Modifier.width(1.dp).height(28.dp).background(arcane.line))
 }
 
-/** Franchise watch order — walk PREQUELs to the root, then follow SEQUELs. */
+/** Per-media Series-tab cache — a re-opened watch page skips the network. */
+private val orderCache = mutableMapOf<Int, List<Media>>()
+
+/**
+ * Franchise watch order — walk PREQUELs to the root, then follow SEQUELs.
+ * FAST PATH: one batched AniList round-trip per frontier (fetchMediaBatch,
+ * up to 50 ids each) instead of one sequential fetchMedia() per franchise
+ * entry — a 6-series franchise now costs ~2 round-trips instead of ~11.
+ */
 private suspend fun buildWatchOrder(mediaId: Int, self: Media?): List<Media> {
+    val byId = HashMap<Int, Media>()
+    (self ?: runCatching { fetchMedia(mediaId) }.getOrNull())?.let { byId[it.id] = it }
+    if (byId.isEmpty()) return emptyList()
+
+    fun prequelSequelIds(m: Media): Set<Int> = m.relations?.edges.orEmpty()
+        .filter { it.relationType == "PREQUEL" || it.relationType == "SEQUEL" }
+        .mapNotNull { e -> e.node?.id?.takeUnless { id -> id in byId } }
+        .toSet()
+
+    // expand the relation graph with batched queries (≤4 rounds, ≤60 entries)
+    var frontier = byId.values.flatMap { prequelSequelIds(it) }.toSet()
+    var rounds = 0
+    while (frontier.isNotEmpty() && rounds < 4 && byId.size < 60) {
+        val fetched = runCatching { fetchMediaBatch(frontier.toList()) }.getOrDefault(emptyList())
+        if (fetched.isEmpty()) break
+        byId += fetched.associateBy { it.id }
+        frontier = byId.values.flatMap { prequelSequelIds(it) }.toSet()
+        rounds++
+    }
+
+    // same walk shape as before, now over the local graph (single-fetch
+    // fallback only if a hop fell outside a batch window)
     val seen = mutableSetOf(mediaId)
     val chain = mutableListOf<Media>()
     var cur = mediaId
     for (i in 0 until 12) {
-        val m = runCatching { fetchMedia(cur) }.getOrNull() ?: break
+        val m = byId[cur] ?: runCatching { fetchMedia(cur) }.getOrNull() ?: break
         val pre = m.relations?.edges
             ?.firstOrNull { it.relationType == "PREQUEL" && it.node != null && it.node.id !in seen }
             ?.node ?: break
+        val preFull = byId[pre.id] ?: runCatching { fetchMedia(pre.id) }.getOrNull() ?: break
         seen.add(pre.id)
-        chain.add(0, pre)
+        chain.add(0, preFull)
         cur = pre.id
     }
-    val center = self ?: runCatching { fetchMedia(mediaId) }.getOrNull() ?: return emptyList()
+    val center = byId[mediaId] ?: return emptyList()
     chain.add(center)
     cur = mediaId
     for (i in 0 until 40) {
-        val m = runCatching { fetchMedia(cur) }.getOrNull() ?: break
+        val m = byId[cur] ?: runCatching { fetchMedia(cur) }.getOrNull() ?: break
         val seq = m.relations?.edges
             ?.firstOrNull { it.relationType == "SEQUEL" && it.node != null && it.node.id !in seen }
             ?.node ?: break
+        val seqFull = byId[seq.id] ?: runCatching { fetchMedia(seq.id) }.getOrNull() ?: break
         seen.add(seq.id)
-        chain.add(seq)
+        chain.add(seqFull)
         cur = seq.id
     }
     return chain

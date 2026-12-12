@@ -397,7 +397,7 @@ fun HomeScreen(
                         item(key = "hdr_trending") { ShortsSectionHeader(tr("home_trending")) }
                         item(key = "rail_trending") {
                             ShortsGrid(
-                                items = trendingShuffled.take(6).map { m ->
+                                items = trendingShuffled.take(10).map { m ->
                                     ShortsItem(
                                         mediaId = m.id,
                                         episode = 1,
@@ -432,7 +432,7 @@ fun HomeScreen(
                         item(key = "hdr_top") { ShortsSectionHeader(tr("home_top10")) }
                         item(key = "rail_top") {
                             ShortsGrid(
-                                items = h.topRated.take(6).mapIndexed { idx, m ->
+                                items = h.topRated.take(10).mapIndexed { idx, m ->
                                     ShortsItem(
                                         mediaId = m.id,
                                         episode = 1,
@@ -467,7 +467,7 @@ fun HomeScreen(
                         item(key = "hdr_feed") { ShortsSectionHeader(tr("home_new_episodes")) }
                         item(key = "rail_feed") {
                             ShortsGrid(
-                                items = feed.take(6).map { ep ->
+                                items = feed.take(10).map { ep ->
                                     ShortsItem(
                                         mediaId = ep.media.id,
                                         episode = ep.episode,

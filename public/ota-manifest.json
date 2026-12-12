@@ -1,9 +1,9 @@
 {
- "latestVersion": "3.35.0",
- "latestVersionCode": 56,
+ "latestVersion": "3.36.0",
+ "latestVersionCode": 57,
  "minVersionCode": 1,
- "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.35.0/ARCANE-3.35.0.apk",
- "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.35.0/ARCANE-3.35.0-ios-arm64.ipa",
- "notes": "v3.35.0 — everything you reported, fixed:\n\nTAB ALIGNMENT — the Manga, Schedule (calendar) and Downloads tabs opened their titles too far down. Every tab now starts on the exact same top line as Home and Library.\n\nDOWNLOAD PILL — the floating download progress pill that hovered over the tabs while something downloads is gone. Live progress lives in the Downloads tab only.\n\nMANGA — chapter numbers are back (Comick renamed their field, every chapter read \"Chapter —\"). Opening chapters works again: Comick now gates page images for many series, so the reader gained a five-lane resolver (Comick images, payload mirror id, Comick's new get_images endpoint, and a MangaDex title+chapter match) plus search fixed for Comick's new bare-array replies and a Retry button on series errors.\n\nPLAYER SERIES — \"Watch order\" is now \"Series\", moved BEFORE Episodes, listing Series 1, Series 2 ... every series of the franchise. Selecting a series swaps you to it with its FULL episode list (YouTube season-switcher parity; back exits the player instead of stepping through visited series).\n\nSEARCH — YouTube-parity search: clear (X) button in the field, and a full-screen voice search overlay (\"Speak now\" + \"Try saying\" + the big red microphone with live ripples) wired to native SpeechRecognizer on Android and SFSpeechRecognizer on iOS. The home mic opens it directly.",
- "updatedAt": 1797030358802
+ "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.36.0/ARCANE-3.36.0.apk",
+ "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.36.0/ARCANE-3.36.0-ios-arm64.ipa",
+ "notes": "v3.36.0 — everything you reported, fixed:\n\nTRENDING / TOP 10 / NEW EPISODES ABOVE THE TOP — the full-screen shorts feed (Trending, Top 10, New episodes) drew its back pill and section title up inside the status bar. The header now sits below the clock, edge-to-edge gradient intact.\n\n10 CONTENTS PER SHELF — Trending, Top 10 and New episodes showed only 6 cards each; every shelf now shows up to 10 (and the shorts feed behind them has all 10 too).\n\nSEASON NAMES — the player's Series tab list no longer reads Series 1, Series 2 ... it now reads Season 1, Season 2 ... for every series of the franchise. The tab itself is still called Series — only the list entries changed. Selecting Season 2 still swaps you to that series with its full episode list.\n\nSERIES TAB FASTER — the Series list used to wait one network call per franchise entry (a 6-series franchise = 11 sequential round-trips). It now expands the whole franchise with one batched AniList query per round (~2 round-trips), starts loading the moment the player page opens (not when you tap the tab) and is cached for instant re-opens.",
+ "updatedAt": 1797111338985
 }

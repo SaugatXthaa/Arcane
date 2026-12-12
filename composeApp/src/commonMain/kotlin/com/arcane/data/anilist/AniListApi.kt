@@ -2,6 +2,7 @@ package com.arcane.data.anilist
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -386,6 +387,38 @@ suspend fun fetchMedia(id: Int, type: String = "ANIME"): Media? {
     val data = graphql(q, JsonObject(mapOf("id" to JsonPrimitive(id), "type" to JsonPrimitive(typeArg)))) ?: return null
     val m = data["Media"]?.jsonObject ?: return null
     return runCatching { JSON.decodeFromJsonElement(Media.serializer(), m) }.getOrNull()
+}
+
+/**
+ * Batched media fetch — ONE graphql round-trip for up to 50 ids with the lean
+ * fragment (base fields + relations, everything the Series list and the
+ * franchise-chain walk need). Replaces the old per-hop fetchMedia() walks that
+ * made the player's Series tab wait one network call per franchise entry.
+ */
+suspend fun fetchMediaBatch(ids: List<Int>, type: String = "ANIME"): List<Media> {
+    if (ids.isEmpty()) return emptyList()
+    val typeArg = if (type == "MANGA") "MANGA" else "ANIME"
+    val q = """
+      query (${"$"}ids: [Int], ${"$"}type: MediaType) {
+        Page(page: 1, perPage: 50) {
+          media(id_in: ${"$"}ids, type: ${"$"}type) {
+            $MEDIA_BASE
+            relations { edges { relationType node { ... on Media { $MEDIA_BASE } } } }
+          }
+        }
+      }
+    """
+    val data = graphql(
+        q,
+        JsonObject(mapOf(
+            "ids" to JsonArray(ids.map { JsonPrimitive(it) }),
+            "type" to JsonPrimitive(typeArg),
+        )),
+    ) ?: return emptyList()
+    val pageObj = data["Page"]?.jsonObject ?: return emptyList()
+    return pageObj["media"]?.jsonArray?.mapNotNull { e ->
+        runCatching { JSON.decodeFromJsonElement(Media.serializer(), e.jsonObject) }.getOrNull()
+    } ?: emptyList()
 }
 
 /** Light media fetch used by the resolver (resolve.ts mediaLite). */

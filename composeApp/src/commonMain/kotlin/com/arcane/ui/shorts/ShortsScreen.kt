@@ -78,9 +78,12 @@ fun ShortsScreen(
         }
 
         // ---- top chrome: back pill + section title ----
+        // statusBarsPadding keeps the pill BELOW the clock — previously the
+        // Trending/Top 10/New episodes header drew up inside the status bar
         Row(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
