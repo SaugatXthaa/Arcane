@@ -25,7 +25,7 @@ import com.arcane.data.anilist.AiringScheduleEdge
 import com.arcane.data.anilist.fetchWeekSchedule
 import com.arcane.ui.components.dec
 import com.arcane.ui.components.rememberScrollHide
-import com.arcane.ui.components.statusHeaderTop
+import com.arcane.ui.components.statusTitleTop
 import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
@@ -154,16 +154,16 @@ fun ScheduleScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusHeaderTop(), bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTitleTop(), bottom = 96.dp),
         ) {
-            // ---- page title (first scroll item) ----
+            // ---- page title (first scroll item) — same level as Home/Library ----
             item(key = "title") {
                 Text(
                     "Airing schedule",
                     color = arcane.text,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 24.dp, bottom = 20.dp),
+                    modifier = Modifier.padding(bottom = 20.dp),
                 )
             }
 

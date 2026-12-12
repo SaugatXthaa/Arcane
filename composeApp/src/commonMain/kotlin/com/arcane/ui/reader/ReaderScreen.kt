@@ -206,9 +206,19 @@ fun ReaderScreen(
         val urls: List<String> = if (stored.isNotEmpty()) {
             stored
         } else if (args.mangaId.startsWith("comick:")) {
+            // title + chapter number unlock the MangaDex-match fallback lane
+            // (Comick now gates md_images for many series — verified live)
             val comickChapter = com.arcane.data.comick.ComickChapter(hid = chapterId)
-            val fetched = runCatching { com.arcane.data.comick.chapterPages(comickChapter) }.getOrNull()
-            fetched?.map { it.url } ?: emptyList()
+            val knownNum = chapterList.firstOrNull { it.id == chapterId }?.chapter
+                ?: comickChapter.chapter
+            val resolved = runCatching {
+                com.arcane.data.comick.chapterPages(
+                    comickChapter.copy(chapter = knownNum ?: comickChapter.chapter),
+                    fallbackTitle = manga?.title,
+                    fallbackLang = I18n.mangaLangsFor(settings.language).firstOrNull() ?: "en",
+                )
+            }.getOrNull()
+            resolved?.map { it.url } ?: emptyList()
         } else {
             val fetched = runCatching { chapterPages(chapterId) }.getOrNull()
             fetched?.second?.map { it.url } ?: emptyList()

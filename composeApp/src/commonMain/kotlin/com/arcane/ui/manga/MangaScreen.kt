@@ -78,7 +78,7 @@ import com.arcane.data.mangadex.topRatedMangaOrNull
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.rememberScrollHide
-import com.arcane.ui.components.statusHeaderTop
+import com.arcane.ui.components.statusTitleTop
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -345,7 +345,12 @@ internal object MangaDlEngine {
         val list: List<String> = if (entry.mangaId.startsWith("comick:")) {
             runCatching {
                 com.arcane.data.comick.chapterPages(
-                    com.arcane.data.comick.ComickChapter(hid = entry.chapterId),
+                    com.arcane.data.comick.ComickChapter(
+                        hid = entry.chapterId,
+                        chapter = entry.chapter.takeIf { it.isNotBlank() },
+                    ),
+                    fallbackTitle = entry.mangaTitle,
+                    fallbackLang = "en",
                 )
             }.getOrNull()?.map { it.url } ?: emptyList()
         } else {
@@ -646,7 +651,10 @@ fun MangaScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusHeaderTop(), bottom = 96.dp),
+            // title level = status + 14dp (MangaHeader's own vertical padding puts
+            // the 30sp title on the SAME line as Library/Home) — the user asked
+            // for every tab to open its content at the same top level
+            contentPadding = PaddingValues(top = statusTitleTop(), bottom = 96.dp),
         ) {
             item(key = "header") {
                 MangaHeader(incognito = settings.mangaIncognito, lang = lang, onOpenSettings = onOpenSettings)
@@ -844,7 +852,7 @@ fun MangaScreen(
 private fun MangaHeader(incognito: Boolean, lang: String, onOpenSettings: () -> Unit) {
     val arcane = LocalArcaneColors.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1654,14 +1662,14 @@ private fun MangaDetail(
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusHeaderTop(), bottom = 96.dp),
+            contentPadding = PaddingValues(top = statusTitleTop(), bottom = 96.dp),
         ) {
             item(key = "back") {
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(100.dp))
                         .clickable { onBack() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {

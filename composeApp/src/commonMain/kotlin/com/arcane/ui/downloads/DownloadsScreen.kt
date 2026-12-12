@@ -35,7 +35,7 @@ import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
 import com.arcane.ui.components.dec
 import com.arcane.ui.components.rememberScrollHide
-import com.arcane.ui.components.statusHeaderTop
+import com.arcane.ui.components.statusTitleTop
 
 /**
  * Downloads — meTube browse-section-200 parity (meetube
@@ -103,7 +103,7 @@ fun DownloadsScreen(
             state = gridState,
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusHeaderTop(), bottom = 96.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusTitleTop(), bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -113,7 +113,7 @@ fun DownloadsScreen(
                     color = arcane.text,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 24.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
             if (ordered.isEmpty()) {

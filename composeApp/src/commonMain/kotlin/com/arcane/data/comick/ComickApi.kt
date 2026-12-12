@@ -78,14 +78,17 @@ data class ComickPage(val url: String)
 
 private val JSON = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-private suspend fun apiGet(path: String, timeoutMs: Long = 15_000): JsonObject? =
+private suspend fun apiGetAny(path: String, timeoutMs: Long = 15_000): kotlinx.serialization.json.JsonElement? =
     withContext(Dispatchers.Default) {
         val t = runCatching {
             com.arcane.core.net.Http.text("$COMICK_API$path", COMICK_HEADERS, timeoutMs = timeoutMs)
         }.getOrNull() ?: return@withContext null
         // a Cloudflare challenge answers as HTML — not JSON; treat as a dead lane
-        runCatching { JSON.parseToJsonElement(t).jsonObject }.getOrNull()
+        runCatching { JSON.parseToJsonElement(t) }.getOrNull()
     }
+
+private suspend fun apiGet(path: String, timeoutMs: Long = 15_000): JsonObject? =
+    apiGetAny(path, timeoutMs) as? JsonObject
 
 /* ---------------- entry mapping (scancore comickEntry) ---------------- */
 
@@ -226,8 +229,16 @@ private fun searchParams(query: String, page: Int, limit: Int, extra: String?): 
 }
 
 private suspend fun searchPage(query: String, page: Int, limit: Int, extra: String?): List<ComickEntry>? {
-    val data = apiGet(searchParams(query, page, limit, extra)) ?: return null
-    val arr = data["results"]?.jsonArray ?: data["data"]?.jsonArray ?: return null
+    // Comick's search now answers a BARE JSON array (verified live 2026-12:
+    // GET /v1.0/search/?q=.. returns [...] — the old {"results":[..]} envelope
+    // is gone). Accept both shapes so search never dies on the envelope.
+    val data = apiGetAny(searchParams(query, page, limit, extra)) ?: return null
+    val arr = when {
+        data is JsonPrimitive -> null
+        data is kotlinx.serialization.json.JsonArray -> data
+        else -> (data as? JsonObject)?.get("results")?.jsonArray
+            ?: (data as? JsonObject)?.get("data")?.jsonArray
+    } ?: return null
     return parseEntries(arr)
 }
 
@@ -252,21 +263,33 @@ suspend fun search(query: String, page: Int = 1, limit: Int = 30): List<ComickEn
     withContext(Dispatchers.Default) { searchPage(query, page, limit, null) }
 
 suspend fun details(hid: String): ComickEntry? = withContext(Dispatchers.Default) {
-    val data = apiGet("/v1.0/comic/$hid/", timeoutMs = 20_000) ?: return@withContext null
-    val comic = data["comic"] as? JsonObject ?: return@withContext null
-    parseComickEntry(comic)
+    // one free retry — the Cloudflare gate on api.comick.dev answers an HTML
+    // challenge page intermittently, and a single retry clears most of them
+    for (attempt in 1..2) {
+        val data = apiGet("/v1.0/comic/$hid/", timeoutMs = 20_000) ?: continue
+        val comic = data["comic"] as? JsonObject ?: continue
+        parseComickEntry(comic)?.let { return@withContext it }
+    }
+    null
 }
 
 /* ---------------- chapters ---------------- */
 
 private fun parseChapterRow(o: JsonObject): ComickChapter? {
     val hid = objString(o, "hid") ?: return null
+    // Comick renamed the chapter-number field to "chap" (verified live
+    // 2026-12: the /comic/<hid>/chapters rows carry "chap"; the old
+    // "chapter" key is gone) — reading "chapter" made EVERY row render
+    // as "Chapter —" with no number and broke ordering/downloads.
+    val num = objString(o, "chap") ?: objString(o, "chapter")
     return ComickChapter(
         hid = hid,
-        chapter = objString(o, "chapter"),
+        chapter = num,
         volume = objString(o, "vol"),
         title = objString(o, "title"),
         lang = objString(o, "lang") ?: "en",
+        // the list endpoint no longer carries mdid — the per-chapter
+        // payload (/chapter/<hid>/) still does; chapterPages resolves it
         mdid = objString(o, "mdid"),
         group = (o["group_name"] as? kotlinx.serialization.json.JsonArray)
             ?.firstOrNull()?.let { (it as? JsonPrimitive)?.content },
@@ -313,35 +336,95 @@ suspend fun chapters(
 }
 
 /**
- * Page images for one chapter. Priority: a MangaDex mirror (mdid -> at-home
- * flow, the reader ARCANE already has) then Comick's own md_images
- * (meo.comick.pictures). When the payload also carries an mdid that the
- * caller didn't know about, MangaDex is retried before giving up — so every
- * chapter that exists in-app resolves pages (no more "Web only").
+ * Page images for one chapter — FIVE live lanes, first success wins:
+ *  1. a MangaDex mirror known upfront (mdid -> at-home flow)
+ *  2. Comick's own md_images on the /chapter/<hid>/ payload
+ *  3. the payload's mdid (the list endpoint no longer carries it — verified
+ *     live 2026-12) -> MangaDex at-home
+ *  4. Comick's new get_images endpoint (the web reader's own lane:
+ *     GET /chapter/<hid>/get_images)
+ *  5. MangaDex title match: search MangaDex by the series title, find the
+ *     chapter with the same number, read it through at-home — this is what
+ *     rescues series whose Comick pages are gated (md_images empty AND no
+ *     mdid), which read as "manga not working, same error while opening".
  */
-suspend fun chapterPages(chapter: ComickChapter): List<ComickPage>? = withContext(Dispatchers.Default) {
+suspend fun chapterPages(
+    chapter: ComickChapter,
+    fallbackTitle: String? = null,
+    fallbackLang: String = "en",
+): List<ComickPage>? = withContext(Dispatchers.Default) {
     if (!chapter.mdid.isNullOrBlank()) {
         val md = com.arcane.data.mangadex.chapterPages(chapter.mdid)
         if (md != null && md.second.isNotEmpty()) {
             return@withContext md.second.map { ComickPage(it.url) }
         }
     }
-    val data = apiGet("/chapter/${chapter.hid}/", timeoutMs = 20_000) ?: return@withContext null
-    val ch = data["chapter"] as? JsonObject ?: return@withContext null
-    val images = ch["md_images"]?.jsonArray
-    val pages = images?.mapNotNull { e ->
-        val b2 = ((e as? JsonObject)?.get("b2key") as? JsonPrimitive)?.content
-        if (b2.isNullOrBlank()) null else ComickPage("$COMICK_IMAGES/$b2")
-    } ?: emptyList()
-    if (pages.isNotEmpty()) return@withContext pages
-    // Comick also names the MangaDex mirror on the chapter payload — retry
-    // through the at-home flow the reader already trusts
-    val mdid = objString(ch, "mdid")
-    if (!mdid.isNullOrBlank() && mdid != chapter.mdid) {
-        val md = runCatching { com.arcane.data.mangadex.chapterPages(mdid) }.getOrNull()
-        if (md != null && md.second.isNotEmpty()) {
-            return@withContext md.second.map { ComickPage(it.url) }
+    val payload = apiGet("/chapter/${chapter.hid}/", timeoutMs = 20_000)
+    val ch = payload?.get("chapter") as? JsonObject
+
+    // lane 2 — payload md_images
+    if (ch != null) {
+        val images = ch["md_images"]?.jsonArray
+        val pages = images?.mapNotNull { e ->
+            val b2 = ((e as? JsonObject)?.get("b2key") as? JsonPrimitive)?.content
+            if (b2.isNullOrBlank()) null else ComickPage("$COMICK_IMAGES/$b2")
+        } ?: emptyList()
+        if (pages.isNotEmpty()) return@withContext pages
+    }
+
+    // lane 3 — payload mdid -> MangaDex at-home
+    if (ch != null) {
+        val mdid = objString(ch, "mdid")
+        if (!mdid.isNullOrBlank() && mdid != chapter.mdid) {
+            val md = runCatching { com.arcane.data.mangadex.chapterPages(mdid) }.getOrNull()
+            if (md != null && md.second.isNotEmpty()) {
+                return@withContext md.second.map { ComickPage(it.url) }
+            }
         }
     }
-    if (pages.isNotEmpty()) pages else null
+
+    // lane 4 — the web reader's own get_images endpoint (array of {b2key,...})
+    val gi = apiGetAny("/chapter/${chapter.hid}/get_images", timeoutMs = 15_000)
+    val giPages = (gi as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        val b2 = (o["b2key"] as? JsonPrimitive)?.content
+        when {
+            !b2.isNullOrBlank() -> ComickPage("$COMICK_IMAGES/$b2")
+            else -> {
+                val direct = objString(o, "url") ?: objString(o, "gpurl")
+                if (!direct.isNullOrBlank()) ComickPage(direct) else null
+            }
+        }
+    }.orEmpty()
+    if (giPages.isNotEmpty()) return@withContext giPages
+
+    // lane 5 — MangaDex title + chapter-number match
+    val title = fallbackTitle?.takeIf { it.isNotBlank() }
+    if (title != null && !chapter.chapter.isNullOrBlank()) {
+        val wanted = chapter.chapter!!.toFloatOrNull()
+        if (wanted != null) {
+            val hits = runCatching {
+                com.arcane.data.mangadex.searchOrNull(title, limit = 5)
+            }.getOrNull().orEmpty()
+            val wantedLower = title.trim().lowercase()
+            val best = hits.firstOrNull { h ->
+                h.title.trim().lowercase() == wantedLower ||
+                    h.altTitles.any { it.trim().lowercase() == wantedLower }
+            } ?: hits.firstOrNull()
+            if (best != null) {
+                val chs = runCatching {
+                    com.arcane.data.mangadex.chaptersOrNull(best.id, fallbackLang)
+                }.getOrNull().orEmpty()
+                val match = chs.firstOrNull { (it.chapter?.toFloatOrNull()) == wanted }
+                    ?: chs.firstOrNull { (it.chapter?.toFloatOrNull()) == kotlin.math.floor(wanted) }
+                if (match != null) {
+                    val md = com.arcane.data.mangadex.chapterPages(match.id)
+                    if (md != null && md.second.isNotEmpty()) {
+                        return@withContext md.second.map { ComickPage(it.url) }
+                    }
+                }
+            }
+        }
+    }
+    null
 }

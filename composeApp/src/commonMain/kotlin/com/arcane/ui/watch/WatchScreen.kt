@@ -301,10 +301,13 @@ fun WatchScreen(
     episode: Int,
     startAtMs: Long,
     onBack: () -> Unit,
-    onOpenMedia: (Int) -> Unit,        // open another anime's watch page
+    onOpenMedia: (Int) -> Unit,        // open another anime's watch page (new page)
     onOpenDetail: (Int) -> Unit,       // open anime detail
     onOpenSearch: (String) -> Unit,
     onOpenSettings: (String) -> Unit = {},
+    onSwitchSeries: (Int) -> Unit = onOpenMedia, // YouTube season-switch parity:
+    // selecting another series in the SERIES tab swaps the page in place (back
+    // exits the player instead of stepping back through every visited series)
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -315,7 +318,9 @@ fun WatchScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var currentEpisode by remember(mediaId) { mutableIntStateOf(episode.coerceAtLeast(1)) }
     var liked by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
-    var tab by remember { mutableStateOf("episodes") }
+    // keyed by mediaId: switching SERIES (YouTube season switch) lands on the
+    // new series' EPISODES list, never stuck on the tab you switched from
+    var tab by remember(mediaId) { mutableStateOf("episodes") }
     var order by remember(mediaId) { mutableStateOf<List<Media>>(emptyList()) }
     var orderLoading by remember { mutableStateOf(false) }
     var progressMap by remember { mutableStateOf<Map<Int, Pair<Double, Double>>>(emptyMap()) }
@@ -559,9 +564,9 @@ fun WatchScreen(
         }
     }
 
-    // watch-order chain (PREQUEL root → SEQUELs), lazy-loaded on tab open
+    // series chain (PREQUEL root → SEQUELs), lazy-loaded when the SERIES tab opens
     LaunchedEffect(tab, mediaId) {
-        if (tab != "order" || order.isNotEmpty() || orderLoading) return@LaunchedEffect
+        if (tab != "series" || order.isNotEmpty() || orderLoading) return@LaunchedEffect
         orderLoading = true
         order = runCatching { buildWatchOrder(mediaId, media) }.getOrDefault(emptyList())
         orderLoading = false
@@ -1151,13 +1156,14 @@ fun WatchScreen(
                         ActionChip("${t("watch_server")} • ${selected?.label?.takeIf { it.isNotBlank() } ?: "Auto"}", "antenna") { serverSheet = true }
                     }
 
-                    // tab pills
+                    // tab pills — SERIES first (the user asked for Series before
+                    // Episodes, YouTube season-switcher parity)
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        TabPill(t("watch_watch_order"), tab == "series") { tab = "series" }
                         TabPill(t("watch_episodes"), tab == "episodes") { tab = "episodes" }
-                        TabPill(t("watch_watch_order"), tab == "order") { tab = "order" }
                         TabPill(t("watch_more"), tab == "more") { tab = "more" }
                     }
 
@@ -1191,8 +1197,12 @@ fun WatchScreen(
                         }
                     }
 
-                    // ---------- watch order tab ----------
-                    if (tab == "order") {
+                    // ---------- series tab (renamed from "watch order") ----------
+                    // YouTube season-switcher parity: every series of the franchise
+                    // listed as Series 1, Series 2, … — tapping one swaps the page
+                    // to that series so its FULL episode list loads (select season 2
+                    // → all season-2 episodes).
+                    if (tab == "series") {
                         if (orderLoading) {
                             Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 for (i in 0 until 4) {
@@ -1204,7 +1214,7 @@ fun WatchScreen(
                             }
                         } else if (order.isEmpty()) {
                             Text(
-                                "Watch order is not available for this anime yet.",
+                                "Series information is not available for this anime yet.",
                                 color = arcane.text2,
                                 fontSize = 14.sp,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
@@ -1213,12 +1223,29 @@ fun WatchScreen(
                         } else {
                             Column(Modifier.fillMaxWidth()) {
                                 order.forEachIndexed { i, m ->
+                                    val isCurrent = m.id == mediaId
                                     Row(
-                                        Modifier.fillMaxWidth().clickable { onOpenMedia(m.id) }.padding(vertical = 12.dp),
+                                        Modifier.fillMaxWidth().clickable { onSwitchSeries(m.id) }.padding(vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        Text("#${i + 1}", color = arcane.text2, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                "Series ${i + 1}",
+                                                color = if (isCurrent) arcane.brand else arcane.text,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            if (isCurrent) {
+                                                Text(
+                                                    "Now playing",
+                                                    color = arcane.brand,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.padding(top = 2.dp),
+                                                )
+                                            }
+                                        }
                                         Box(
                                             Modifier.size(width = 44.dp, height = 64.dp)
                                                 .clip(RoundedCornerShape(8.dp))
@@ -1234,7 +1261,7 @@ fun WatchScreen(
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 m.title.display(),
-                                                color = arcane.text,
+                                                color = if (isCurrent) arcane.brand else arcane.text,
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 2,
@@ -1247,6 +1274,9 @@ fun WatchScreen(
                                                 fontSize = 12.sp,
                                                 modifier = Modifier.padding(top = 2.dp),
                                             )
+                                        }
+                                        if (!isCurrent) {
+                                            WebIcon("chevron-right", size = 18.dp, color = arcane.text2)
                                         }
                                     }
                                     if (i < order.lastIndex) {

@@ -59,6 +59,7 @@ fun ComicDetailScreen(
     var chs by remember { mutableStateOf<List<ComickChapter>?>(null) }
     var error by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
+    var detailRetry by remember { mutableIntStateOf(0) }
     var descOpen by remember { mutableStateOf(false) }
 
     val seriesId = "comick:$hid"
@@ -67,7 +68,8 @@ fun ComicDetailScreen(
         com.arcane.ui.manga.MangaReaderStore.progressFor("comick:$hid")
     }
 
-    LaunchedEffect(hid) {
+    LaunchedEffect(hid, detailRetry) {
+        error = false
         entry = comickDetails(hid)
         if (entry == null) error = true
     }
@@ -178,6 +180,18 @@ fun ComicDetailScreen(
                         "Comick's catalogue is unreachable right now.",
                         color = arcane.text2, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        "Retry",
+                        color = arcane.brandText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(arcane.brand)
+                            .clickable { detailRetry++ }
+                            .padding(horizontal = 22.dp, vertical = 10.dp),
                     )
                 }
             }

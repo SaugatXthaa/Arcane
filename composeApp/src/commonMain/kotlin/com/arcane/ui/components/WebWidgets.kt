@@ -453,6 +453,21 @@ fun statusHeaderTop(): androidx.compose.ui.unit.Dp {
     return status + 58.dp
 }
 
+/**
+ * Title level used by every tab screen that draws its own big page title
+ * (Manga / Schedule / Downloads). The user asked for those tabs to line up
+ * with Home and Library: Library's PageHeader starts its 30sp title at
+ * status inset + 14.dp — this returns exactly that baseline, so all six
+ * tabs open their first content on the same horizontal level.
+ */
+@Composable
+fun statusTitleTop(): androidx.compose.ui.unit.Dp {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val status = androidx.compose.foundation.layout.WindowInsets.statusBars
+        .getTop(density).let { with(density) { it.toDp() } }
+    return status + 14.dp
+}
+
 /** Round cover avatar with letter fallback (web CoverAvatar). */
 @Composable
 fun CoverAvatar(url: String, size: Dp = 36.dp, onClick: (() -> Unit)? = null) {

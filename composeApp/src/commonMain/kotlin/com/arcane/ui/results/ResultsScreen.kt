@@ -2,6 +2,11 @@
 
 package com.arcane.ui.results
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -225,6 +231,7 @@ private fun labelOf(options: List<Pair<String, String>>, id: String): String =
 fun ResultsScreen(
     initialQuery: String,
     initialGenre: String,
+    startInVoice: Boolean = false,
     onBack: () -> Unit,
     onOpenWatch: (Int, Int) -> Unit,
     onOpenDetail: (Int) -> Unit,
@@ -251,7 +258,19 @@ fun ResultsScreen(
     var showExplore by remember { mutableStateOf(initialGenre.isNotBlank()) }
     var inputFocused by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(loadSearchHistory()) }
+    // YouTube voice-search state machine: the full-screen "Speak now" overlay
+    // owns recognition — partial text feeds the field, a final result submits
+    var voiceOpen by remember { mutableStateOf(startInVoice) }
     var listening by remember { mutableStateOf(false) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var voicePartial by remember { mutableStateOf("") }
+    // "Try saying" example (YouTube shows one suggestion under Speak now)
+    val voiceSuggestion = remember {
+        listOf(
+            "One Piece", "Attack on Titan", "Demon Slayer", "Solo Leveling",
+            "Death Note", "Jujutsu Kaisen", "Spy x Family",
+        ).random()
+    }
     var exploreTop by remember { mutableStateOf<List<Media>?>(null) }
     var exploreMovies by remember { mutableStateOf<List<Media>?>(null) }
 
@@ -297,23 +316,43 @@ fun ResultsScreen(
     }
 
     fun startVoice() {
-        if (listening) {
-            voice.stop()
+        voiceError = null
+        voicePartial = ""
+        if (!voice.isAvailable) {
+            voiceError = "Voice search is not available on this device"
+            voiceOpen = true
             listening = false
             return
         }
-        if (!voice.isAvailable) return
+        voiceOpen = true
         listening = true
         voice.start { result ->
             when {
-                result.error != null -> listening = false
-                result.partial -> query = result.text
+                result.error != null -> {
+                    listening = false
+                    voiceError = result.error
+                }
+                result.partial -> {
+                    voicePartial = result.text
+                    query = result.text
+                }
                 else -> {
                     listening = false
-                    if (result.text.isNotBlank()) submit(result.text)
+                    voicePartial = result.text
+                    if (result.text.isNotBlank()) {
+                        voiceOpen = false
+                        submit(result.text)
+                    } else {
+                        voiceError = "No speech detected — try again"
+                    }
                 }
             }
         }
+    }
+
+    fun stopVoice() {
+        runCatching { voice.stop() }
+        listening = false
     }
 
     // results loader — re-runs on any filter change (web useEffect(load))
@@ -369,6 +408,13 @@ fun ResultsScreen(
 
     val isMangaScope = scope == "manga" || scope == "manhwa"
 
+    // start-in-voice (top-bar mic) launches the overlay recognition on entry;
+    // leaving the screen always stops the recognizer
+    LaunchedEffect(Unit) { if (startInVoice) startVoice() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { stopVoice() }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -418,7 +464,23 @@ fun ResultsScreen(
                             }
                         },
                     )
-                    // voice mic
+                    // clear (X) — YouTube parity: appears as soon as there is text
+                    if (query.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    query = ""
+                                    submitted = ""
+                                    page = 1
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WebIcon("x", size = 18.dp, color = arcane.text2)
+                        }
+                    }
+                    // voice mic — opens the full-screen "Speak now" overlay
                     Box(
                         Modifier
                             .size(34.dp)
@@ -453,14 +515,7 @@ fun ResultsScreen(
                         .padding(horizontal = 16.dp, vertical = 9.dp),
                 )
             }
-            if (listening) {
-                Text(
-                    "Listening…",
-                    color = arcane.red,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                )
-            }
+            // (voice feedback lives in the full-screen overlay — YouTube parity)
 
             // ---- history suggestions (focused + empty input) ----
             if (inputFocused && query.isEmpty() && history.isNotEmpty()) {
@@ -646,6 +701,157 @@ fun ResultsScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // ---- full-screen voice search overlay (YouTube "Speak now" parity) ----
+        if (voiceOpen) {
+            VoiceSearchOverlay(
+                listening = listening,
+                errorText = voiceError,
+                partialText = voicePartial,
+                suggestion = voiceSuggestion,
+                onClose = {
+                    stopVoice()
+                    voiceOpen = false
+                },
+                onMicTap = {
+                    if (listening) {
+                        // tap while listening: stop (YouTube keeps you on the
+                        // overlay until you speak or tap again) — keep partial
+                        stopVoice()
+                    } else {
+                        startVoice()
+                    }
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Voice search overlay — 1:1 YouTube design (IMG: black screen, "×" top-left,
+ * grey "Speak now" headline, "Try saying" + one example query, and the big
+ * RED microphone button bottom-center inside a white ring with animated
+ * concentric ripples while listening). Recognition runs through the native
+ * SpeechRecognizer contract (Android SpeechRecognizer / iOS SFSpeechRecognizer).
+ */
+@Composable
+private fun VoiceSearchOverlay(
+    listening: Boolean,
+    errorText: String?,
+    partialText: String,
+    suggestion: String,
+    onClose: () -> Unit,
+    onMicTap: () -> Unit,
+) {
+    val arcane = LocalArcaneColors.current
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(if (arcane.isDark) Color(0xF6000000) else Color(0xF6101010)),
+    ) {
+        // close (×) — top-left, 44dp touch target
+        Box(
+            Modifier
+                .padding(start = 6.dp, top = 6.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable { onClose() },
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon("x", size = 22.dp, color = arcane.text)
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(bottom = 40.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // headline: Speak now / partial transcript / error
+            val headline = when {
+                !errorText.isNullOrBlank() -> errorText
+                partialText.isNotBlank() -> partialText
+                else -> "Speak now"
+            }
+            Text(
+                headline,
+                color = if (!errorText.isNullOrBlank()) arcane.red else arcane.text2,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 40.dp),
+            )
+            // Try saying + example (hidden once speech is heard)
+            if (errorText.isNullOrBlank() && partialText.isBlank()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 26.dp)) {
+                    Text("Try saying", color = arcane.text2, fontSize = 13.sp)
+                    Text(
+                        "\u201C$suggestion\u201D",
+                        color = arcane.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // bottom: big red mic inside a white ring + ripples (YouTube parity)
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (listening) {
+                val transition = rememberInfiniteTransition(label = "voice-ripple")
+                repeat(3) { ring ->
+                    val progress: Float by transition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(2100, delayMillis = ring * 700),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "voice-ripple-$ring",
+                    )
+                    Box(
+                        Modifier
+                            .size(112.dp)
+                            .scale(1f + progress * 1.15f)
+                            .clip(CircleShape)
+                            .border(
+                                width = (1.5 * (1f - progress)).dp.coerceAtLeast(0.4.dp),
+                                color = arcane.text.copy(alpha = 0.45f * (1f - progress)),
+                                shape = CircleShape,
+                            ),
+                    )
+                }
+            }
+            // white ring
+            Box(
+                Modifier
+                    .size(124.dp)
+                    .clip(CircleShape)
+                    .border(3.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                // red mic button
+                Box(
+                    Modifier
+                        .size(108.dp)
+                        .clip(CircleShape)
+                        .background(arcane.red)
+                        .clickable { onMicTap() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WebIcon("mic", size = 46.dp, color = Color.White, filled = true)
                 }
             }
         }

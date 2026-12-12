@@ -60,7 +60,7 @@ sealed class Route {
     data class DetailRoute(val mediaId: Int) : Route()
     data object HistoryRoute : Route()
     data object ProfileRoute : Route()
-    data class ResultsRoute(val query: String = "", val genre: String = "") : Route()
+    data class ResultsRoute(val query: String = "", val genre: String = "", val voice: Boolean = false) : Route()
     data class ShortsRoute(val items: List<ShortsItem>, val startIndex: Int, val section: String) : Route()
     data class SettingsRoute(val page: String) : Route()
     data class ComicRoute(val hid: String) : Route()
@@ -90,8 +90,17 @@ fun App() {
         val tab = remember { mutableStateOf("home") }
 
         fun openWatch(mediaId: Int, ep: Int = 1, startAtMs: Long = 0) = push(Route.WatchRoute(WatchArgs(mediaId, ep, startAtMs)))
+        // YouTube season-switch parity: selecting another SERIES swaps the
+        // current watch page in place (back exits the player instead of
+        // stepping back through every visited series)
+        fun openWatchReplace(mediaId: Int, ep: Int = 1, startAtMs: Long = 0) {
+            if (backStack.isNotEmpty()) backStack.removeAt(backStack.lastIndex)
+            backStack.add(Route.WatchRoute(WatchArgs(mediaId, ep, startAtMs)))
+        }
         fun openReader(mangaId: String, chapterId: String, page: Int = 0) = push(Route.ReaderRoute(ReaderArgs(mangaId, chapterId, page)))
-        fun openSearch(query: String = "", voice: Boolean = false) = push(Route.ResultsRoute(query))
+        // voice=true opens the YouTube-style full-screen "Speak now" voice
+        // search overlay (mic in the top bar and on the search page)
+        fun openSearch(query: String = "", voice: Boolean = false) = push(Route.ResultsRoute(query, voice = voice))
 
         CompositionLocalProvider(LocalToast provides toast) {
             Box(Modifier.fillMaxSize().background(com.arcane.core.theme.LocalArcaneColors.current.bg)) {
@@ -113,6 +122,7 @@ fun App() {
                             onOpenDetail = { id -> openWatch(id, 1) },
                             onOpenSearch = { q -> openSearch(q) },
                             onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
+                            onSwitchSeries = { id -> openWatchReplace(id, 1) },
                         )
                     }
                     top is Route.ShortsRoute -> {
@@ -149,6 +159,7 @@ fun App() {
                         ResultsScreen(
                             initialQuery = top.query,
                             initialGenre = top.genre,
+                            startInVoice = top.voice,
                             onBack = { pop() },
                             onOpenWatch = { id, ep -> openWatch(id, ep) },
                             onOpenDetail = { id -> push(Route.DetailRoute(id)) },
@@ -233,11 +244,10 @@ fun App() {
                             if (tab.value == "you") {
                                 // You page draws its own large title under the bar
                             }
-                            DownloadMiniCard(
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                                    .navigationBarsPadding() // keep above the system nav bar (B-03)
-                                    .padding(bottom = 86.dp),
-                            )
+                            // (the old DownloadMiniCard floating pill was removed —
+                            //  the user asked for no download pill floating over
+                            //  the tabs while a download runs; live progress lives
+                            //  in the Downloads tab itself)
                             WebBottomNav(
                                 modifier = Modifier.align(Alignment.BottomCenter),
                                 currentId = tab.value,
@@ -404,64 +414,11 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
     }
 }
 
-/** Download mini card — live progress of the active download (web DownloadMini). */
+/** Download mini card — REMOVED: the user asked to not float a download
+ *  progress pill over the tabs while something downloads. Live progress
+ *  lives in the Downloads tab only. No-op stub keeps old references safe. */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun DownloadMiniCard(modifier: Modifier = Modifier) {
-    val arcane = LocalArcaneColors.current
-    val items by com.arcane.downloads.DownloadManager.items.collectAsState()
-    val active = items.firstOrNull { it.state == "downloading" || it.state == "queued" } ?: return
-    val toast = LocalToast.current
-    val stage = when (active.state) {
-        "queued" -> "Starting download"
-        "downloading" -> "Downloading"
-        else -> "Preparing download"
-    }
-    val mb = active.bytesDownloaded / (1024.0 * 1024.0)
-    val total = active.bytesTotal / (1024.0 * 1024.0)
-    val sizeLine = if (total > 0) " • ${dec(mb, 1)} / ${dec(total, 1)} MB" else ""
-    Row(
-        modifier
-            .fillMaxWidth(0.94f)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-            .background(if (arcane.isDark) Color(0xC71C1C1C) else Color(0xC7FAFAFA))
-            .border(0.5.dp, arcane.line, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        com.arcane.ui.components.CoverAvatar(active.cover, size = 44.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row {
-                Text(
-                    "${active.title} • EP${active.episode}",
-                    color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("${active.progressPct.toInt()}%", color = arcane.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text("$stage$sizeLine", color = arcane.text.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
-            Spacer(Modifier.height(4.dp))
-            Box(
-                Modifier.fillMaxWidth().height(3.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
-                    .background(arcane.text.copy(alpha = 0.25f))
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(maxOf(0.02f, active.progressPct / 100f)).fillMaxHeight()
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).background(arcane.text)
-                )
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                .clickable {
-                    com.arcane.downloads.DownloadManager.remove(active)
-                    toast.show("Download canceled")
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            WebIcon("x", size = 16.dp, color = arcane.text2)
-        }
-    }
+    // intentionally empty — the floating download pill is gone
 }
