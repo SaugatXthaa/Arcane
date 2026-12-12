@@ -418,11 +418,12 @@ fun ResultsScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(arcane.bg)
+            .background(Color.Black) // YouTube search parity: FULL BLACK screen
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         Column(Modifier.fillMaxSize()) {
-            // ---- header: search bar row (NOT PageHeader — route owns its chrome) ----
+            // ---- header: back arrow + rounded field with the VOICE MIC in it
+            // (YouTube search parity IMG_6465 — nothing else on the top row) ----
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -431,15 +432,14 @@ fun ResultsScreen(
                     Modifier.size(40.dp).clip(CircleShape).clickable { onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    WebIcon("chevron-left", size = 24.dp, color = arcane.text)
+                    WebIcon("chevron-left", size = 24.dp, color = Color.White)
                 }
                 Row(
                     Modifier
                         .weight(1f)
                         .height(42.dp)
                         .clip(RoundedCornerShape(100.dp))
-                        .background(arcane.chipBg.copy(alpha = 0.24f))
-                        .border(0.5.dp, arcane.line, RoundedCornerShape(100.dp))
+                        .background(Color(0xFF272727))
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -447,8 +447,8 @@ fun ResultsScreen(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = arcane.text, fontSize = 15.sp),
-                        cursorBrush = SolidColor(arcane.text),
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { submit(query) }),
                         modifier = Modifier
@@ -458,13 +458,15 @@ fun ResultsScreen(
                         decorationBox = { inner ->
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                 if (query.isEmpty()) {
-                                    Text(PLACEHOLDER, color = arcane.text2, fontSize = 15.sp, maxLines = 1)
+                                    Text(PLACEHOLDER, color = Color(0x90FFFFFF), fontSize = 15.sp, maxLines = 1)
                                 }
                                 inner()
                             }
                         },
                     )
-                    // clear (X) — YouTube parity: appears as soon as there is text
+                    // trailing icon — YouTube parity: the VOICE MIC when the
+                    // field is empty, the clear X once there is text. The
+                    // keyboard's search key submits (no extra submit button).
                     if (query.isNotEmpty()) {
                         Box(
                             Modifier
@@ -477,10 +479,9 @@ fun ResultsScreen(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            WebIcon("x", size = 18.dp, color = arcane.text2)
+                            WebIcon("x", size = 18.dp, color = Color(0xB3FFFFFF))
                         }
                     }
-                    // voice mic — opens the full-screen "Speak now" overlay
                     Box(
                         Modifier
                             .size(34.dp)
@@ -488,32 +489,29 @@ fun ResultsScreen(
                             .clickable { startVoice() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        WebIcon("mic", size = 20.dp, color = if (listening) arcane.red else arcane.text2)
-                    }
-                    // submit
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(arcane.surface)
-                            .clickable { submit(query) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WebIcon("search", size = 20.dp, color = arcane.text)
+                        WebIcon("mic", size = 20.dp, color = if (listening) arcane.red else Color.White, filled = true)
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Filters",
-                    color = arcane.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(arcane.surface)
-                        .clickable { filtersOpen = !filtersOpen }
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                )
+            }
+            // Filters — YouTube shows filter chips only AFTER a search; the
+            // pill moved here off the top row so the header stays 1:1 clean
+            if (submitted.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(Color(0xFF272727))
+                            .clickable { filtersOpen = !filtersOpen }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WebIcon("sliders-horizontal", size = 14.dp, color = Color(0xB3FFFFFF))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Filters", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
             }
             // (voice feedback lives in the full-screen overlay — YouTube parity)
 
@@ -731,10 +729,11 @@ fun ResultsScreen(
 }
 
 /**
- * Voice search overlay — 1:1 YouTube design (IMG: black screen, "×" top-left,
- * grey "Speak now" headline, "Try saying" + one example query, and the big
- * RED microphone button bottom-center inside a white ring with animated
- * concentric ripples while listening). Recognition runs through the native
+ * Voice search overlay — 1:1 YouTube design (reference IMG_6466): FULL BLACK
+ * screen, "×" top-left below the status bar, grey "Speak now" headline at the
+ * TOP-LEFT under the ×, "Try saying" + one example query at the BOTTOM-LEFT,
+ * and the big RED microphone button bottom-center with animated concentric
+ * ripples while listening. Recognition runs through the native
  * SpeechRecognizer contract (Android SpeechRecognizer / iOS SFSpeechRecognizer).
  */
 @Composable
@@ -750,9 +749,10 @@ private fun VoiceSearchOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            .background(if (arcane.isDark) Color(0xF6000000) else Color(0xF6101010)),
+            .background(Color(0xFF000000))
+            .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        // close (×) — top-left, 44dp touch target
+        // close (×) — top-left, 44dp touch target (reference: × sits at the top)
         Box(
             Modifier
                 .padding(start = 6.dp, top = 6.dp)
@@ -761,52 +761,53 @@ private fun VoiceSearchOverlay(
                 .clickable { onClose() },
             contentAlignment = Alignment.Center,
         ) {
-            WebIcon("x", size = 22.dp, color = arcane.text)
+            WebIcon("x", size = 22.dp, color = Color.White)
         }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(bottom = 40.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // headline: Speak now / partial transcript / error
-            val headline = when {
-                !errorText.isNullOrBlank() -> errorText
-                partialText.isNotBlank() -> partialText
-                else -> "Speak now"
-            }
-            Text(
-                headline,
-                color = if (!errorText.isNullOrBlank()) arcane.red else arcane.text2,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Normal,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 40.dp),
-            )
-            // Try saying + example (hidden once speech is heard)
-            if (errorText.isNullOrBlank() && partialText.isBlank()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 26.dp)) {
-                    Text("Try saying", color = arcane.text2, fontSize = 13.sp)
-                    Text(
-                        "\u201C$suggestion\u201D",
-                        color = arcane.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
+        // headline: Speak now / partial transcript / error — TOP-LEFT under
+        // the ×, exactly where the reference places "Speak now"
+        val headline = when {
+            !errorText.isNullOrBlank() -> errorText
+            partialText.isNotBlank() -> partialText
+            else -> "Speak now"
+        }
+        Text(
+            headline,
+            color = if (!errorText.isNullOrBlank()) arcane.red else Color(0x99FFFFFF),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Normal,
+            textAlign = TextAlign.Start,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 18.dp, top = 62.dp, end = 40.dp),
+        )
+
+        // Try saying + example — BOTTOM-LEFT above the mic (reference parity),
+        // hidden once speech is heard
+        if (errorText.isNullOrBlank() && partialText.isBlank()) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 18.dp, bottom = 170.dp, end = 60.dp),
+            ) {
+                Text("Try saying", color = Color(0x99FFFFFF), fontSize = 13.sp)
+                Text(
+                    "\u201C$suggestion\u201D",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
         }
 
-        // bottom: big red mic inside a white ring + ripples (YouTube parity)
+        // bottom-center: big red mic + concentric ripples while listening
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 48.dp),
+                .padding(bottom = 56.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (listening) {
@@ -823,36 +824,27 @@ private fun VoiceSearchOverlay(
                     )
                     Box(
                         Modifier
-                            .size(112.dp)
-                            .scale(1f + progress * 1.15f)
+                            .size(104.dp)
+                            .scale(1f + progress * 1.25f)
                             .clip(CircleShape)
                             .border(
                                 width = (1.5 * (1f - progress)).dp.coerceAtLeast(0.4.dp),
-                                color = arcane.text.copy(alpha = 0.45f * (1f - progress)),
+                                color = Color.White.copy(alpha = 0.35f * (1f - progress)),
                                 shape = CircleShape,
                             ),
                     )
                 }
             }
-            // white ring
+            // red mic button (reference: red circle, white mic glyph)
             Box(
                 Modifier
-                    .size(124.dp)
+                    .size(96.dp)
                     .clip(CircleShape)
-                    .border(3.dp, Color.White, CircleShape),
+                    .background(Color(0xFFE50914))
+                    .clickable { onMicTap() },
                 contentAlignment = Alignment.Center,
             ) {
-                // red mic button
-                Box(
-                    Modifier
-                        .size(108.dp)
-                        .clip(CircleShape)
-                        .background(arcane.red)
-                        .clickable { onMicTap() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WebIcon("mic", size = 46.dp, color = Color.White, filled = true)
-                }
+                WebIcon("mic", size = 42.dp, color = Color.White, filled = true)
             }
         }
     }

@@ -122,6 +122,9 @@ fun ScheduleScreen(
     var items by remember { mutableStateOf<List<AiringScheduleEdge>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
+    // per-day cache — switching back to a day already viewed this session is
+    // instant (no blackout, no reload); fresh data still loads behind it
+    val dayCache = remember { mutableMapOf<LocalDate, List<AiringScheduleEdge>>() }
 
     val stripDays = remember(today) { (-7..7).map { today.plus(it, DateTimeUnit.DAY) } }
     val stripState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -140,14 +143,28 @@ fun ScheduleScreen(
         }
     }
 
-    // SCHEDULE DAY WINDOW: [02:00 local, next-day 02:00 local) — epoch SECONDS
+    // SCHEDULE DAY WINDOW: [02:00 local, next-day 02:00 local) — epoch SECONDS.
+    // Cancellation-safe: runCatching used to catch the CancellationException
+    // thrown when the user switches tabs/days mid-load and surface it as the
+    // red "The coroutine scope left the composition" error on EVERY day.
+    // Revisited days render from the cache instantly, then refresh in place.
     LaunchedEffect(selected) {
-        items = null
+        items = dayCache[selected]
         error = null
         val (from, to) = scheduleWindow(selected, tz)
-        runCatching { fetchWeekSchedule(from, to) }
-            .onSuccess { items = it.sortedBy { e -> e.airingAt } }
-            .onFailure { error = it.message ?: "Failed to load schedule" }
+        try {
+            val fresh = fetchWeekSchedule(from, to).sortedBy { e -> e.airingAt }
+            dayCache[selected] = fresh
+            items = fresh
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // screen left composition or day switched — never an error
+        } catch (e: Throwable) {
+            // honest failure only when there is nothing cached to show
+            if (items == null) {
+                error = e.message?.takeIf { m -> m.isNotBlank() && !m.contains("coroutine", ignoreCase = true) }
+                    ?: "Couldn't load the schedule — check your connection and try again."
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize().background(arcane.bg)) {

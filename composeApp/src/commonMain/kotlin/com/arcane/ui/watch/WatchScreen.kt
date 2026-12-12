@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -91,7 +92,6 @@ import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.PillButton
 import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
-import com.arcane.ui.components.WebTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -100,14 +100,15 @@ import kotlin.math.roundToInt
 
 /**
  * Watch page — 1:1 port of the web app/watch/page.tsx (YouTube watch-page
- * parity): WebTopBar, player area ("Starting playback…" cover state + glass
- * back chevron), title/info strip opening the description sheet, action row
- * (avatar + SaveToList + like/dislike/share/download/comments), Audio/Server
- * chips, Episodes / Watch order / More like this tabs, local comments,
- * go-to-top pill and the Audio/Server/Download/Share/Episode-options/
- * Description sheets. Server resolution mirrors the page's wave merging
- * (9s/22s/38s pickups, auto-pick via pickPreferredServer, playback-error
- * fallback via nextFallbackServer).
+ * parity): NO top bar while content plays (player starts right below the
+ * status bar on a black strip), player area ("Starting playback…" cover
+ * state + glass back chevron), title/info strip opening the description
+ * sheet, action row (avatar + SaveToList + like/dislike/share/download/
+ * comments), Audio/Server chips, Episodes / Watch order / More like this
+ * tabs, local comments, go-to-top pill and the Audio/Server/Download/Share/
+ * Episode-options/Description sheets. Server resolution mirrors the page's
+ * wave merging (9s/22s/38s pickups, auto-pick via pickPreferredServer,
+ * playback-error fallback via nextFallbackServer).
  */
 
 /* ---------------- helpers (web lib/format.ts + lib/anilist.ts ports) ---------------- */
@@ -969,14 +970,16 @@ fun WatchScreen(
             }
         } else {
         Column(Modifier.fillMaxSize()) {
-            WebTopBar(
-                visible = true,
-                onOpenSearch = { onOpenSearch("") },
-                onOpenVoice = { onOpenSearch("") },
-            )
-
-            // ---------- player area ----------
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            // ---------- player area — YouTube watch parity (IMG reference):
+            // NO brand top bar while content plays; the video starts right
+            // below the status bar with a black strip above it ----------
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.Black)
+                    .statusBarsPadding(),
+            ) {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 if (selected != null) {
                     ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
                 } else {
@@ -1044,6 +1047,7 @@ fun WatchScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     WebIcon("chevron-left", size = 22.dp, color = Color.White)
+                }
                 }
             }
 

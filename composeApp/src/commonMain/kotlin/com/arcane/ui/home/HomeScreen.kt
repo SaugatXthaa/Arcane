@@ -133,6 +133,7 @@ fun HomeScreen(
     onOpenDetail: (Int) -> Unit,
     onOpenShorts: (items: List<ShortsItem>, startIndex: Int, section: String) -> Unit,
     onScrollHide: (Boolean) -> Unit,   // report top-bar hide state (AppRoot chrome)
+    scrollToTopTick: Int = 0,          // logo tap → fast scroll back to the top
 ) {
     val arcane = LocalArcaneColors.current
     val settings = Settings.current
@@ -183,6 +184,27 @@ fun HomeScreen(
     }
 
     LaunchedEffect(refreshTick) { loadAll() }
+
+    // BACK-NAVIGATION POLICY — the home screen stays composed under route
+    // overlays (AppRoot), so returning from a video/shorts/detail shows the
+    // SAME previous content with no blackout and no reload. The feed only
+    // refreshes on a fixed 10-minute cadence (never on back) — and every
+    // refresh re-shuffles Trending/Popular, so each refresh shows different
+    // contents. Manual pull-to-refresh does the same reshuffle on demand.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(10 * 60 * 1000L)
+            refreshing = true
+            refreshTick++
+        }
+    }
+
+    // logo tap (top bar) → fast scroll back to the first content
+    LaunchedEffect(scrollToTopTick) {
+        if (scrollToTopTick > 0) {
+            runCatching { listState.animateScrollToItem(0) }
+        }
+    }
 
     fun loadMore() {
         if (moreLoading || chip != "All") return

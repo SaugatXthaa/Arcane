@@ -564,6 +564,7 @@ fun WebTopBar(
     visible: Boolean,
     onOpenSearch: () -> Unit,
     onOpenVoice: () -> Unit,
+    onLogoTap: () -> Unit = {},
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -623,9 +624,10 @@ fun WebTopBar(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // logo — MeeTube-style circular glass pill wrapping the brand mark
+            // logo — MeeTube-style circular glass pill wrapping the brand mark.
+            // Tap = fast scroll back to the top of the feed (YouTube logo parity).
             Row(
-                Modifier.clickable { }.padding(horizontal = 4.dp),
+                Modifier.clickable { onLogoTap() }.padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(

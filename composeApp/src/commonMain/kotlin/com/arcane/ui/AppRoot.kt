@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,160 +105,47 @@ fun App() {
         fun openSearch(query: String = "", voice: Boolean = false) = push(Route.ResultsRoute(query, voice = voice))
 
         CompositionLocalProvider(LocalToast provides toast) {
+            // logo tap → fast scroll the home feed back to the very top
+            var homeScrollTopTick by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxSize().background(com.arcane.core.theme.LocalArcaneColors.current.bg)) {
-                val top = backStack.lastOrNull()
-                when {
-                    top is Route.OfflineRoute -> {
-                        OfflinePlayerScreen(item = top.item, onBack = { pop() })
-                    }
-                    top is Route.ReaderRoute -> {
-                        ReaderScreen(args = top.args, onBack = { pop() })
-                    }
-                    top is Route.WatchRoute -> {
-                        WatchScreen(
-                            mediaId = top.args.mediaId,
-                            episode = top.args.episode,
-                            startAtMs = top.args.startAtMs,
-                            onBack = { pop() },
-                            onOpenMedia = { id -> openWatch(id, 1) },
-                            onOpenDetail = { id -> openWatch(id, 1) },
-                            onOpenSearch = { q -> openSearch(q) },
-                            onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
-                            onSwitchSeries = { id -> openWatchReplace(id, 1) },
-                        )
-                    }
-                    top is Route.ShortsRoute -> {
-                        ShortsScreen(
-                            items = top.items,
-                            startIndex = top.startIndex,
-                            section = top.section,
-                            onBack = { pop() },
-                            onWatch = { id, ep -> openWatch(id, ep) },
-                            onDetail = { id -> push(Route.DetailRoute(id)) },
-                        )
-                    }
-                    top is Route.DetailRoute -> {
-                        DetailScreen(
-                            mediaId = top.mediaId,
-                            onBack = { pop() },
-                            onOpenWatch = { id, ep -> openWatch(id, ep) },
-                        )
-                    }
-                    top is Route.HistoryRoute -> {
-                        HistoryScreen(
-                            onBack = { pop() },
-                            onOpenWatch = { id, ep -> openWatch(id, ep) },
-                            onOpenProfile = { push(Route.ProfileRoute) },
-                        )
-                    }
-                    top is Route.ProfileRoute -> {
-                        ProfileScreen(
-                            onBack = { pop() },
-                            onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
-                        )
-                    }
-                    top is Route.ResultsRoute -> {
-                        ResultsScreen(
-                            initialQuery = top.query,
-                            initialGenre = top.genre,
-                            startInVoice = top.voice,
-                            onBack = { pop() },
-                            onOpenWatch = { id, ep -> openWatch(id, ep) },
-                            onOpenDetail = { id -> push(Route.DetailRoute(id)) },
-                            onOpenManga = { id -> openReader(id, "") },
-                        )
-                    }
-                    top is Route.ComicRoute -> {
-                        ComicDetailScreen(
-                            hid = top.hid,
-                            onBack = { pop() },
-                            onOpenReader = { seriesId, chapterId -> openReader(seriesId, chapterId) },
-                        )
-                    }
-                    top is Route.SettingsRoute -> {
-                        SettingsPageScreen(
-                            page = top.page,
-                            onBack = { pop() },
-                            onOpenPage = { p -> push(Route.SettingsRoute(p)) },
-                            onOpenHistory = { push(Route.HistoryRoute) },
-                            onOpenProfile = { push(Route.ProfileRoute) },
-                        )
-                    }
-                    else -> {
-                        // ---- tab scaffold (root) ----
-                        var scrollHidden by remember { mutableStateOf(false) }
-                        Box(Modifier.fillMaxSize()) {
-                            when (tab.value) {
-                                "manga" -> MangaScreen(
-                                    onOpenSearch = { openSearch() },
-                                    onOpenReader = { mangaId, chapterId -> openReader(mangaId, chapterId) },
-                                    onOpenManga = { id -> openReader(id, "") },
-                                    onOpenSettings = { push(Route.SettingsRoute("manga")) },
-                                    onScrollHide = { scrollHidden = it },
-                                    onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
-                                )
-                                "schedule" -> ScheduleScreen(
-                                    onOpenAnime = { id -> openWatch(id, 1) },
-                                    onScrollHide = { scrollHidden = it },
-                                )
-                                "library" -> LibraryScreen(
-                                    onOpenAnime = { id -> openWatch(id, 1) },
-                                    onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
-                                    onOpenReaderComic = { seriesId, chapterId -> openReader(seriesId, chapterId) },
-                                    onScrollHide = { scrollHidden = it },
-                                )
-                                "downloads" -> DownloadsScreen(
-                                    onPlayOffline = { item -> push(Route.OfflineRoute(item)) },
-                                    onOpenAnime = { id -> push(Route.DetailRoute(id)) },
-                                    onOpenHome = { tab.value = "home"; scrollHidden = false },
-                                    onScrollHide = { scrollHidden = it },
-                                )
-                                "you" -> SettingsPageScreen(
-                                    page = "hub",
-                                    onBack = { },
-                                    onOpenPage = { p -> push(Route.SettingsRoute(p)) },
-                                    onOpenHistory = { push(Route.HistoryRoute) },
-                                    onOpenProfile = { push(Route.ProfileRoute) },
-                                )
-                                else -> HomeScreen(
-                                    onOpenWatch = { id, ep -> openWatch(id, ep) },
-                                    onOpenSearch = { openSearch() },
-                                    onOpenVoice = { openSearch(voice = true) },
-                                    onOpenDetail = { id -> push(Route.DetailRoute(id)) },
-                                    onOpenShorts = { items, startIndex, section ->
-                                        push(Route.ShortsRoute(items, startIndex, section))
-                                    },
-                                    onScrollHide = { scrollHidden = it },
-                                )
-                            }
+                // ---- tab scaffold — ALWAYS COMPOSED (state preservation).
+                // Previously a pushed route REPLACED the tab in composition,
+                // so going back threw away every loaded feed, the shuffle
+                // and the scroll position (blackout + full reload). The tab
+                // now stays alive underneath the route overlays. ----
+                TabScaffold(
+                    tab = tab,
+                    homeScrollTopTick = homeScrollTopTick,
+                    onLogoTap = { homeScrollTopTick++ },
+                    push = { r -> push(r) },
+                    openWatch = { id, ep -> openWatch(id, ep) },
+                    openSearch = { q, voice -> openSearch(q, voice) },
+                    openReader = { a, b -> openReader(a, b) },
+                )
 
-                            // ---- web chrome over the tab content ----
-                            val arcane = LocalArcaneColors.current
-                            // HOME ONLY: the logo/search/bell chrome renders on the
-                            // home tab; every other tab draws its own page header
-                            if (tab.value == "home") {
-                                WebTopBar(
-                                    visible = !scrollHidden,
-                                    onOpenSearch = { openSearch() },
-                                    onOpenVoice = { openSearch(voice = true) },
+                // ---- route overlays — the WHOLE stack stays composed so
+                // back is instant: the page behind is exactly where the user
+                // left it (no blackout, no refresh). Refreshes happen only on
+                // the 10-minute cadence (HomeScreen) or a manual pull.
+                // Single rule: a covered watch page renders nothing — only
+                // the TOP watch page owns the player engine; uncovering
+                // re-attaches the pooled engine (unchanged v3.36 behavior).
+                backStack.forEachIndexed { i, r ->
+                    key(i) {
+                        if (r !is Route.WatchRoute || i == backStack.lastIndex) {
+                            Box(Modifier.fillMaxSize()) {
+                                RouteScreen(
+                                    r = r,
+                                    push = { x -> push(x) },
+                                    pop = { pop() },
+                                    openWatch = { id, ep -> openWatch(id, ep) },
+                                    openWatchReplace = { id, ep -> openWatchReplace(id, ep) },
+                                    openSearch = { q, voice -> openSearch(q, voice) },
+                                    openReader = { a, b -> openReader(a, b) },
                                 )
                             }
-                            if (tab.value == "you") {
-                                // You page draws its own large title under the bar
-                            }
-                            // (the old DownloadMiniCard floating pill was removed —
-                            //  the user asked for no download pill floating over
-                            //  the tabs while a download runs; live progress lives
-                            //  in the Downloads tab itself)
-                            WebBottomNav(
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                                currentId = tab.value,
-                                visible = !scrollHidden,
-                                onSelect = { id ->
-                                    tab.value = id
-                                    scrollHidden = false
-                                },
-                            )
+                        } else {
+                            Box(Modifier.fillMaxSize()) // inert placeholder under a pushed route
                         }
                     }
                 }
@@ -293,6 +182,173 @@ fun App() {
                 }
             }
         }
+    }
+}
+
+/**
+ * Tab scaffold (root) — the six-tab shell: tab content, home top bar,
+ * floating bottom nav. ALWAYS COMPOSED so every tab keeps its loaded
+ * content, shuffle and scroll position while route overlays cover it.
+ */
+@Composable
+private fun TabScaffold(
+    tab: androidx.compose.runtime.MutableState<String>,
+    homeScrollTopTick: Int,
+    onLogoTap: () -> Unit,
+    push: (Route) -> Unit,
+    openWatch: (Int, Int) -> Unit,
+    openSearch: (String, Boolean) -> Unit,
+    openReader: (String, String) -> Unit,
+) {
+    var scrollHidden by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        when (tab.value) {
+            "manga" -> MangaScreen(
+                onOpenSearch = { openSearch("", false) },
+                onOpenReader = { mangaId, chapterId -> openReader(mangaId, chapterId) },
+                onOpenManga = { id -> openReader(id, "") },
+                onOpenSettings = { push(Route.SettingsRoute("manga")) },
+                onScrollHide = { scrollHidden = it },
+                onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
+            )
+            "schedule" -> ScheduleScreen(
+                onOpenAnime = { id -> openWatch(id, 1) },
+                onScrollHide = { scrollHidden = it },
+            )
+            "library" -> LibraryScreen(
+                onOpenAnime = { id -> openWatch(id, 1) },
+                onOpenComic = { hid -> push(Route.ComicRoute(hid)) },
+                onOpenReaderComic = { seriesId, chapterId -> openReader(seriesId, chapterId) },
+                onScrollHide = { scrollHidden = it },
+            )
+            "downloads" -> DownloadsScreen(
+                onPlayOffline = { item -> push(Route.OfflineRoute(item)) },
+                onOpenAnime = { id -> push(Route.DetailRoute(id)) },
+                onOpenHome = { tab.value = "home"; scrollHidden = false },
+                onScrollHide = { scrollHidden = it },
+            )
+            "you" -> SettingsPageScreen(
+                page = "hub",
+                onBack = { },
+                onOpenPage = { p -> push(Route.SettingsRoute(p)) },
+                onOpenHistory = { push(Route.HistoryRoute) },
+                onOpenProfile = { push(Route.ProfileRoute) },
+            )
+            else -> HomeScreen(
+                onOpenWatch = { id, ep -> openWatch(id, ep) },
+                onOpenSearch = { openSearch("", false) },
+                onOpenVoice = { openSearch("", true) },
+                onOpenDetail = { id -> push(Route.DetailRoute(id)) },
+                onOpenShorts = { items, startIndex, section ->
+                    push(Route.ShortsRoute(items, startIndex, section))
+                },
+                onScrollHide = { scrollHidden = it },
+                scrollToTopTick = homeScrollTopTick,
+            )
+        }
+
+        // ---- web chrome over the tab content ----
+        // HOME ONLY: the logo/search/bell chrome renders on the
+        // home tab; every other tab draws its own page header
+        if (tab.value == "home") {
+            WebTopBar(
+                visible = !scrollHidden,
+                onOpenSearch = { openSearch("", false) },
+                onOpenVoice = { openSearch("", true) },
+                onLogoTap = onLogoTap,
+            )
+        }
+        if (tab.value == "you") {
+            // You page draws its own large title under the status bar
+        }
+        // (the old DownloadMiniCard floating pill was removed —
+        //  the user asked for no download pill floating over
+        //  the tabs while a download runs; live progress lives
+        //  in the Downloads tab itself)
+        WebBottomNav(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            currentId = tab.value,
+            visible = !scrollHidden,
+            onSelect = { id ->
+                tab.value = id
+                scrollHidden = false
+            },
+        )
+    }
+}
+
+/**
+ * One route screen — the pushed overlays (watch, reader, shorts, detail,
+ * results, settings, history, profile, comic). The whole backStack stays
+ * composed (App), so going back never reloads the page behind.
+ */
+@Composable
+private fun RouteScreen(
+    r: Route,
+    push: (Route) -> Unit,
+    pop: () -> Unit,
+    openWatch: (Int, Int) -> Unit,
+    openWatchReplace: (Int, Int) -> Unit,
+    openSearch: (String, Boolean) -> Unit,
+    openReader: (String, String) -> Unit,
+) {
+    when (r) {
+        is Route.OfflineRoute -> OfflinePlayerScreen(item = r.item, onBack = pop)
+        is Route.ReaderRoute -> ReaderScreen(args = r.args, onBack = pop)
+        is Route.WatchRoute -> WatchScreen(
+            mediaId = r.args.mediaId,
+            episode = r.args.episode,
+            startAtMs = r.args.startAtMs,
+            onBack = pop,
+            onOpenMedia = { id -> openWatch(id, 1) },
+            onOpenDetail = { id -> openWatch(id, 1) },
+            onOpenSearch = { q -> openSearch(q, false) },
+            onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
+            onSwitchSeries = { id -> openWatchReplace(id, 1) },
+        )
+        is Route.ShortsRoute -> ShortsScreen(
+            items = r.items,
+            startIndex = r.startIndex,
+            section = r.section,
+            onBack = pop,
+            onWatch = { id, ep -> openWatch(id, ep) },
+            onDetail = { id -> push(Route.DetailRoute(id)) },
+        )
+        is Route.DetailRoute -> DetailScreen(
+            mediaId = r.mediaId,
+            onBack = pop,
+            onOpenWatch = { id, ep -> openWatch(id, ep) },
+        )
+        is Route.HistoryRoute -> HistoryScreen(
+            onBack = pop,
+            onOpenWatch = { id, ep -> openWatch(id, ep) },
+            onOpenProfile = { push(Route.ProfileRoute) },
+        )
+        is Route.ProfileRoute -> ProfileScreen(
+            onBack = pop,
+            onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
+        )
+        is Route.ResultsRoute -> ResultsScreen(
+            initialQuery = r.query,
+            initialGenre = r.genre,
+            startInVoice = r.voice,
+            onBack = pop,
+            onOpenWatch = { id, ep -> openWatch(id, ep) },
+            onOpenDetail = { id -> push(Route.DetailRoute(id)) },
+            onOpenManga = { id -> openReader(id, "") },
+        )
+        is Route.ComicRoute -> ComicDetailScreen(
+            hid = r.hid,
+            onBack = pop,
+            onOpenReader = { seriesId, chapterId -> openReader(seriesId, chapterId) },
+        )
+        is Route.SettingsRoute -> SettingsPageScreen(
+            page = r.page,
+            onBack = pop,
+            onOpenPage = { p -> push(Route.SettingsRoute(p)) },
+            onOpenHistory = { push(Route.HistoryRoute) },
+            onOpenProfile = { push(Route.ProfileRoute) },
+        )
     }
 }
 

@@ -83,6 +83,7 @@ import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.PageHeader
 import com.arcane.ui.components.PillButton
 import com.arcane.ui.components.SectionLabel
+import com.arcane.ui.components.statusTitleTop
 import com.arcane.ui.components.SelectRow
 import com.arcane.ui.components.SettingsGroup
 import com.arcane.ui.components.SettingsRow
@@ -570,10 +571,13 @@ private fun HubPage(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 40.dp),
         ) {
-            // big title under the shared 56dp top bar + UNMISSABLE version
-            // marker — three "nothing changed" reports made this mandatory:
-            // the user must be able to verify the installed build at a glance
-            Column(Modifier.padding(top = 58.dp, start = 16.dp, bottom = 14.dp)) {
+            // big title UNDER THE STATUS BAR (statusTitleTop = status + 14dp,
+            // the same top line every tab uses) + UNMISSABLE version marker —
+            // three "nothing changed" reports made this mandatory: the user
+            // must be able to verify the installed build at a glance.
+            // The old fixed 58dp assumed a 56dp top bar that is NOT drawn on
+            // the You tab — the title drew up inside the status bar.
+            Column(Modifier.padding(top = statusTitleTop(), start = 16.dp, bottom = 14.dp)) {
                 Text("You", color = arcane.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "ARCANE v${com.arcane.core.AppInfo.VERSION} (build ${com.arcane.core.AppInfo.VERSION_CODE})",
@@ -3594,7 +3598,10 @@ private fun DiagnosticsPage(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { run() }
 
-    Column(Modifier.fillMaxSize().background(arcane.bg)) {
+    Column(
+        Modifier.fillMaxSize().background(arcane.bg)
+            .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
         PageHeader(title = "Connection check", onBack = onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),

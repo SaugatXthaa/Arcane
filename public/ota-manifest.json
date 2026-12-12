@@ -1,9 +1,9 @@
 {
- "latestVersion": "3.36.0",
- "latestVersionCode": 57,
+ "latestVersion": "3.37.0",
+ "latestVersionCode": 58,
  "minVersionCode": 1,
- "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.36.0/ARCANE-3.36.0.apk",
- "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.36.0/ARCANE-3.36.0-ios-arm64.ipa",
- "notes": "v3.36.0 — everything you reported, fixed:\n\nTRENDING / TOP 10 / NEW EPISODES ABOVE THE TOP — the full-screen shorts feed (Trending, Top 10, New episodes) drew its back pill and section title up inside the status bar. The header now sits below the clock, edge-to-edge gradient intact.\n\n10 CONTENTS PER SHELF — Trending, Top 10 and New episodes showed only 6 cards each; every shelf now shows up to 10 (and the shorts feed behind them has all 10 too).\n\nSEASON NAMES — the player's Series tab list no longer reads Series 1, Series 2 ... it now reads Season 1, Season 2 ... for every series of the franchise. The tab itself is still called Series — only the list entries changed. Selecting Season 2 still swaps you to that series with its full episode list.\n\nSERIES TAB FASTER — the Series list used to wait one network call per franchise entry (a 6-series franchise = 11 sequential round-trips). It now expands the whole franchise with one batched AniList query per round (~2 round-trips), starts loading the moment the player page opens (not when you tap the tab) and is cached for instant re-opens.",
- "updatedAt": 1797111338985
+ "apkUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.37.0/ARCANE-3.37.0.apk",
+ "ipaUrl": "https://github.com/SaugatXthaa/Arcane/releases/download/v3.37.0/ARCANE-3.37.0-ios-arm64.ipa",
+ "notes": "v3.37.0 — everything you reported, fixed:\n\nSETTINGS ABOVE THE SCREEN — the Connection check page and the You page drew their titles/options up inside the status bar. Every settings page and every tab now starts below the status bar, same top line everywhere.\n\nBACK NEVER RELOADS — opening any content, Top 10, shorts, details or settings and going back now shows the SAME previous content instantly: no blackout, no refresh, same scroll position. The feed refreshes ONLY every 10 minutes automatically — and each refresh (or a manual pull) shows different Trending/Popular contents.\n\nLOGO = SCROLL TO TOP — tap the ARCANE brand name + logo in the top bar and the feed fast-scrolls back to the very first content.\n\nNO TOP BAR WHILE PLAYING — the brand name, search and notification icons no longer sit above the playing video (YouTube reference): the player starts right below the status bar on a black strip.\n\nSEARCH = FULL BLACK SCREEN — the search page is now the same full-black screen as YouTube: back arrow + rounded field with the SAME voice search mic icon inside it; the voice overlay is same-to-same (x top-left, Speak now top-left, Try saying bottom-left, big red mic with ripples).\n\nCALENDAR ERRORS — the red 'The coroutine scope left the composition' error on every schedule day is gone (it was a cancellation being shown as an error). Days you already viewed open instantly from cache, then refresh in place.",
+ "updatedAt": 1797116688654
 }
