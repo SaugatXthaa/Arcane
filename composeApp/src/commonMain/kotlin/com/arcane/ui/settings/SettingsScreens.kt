@@ -547,8 +547,12 @@ private fun HubPage(
     val scopeUpd = rememberCoroutineScope()
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
+    // flips true after the first completed check — then the row summary can
+    // honestly say "You're on the latest version" instead of staying silent
+    var updateChecked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         updateInfo = checkForAppUpdate()
+        updateChecked = true
     }
     fun runUpdateCheck() {
         if (updateChecking) return
@@ -556,10 +560,11 @@ private fun HubPage(
         scopeUpd.launch {
             val u = checkForAppUpdate()
             updateInfo = u
+            updateChecked = true
             updateChecking = false
             toast.show(
                 if (u != null) "ARCANE ${u.version} available"
-                else "You're up to date! (ARCANE ${com.arcane.core.AppInfo.VERSION})"
+                else "You're on the latest version (v${com.arcane.core.AppInfo.VERSION})"
             )
         }
     }
@@ -798,7 +803,8 @@ private fun HubPage(
                 SettingsRow(title = "Navigation", onClick = { onOpenPage("navigation") })
                 SettingsRow(
                     title = "Connection check",
-                    summary = "Verify servers, manga and catalog lanes from this device",
+                    // description line removed (user request — the row is the
+                    // plain entry now; diagnostics page explains the probes)
                     onClick = { onOpenPage("diagnostics") },
                 )
                 SettingsRow(title = "About", onClick = { onOpenPage("about") })
@@ -839,21 +845,27 @@ private fun HubPage(
                 SettingsRow(
                     title = if (updateChecking) "Checking for Updates…"
                             else "Check for Updates",
-                    summary = if (updateInfo != null)
-                        "ARCANE ${updateInfo!!.version} available — you are on ${com.arcane.core.AppInfo.VERSION}"
+                    // TRUTHFUL update info: AppInfo now reads the REAL installed
+                    // version from the platform (BuildConfig / Info.plist), and
+                    // the separate "ARCANE x.y.z available" download row is
+                    // GONE (user request) — the check row itself opens the
+                    // installer when a newer release exists, and otherwise
+                    // confirms "You're on the latest version".
+                    summary = updateInfo?.let {
+                        "ARCANE ${it.version} available — you are on v${com.arcane.core.AppInfo.VERSION}"
+                    } ?: if (updateChecked)
+                        "You're on the latest version (v${com.arcane.core.AppInfo.VERSION})"
                     else null,
-                    onClick = { runUpdateCheck() },
-                )
-                updateInfo?.let { upd ->
-                    SettingsRow(
-                        title = "ARCANE ${upd.version} available",
-                        summary = "Tap to download the ${if (platformName().startsWith("Android")) "APK" else "IPA"} in your browser",
-                        onClick = {
+                    onClick = {
+                        val upd = updateInfo
+                        if (upd != null) {
                             val url = upd.assetUrlFor(platformName().startsWith("Android"))
                             if (url.isNotEmpty()) openExternalUrl(url) else toast.show("Open the release page to update")
-                        },
-                    )
-                }
+                        } else {
+                            runUpdateCheck()
+                        }
+                    },
+                )
             }
 
             // ---- Preferences section ----

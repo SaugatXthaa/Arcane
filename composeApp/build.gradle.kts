@@ -88,8 +88,16 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 58
-        versionName = "3.37.0"
+        versionCode = 59
+        versionName = "3.38.0"
+    }
+
+    // Generate com.arcane.BuildConfig (VERSION_NAME/VERSION_CODE) — AppInfo's
+    // Android actual reads these so the app always reports its REAL installed
+    // version (the old hardcoded AppInfo lagged releases and Settings showed
+    // "3.37.0 available — you are on 3.35.0" even on the latest build).
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {

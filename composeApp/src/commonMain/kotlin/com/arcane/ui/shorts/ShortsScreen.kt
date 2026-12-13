@@ -52,6 +52,11 @@ data class ShortsItem(
     val views: String,
     val badge: String? = null,       // "#1" rank / "EP 4" / "AIRING"
     val isMovie: Boolean = false,
+    // AniStation-card parity (reference IMG_6484): the format ("TV"/"ONA")
+    // and the release-year ("2026") pills drawn INSIDE the card, under the
+    // in-card title. seasonYear comes straight from AniList (correct year).
+    val year: Int? = null,
+    val format: String? = null,
 )
 
 @Composable

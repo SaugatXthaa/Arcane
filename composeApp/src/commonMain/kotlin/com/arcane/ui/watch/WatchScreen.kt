@@ -1036,19 +1036,7 @@ fun WatchScreen(
                         }
                     }
                 }
-                // thin back affordance — glass chevron, top-left of the player
-                Box(
-                    Modifier.padding(start = 8.dp, top = 8.dp)
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x66000000))
-                        .border(0.5.dp, Color(0x3DFFFFFF), CircleShape)
-                        .clickable { onBack() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WebIcon("chevron-left", size = 22.dp, color = Color.White)
-                }
-                }
+            }
             }
 
             // ---------- scrolling content ----------

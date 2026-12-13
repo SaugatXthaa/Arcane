@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -457,23 +458,29 @@ object Kv {
 
 object Settings {
     private const val FILE = "arcane_settings.json"
-    private var cached: AppSettings? = null
+
+    // BACKED BY COMPOSE SNAPSHOT STATE — this is what makes Appearance
+    // (dark/light/system) switch the whole app LIVE. The old implementation
+    // was a plain cached field: composables that read Settings.current never
+    // re-subscribed, so a theme change only showed up after a full restart.
+    // Every Settings.current read inside composition now observes this state;
+    // Settings.update() publishes the new value and the UI re-themes at once.
+    private val state = mutableStateOf<AppSettings?>(null)
 
     val current: AppSettings
         get() {
-            val c = cached
-            if (c != null) return c
+            state.value?.let { return it }
             val el = DataStore.readJsonElement(FILE)
             val s = el?.let {
                 runCatching { DataStore.json.decodeFromString(AppSettings.serializer(), it.toString()) }.getOrNull()
             } ?: AppSettings()
-            cached = s
+            state.value = s
             return s
         }
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(current)
-        cached = next
+        state.value = next
         DataStore.writeTextSync(FILE, DataStore.json.encodeToString(AppSettings.serializer(), next))
     }
 }

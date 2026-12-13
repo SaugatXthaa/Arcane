@@ -6,11 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,11 +35,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,11 +54,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -125,6 +120,7 @@ private val HOME_GENRES = listOf(
     "Sci-Fi", "Sports", "Slice of Life", "Supernatural", "Mystery", "Thriller", "Music",
 )
 
+@OptIn(ExperimentalMaterial3Api::class) // PullToRefreshBox + state (m3 pull-to-refresh)
 @Composable
 fun HomeScreen(
     onOpenWatch: (Int, Int) -> Unit,
@@ -159,7 +155,6 @@ fun HomeScreen(
     var refreshing by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var loadFailed by remember { mutableStateOf(false) }
-    val pullPx = remember { mutableFloatStateOf(0f) }
 
     // shuffle once per load (web shuffle() on every refreshHome) — refresh counter key
     val trendingShuffled = remember(home, refreshTick) { home?.trending.orEmpty().shuffled() }
@@ -248,10 +243,12 @@ fun HomeScreen(
         }
     }
 
-    // pull-to-refresh geometry (web PullToRefresh: threshold 72, max 110)
-    val maxPullPx = with(density) { 110.dp.toPx() }
-    val thresholdPx = with(density) { 72.dp.toPx() }
-    val minShowPx = with(density) { 6.dp.toPx() }
+    // Material3 pull-to-refresh — the stock spinner + reliable at-top
+    // detection on BOTH platforms. The previous hand-rolled pointer listener
+    // only stretched the spinner and never fired the refresh on real devices
+    // ("just pulling down only"). Pulling past the threshold fires onRefresh
+    // exactly once; the 10-minute auto-refresh also drives the same spinner.
+    val pullState = rememberPullToRefreshState()
 
     // the top bar pads the status-bar strip, so the list clears the FULL bar
     val statusTopDp = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
@@ -265,43 +262,14 @@ fun HomeScreen(
             maxWidth >= 640.dp -> 2
             else -> 1
         }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { refreshing = true; refreshTick++ },
+            state = pullState,
+        ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val pointerId = down.id
-                            var pulling = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                if (change == null || !change.pressed) break
-                                val dy = change.positionChange().y
-                                val atTop = listState.firstVisibleItemIndex == 0 &&
-                                    listState.firstVisibleItemScrollOffset <= 2
-                                if (!refreshing && dy > 0f && atTop) {
-                                    pulling = true
-                                    pullPx.floatValue = (pullPx.floatValue + dy).coerceIn(0f, maxPullPx)
-                                } else if (pulling && dy < 0f) {
-                                    pulling = false
-                                    pullPx.floatValue = 0f
-                                }
-                                if (event.changes.none { it.pressed }) break
-                            }
-                            // release: past the threshold → refetch everything fresh
-                            if (!refreshing && pullPx.floatValue >= thresholdPx) {
-                                pullPx.floatValue = 0f
-                                refreshing = true
-                                refreshTick++
-                            } else {
-                                pullPx.floatValue = 0f
-                            }
-                        }
-                    }
-                },
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 58.dp + statusTopDp, bottom = 96.dp),
         ) {
             // ---- 1. genre chip bar (first item) ----
@@ -430,6 +398,8 @@ fun HomeScreen(
                                         views = "${compactNumber(m.popularity)} views",
                                         badge = if (m.status == "RELEASING") "TRENDING" else null,
                                         isMovie = m.format == "MOVIE",
+                                        year = m.seasonYear,
+                                        format = m.format,
                                     )
                                 },
                                 section = tr("home_trending"),
@@ -465,6 +435,8 @@ fun HomeScreen(
                                         views = "${compactNumber(m.popularity)} views",
                                         badge = "#${idx + 1}",
                                         isMovie = m.format == "MOVIE",
+                                        year = m.seasonYear,
+                                        format = m.format,
                                     )
                                 },
                                 section = tr("home_top10"),
@@ -500,6 +472,8 @@ fun HomeScreen(
                                         views = "${compactNumber(ep.media.popularity)} views",
                                         badge = "EP ${ep.episode}",
                                         isMovie = ep.media.format == "MOVIE",
+                                        year = ep.media.seasonYear,
+                                        format = ep.media.format,
                                     )
                                 },
                                 section = tr("home_new_episodes"),
@@ -551,37 +525,7 @@ fun HomeScreen(
                 }
             }
         }
-
-        // ---- 9. pull-to-refresh indicator, pinned at the top ----
-        if (refreshing || pullPx.floatValue > minShowPx) {
-            val spin = rememberInfiniteTransition(label = "ptr")
-            val rot by spin.animateFloat(
-                0f, 360f,
-                infiniteRepeatable(tween(850, easing = LinearEasing)),
-                label = "rot",
-            )
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) {
-                val rotation = if (refreshing) rot else (pullPx.floatValue / maxPullPx) * 240f
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(arcane.surface2)
-                        .graphicsLayer { rotationZ = rotation },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.size(18.dp)) {
-                        drawArc(
-                            color = arcane.text2,
-                            startAngle = -90f,
-                            sweepAngle = 290f,
-                            useCenter = false,
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                    }
-                }
-            }
-        }
+        } // PullToRefreshBox
     }
 }
 
@@ -619,10 +563,13 @@ private fun ShortsSectionHeader(title: String) {
 }
 
 /**
- * YouTube Shorts shelf — 2-COLUMN GRID of 9:16 portrait cards (2 visible
- * columns per row, titles UNDER the cards like the reference recording),
- * badge chip (rank / EP / TRENDING) on the card's top-left corner. Tap
- * opens the full-screen vertical pager at that index.
+ * Trending / Top 10 / New episodes shelf — small AniStation-style poster
+ * cards (reference IMG_6484, same-to-same): 2-column grid of ~2:3 cards,
+ * the TITLE INSIDE the card at the bottom (white, over a dark scrim), the
+ * format pill ("TV"/"ONA"/"Movie"…) + the CORRECT RELEASED YEAR pill
+ * (AniList seasonYear) underneath it, and the badge chip (rank / EP /
+ * TRENDING) on the top-left corner. Tap opens the full-screen vertical
+ * pager at that index.
  */
 @Composable
 private fun ShortsGrid(
@@ -634,7 +581,7 @@ private fun ShortsGrid(
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         items.chunked(2).forEachIndexed { rowIdx, row ->
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 row.forEachIndexed { colIdx, item ->
@@ -644,7 +591,7 @@ private fun ShortsGrid(
                             .clickable { onOpenShorts(items, idx, section) },
                     ) {
                         Box(
-                            Modifier.fillMaxWidth().aspectRatio(9f / 16f)
+                            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(arcane.surface2),
                         ) {
@@ -653,6 +600,18 @@ private fun ShortsGrid(
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
+                            )
+                            // dark scrim so the in-card title/pills stay
+                            // readable over any artwork (reference parity)
+                            Box(
+                                Modifier.matchParentSize().background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.45f to Color(0x59000000),
+                                        0.75f to Color(0xB3000000),
+                                        1f to Color(0xE8000000),
+                                    )
+                                )
                             )
                             if (item.badge != null) {
                                 Text(
@@ -669,22 +628,73 @@ private fun ShortsGrid(
                                         .padding(horizontal = 6.dp, vertical = 3.dp),
                                 )
                             }
+                            // title INSIDE the card (reference parity) —
+                            // sits above the format/year pill row
+                            Text(
+                                item.title,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 17.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 42.dp),
+                            )
+                            // format + released-year pills INSIDE the card —
+                            // white pill (format) / dark pill (year), like the
+                            // reference "TV" + "2026" pair
+                            Row(
+                                Modifier.align(Alignment.BottomStart)
+                                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                item.format?.let { f ->
+                                    Text(
+                                        formatLabel(f),
+                                        color = Color.Black,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(100.dp))
+                                            .background(Color.White)
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
+                                item.year?.let { y ->
+                                    Text(
+                                        "$y",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(100.dp))
+                                            .background(Color(0xE61E1E1E))
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
-                        Text(
-                            item.title,
-                            color = arcane.text,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
-                        )
+                        // (the title moved INSIDE the card — nothing below it,
+                        //  which is what makes the shelf visibly smaller)
                     }
                 }
                 if (row.size < 2) Spacer(Modifier.weight(1f))
             }
         }
     }
+}
+
+/** AniList format enum → the short label the reference cards show. */
+private fun formatLabel(f: String): String = when (f) {
+    "TV" -> "TV"
+    "TV_SHORT" -> "TV"
+    "MOVIE" -> "Movie"
+    "ONA" -> "ONA"
+    "OVA" -> "OVA"
+    "SPECIAL" -> "Special"
+    "MUSIC" -> "Music"
+    else -> f.replace('_', ' ')
 }
 
 /** YouTube-style wide card: 16:9 thumb, avatar, 2-line title, meta, 3-dot. */
