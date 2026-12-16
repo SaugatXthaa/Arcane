@@ -51,7 +51,7 @@ fun OfflinePlayerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        ArcanePlayer(
+        WebPlayer(
             engine = engine,
             host = offlineHostFor(item, engine, onBack),
             modifier = Modifier.fillMaxSize(),

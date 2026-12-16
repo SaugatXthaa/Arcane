@@ -2,8 +2,11 @@ package com.arcane.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
@@ -33,6 +36,7 @@ data class PlayerState(
     val subtitleTracks: List<String> = emptyList(),
     val selectedSubtitle: String = "off",
     val pipActive: Boolean = false,
+    val fullscreen: Boolean = false,
 )
 
 data class PlayerSource(
@@ -44,12 +48,45 @@ data class PlayerSource(
     val startPositionMs: Long = 0,
     val title: String = "",
     val episodeLabel: String = "",
+    // :ytplayer glue — skip-intro/outro windows (seconds), up-next flags and
+    // the current server label rendered by the web player chrome
+    val introWindow: Pair<Long, Long>? = null,
+    val outroWindow: Pair<Long, Long>? = null,
+    val hasNext: Boolean = false,
+    val hasPrev: Boolean = false,
+    val serverLabel: String = "",
+    val audioLang: String = "sub",
 )
 
 data class SubtitleInfo(val label: String, val url: String, val lang: String? = null)
 
+/** Events flowing out of the web player bridge to the app glue. */
+sealed interface WebPlayerEvent {
+    /** Player chrome is ready to receive commands. */
+    data object Ready : WebPlayerEvent
+
+    /** YouTube-style player actions. */
+    data class Action(
+        val action: String,   // minimize|closeTab|next|prev|ended|servers|like|dislike|save|comments|share|download|pipEntered
+        val value: String? = null,
+    ) : WebPlayerEvent
+
+    /** Fullscreen enter/exit with the requested orientation. */
+    data class Fullscreen(val on: Boolean, val orientation: String) : WebPlayerEvent
+
+    /** Brightness/volume gesture — drives the system bridges live. */
+    data class Gesture(val kind: String, val value: Float) : WebPlayerEvent
+
+    data class ProgressSave(val positionMs: Long, val durationMs: Long) : WebPlayerEvent
+    data class StreamError(val message: String) : WebPlayerEvent
+    data object Haptic : WebPlayerEvent
+}
+
 interface PlayerEngine {
     val state: StateFlow<PlayerState>
+
+    /** Bridge events from the :ytplayer web player (WebView engine). */
+    val events: SharedFlow<WebPlayerEvent>
     /** fit | fill | zoom — surface render mode, PinchZoomLayout snap target. */
     val zoomMode: MutableStateFlow<String>
     fun setSource(source: PlayerSource)
@@ -68,12 +105,28 @@ interface PlayerEngine {
     fun enterPip()
     fun exitPip()
     fun release()
+
+    /** WebView engines only: which chrome the web player should draw.
+     *  miniMode = docked in the floating mini window (video only);
+     *  systemPip = the Android system PiP window is showing. */
+    fun setEmbedConfig(miniMode: Boolean, systemPip: Boolean) {}
 }
 
 /** Shared reactive holder used by the UI. */
 abstract class BasePlayerEngine : PlayerEngine {
     protected val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    protected val _events = MutableSharedFlow<WebPlayerEvent>(extraBufferCapacity = 64)
+    override val events: SharedFlow<WebPlayerEvent> = _events.asSharedFlow()
+
+    protected suspend fun emit(event: WebPlayerEvent) {
+        _events.emit(event)
+    }
+
+    protected fun tryEmit(event: WebPlayerEvent) {
+        _events.tryEmit(event)
+    }
 
     /** fit | fill | zoom — read by the platform video surface. */
     override val zoomMode = MutableStateFlow("fit")

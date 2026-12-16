@@ -84,12 +84,22 @@ android {
     namespace = "com.arcane"
     compileSdk = 35
 
+    // The bundled :ytplayer web player is a Next.js static export whose
+    // chunks live under assets/webplayer/_next/. aapt2's DEFAULT ignore
+    // pattern drops every '_'-prefixed asset path (<dir>_*), which silently
+    // shipped an index.html with NO JavaScript chunks. Re-declare the
+    // pattern without the '_*' rule.
+    androidResources {
+        ignoreAssetsPattern =
+            "!.svn:!.git:!.gitignore:!.ds_store:*.scc:CVS:thumbs.db:picasa.ini:*.bak"
+    }
+
     defaultConfig {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 59
-        versionName = "3.38.0"
+        versionCode = 60
+        versionName = "3.39.0"
     }
 
     // Generate com.arcane.BuildConfig (VERSION_NAME/VERSION_CODE) — AppInfo's

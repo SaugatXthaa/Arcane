@@ -3,7 +3,8 @@ package com.arcane.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -354,9 +355,14 @@ private fun RouteScreen(
 
 /**
  * Floating miniplayer — the in-app PiP window (YouTube parity, both
- * platforms). A draggable + PINCH-RESIZABLE glass card that keeps playing
- * the watch page's still-alive engine over any tab. Buttons: play/pause,
- * close; tap the video body to reopen the watch page at the same episode.
+ * platforms). A draggable + PINCH-RESIZABLE card that keeps playing the
+ * watch page's still-alive engine over any tab. YouTube parity:
+ *  - pinch RESIZES the window box (0.55x–2.02x of the base, max ≈ 95% of
+ *    the screen width like the reference) with a springy rubber-band settle;
+ *  - drag moves it; dropping it on the cross mark lights the cross up and
+ *    CLOSES THE PLAYING TAB COMPLETELY (never expands);
+ *  - tap the video body reopens the watch page on the same episode;
+ *  - play/pause + close circles inside.
  */
 @Composable
 private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> Unit) {
@@ -370,13 +376,48 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
         return
     }
 
+    // the engine's WebView is docked into this window: the web player must
+    // hide ALL chrome (video only) — the native window draws the circles
+    LaunchedEffect(engine) {
+        engine.setEmbedConfig(miniMode = true, systemPip = false)
+    }
+    DisposableEffect(engine) {
+        onDispose {
+            engine.setEmbedConfig(miniMode = false, systemPip = false)
+        }
+    }
+
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val maxWidthPx = constraints.maxWidth.toFloat()
         val maxHeightPx = constraints.maxHeight.toFloat()
 
-        val winWidthDp = MiniPlayer.widthDp.dp.coerceIn(140.dp, 320.dp)
-        val winWidthPx = with(density) { winWidthDp.toPx() }
+        // YouTube full-open size: the window pinches between 174dp-ish small
+        // and ≈95% of the screen width (reference 12-14-26).
+        val winMinPx = with(density) { 140.dp.toPx() }
+        val winMaxPx = maxWidthPx * 0.95f
+        val winBasePx = with(density) { 180.dp.toPx() }.coerceIn(winMinPx, winMaxPx)
+
+        // the pinch TARGET (raw, unclamped — rubber-banded); the rendered
+        // width springs toward it, which is the smooth YouTube settle
+        var winTargetW by remember {
+            mutableStateOf(
+                with(density) { MiniPlayer.widthDp.dp.toPx() }.coerceIn(winMinPx, winMaxPx)
+                    .takeUnless { it.isNaN() } ?: winBasePx
+            )
+        }
+        val springSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+            androidx.compose.animation.core.spring(
+                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
+                visibilityThreshold = 0.1f,
+            )
+        val winW by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = winTargetW,
+            animationSpec = springSpec,
+            label = "pipWidth",
+        )
+        val winWidthPx = winW
         val winHeightPx = winWidthPx * 9f / 16f
 
         // default dock: bottom-end above the floating nav
@@ -385,44 +426,139 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
 
         var posX by remember { mutableStateOf(MiniPlayer.posX.takeUnless { it.isNaN() } ?: defX) }
         var posY by remember { mutableStateOf(MiniPlayer.posY.takeUnless { it.isNaN() } ?: defY) }
-        var winW by remember { mutableStateOf(winWidthPx) }
-
-        // keep clamped when the window resizes via pinch
-        val clampedX = posX.coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
-        val clampedY = posY.coerceIn(0f, (maxHeightPx - winHeightPx).coerceAtLeast(0f))
+        // dragging state — shows the cross-mark drop zone and lights it up
+        var dragActive by remember { mutableStateOf(false) }
+        var overCross by remember { mutableStateOf(false) }
 
         val engineState by engine.state.collectAsState()
 
+        fun closeCompletely() {
+            // dropping on the cross / X closes the playing tab completely
+            com.arcane.ui.watch.WatchEnginePool.releaseAndClear()
+            MiniPlayer.dismiss()
+            toast.show("Miniplayer closed")
+        }
+
+        // cross-mark drop zone — centered near the bottom, only while dragging
+        if (dragActive) {
+            val crossSize = with(density) { 56.dp.toPx() }
+            val crossCx = maxWidthPx / 2f
+            val crossCy = maxHeightPx - with(density) { 90.dp.toPx() }
+            val winCx = posX + winW / 2f
+            val winCy = posY + winHeightPx / 2f
+            val hit = kotlin.math.hypot((winCx - crossCx).toDouble(), (winCy - crossCy).toDouble()) <
+                (crossSize / 2f + winW / 4f)
+            if (hit != overCross) overCross = hit
+            Box(
+                Modifier
+                    .offset { IntOffset((crossCx - crossSize / 2f).roundToInt(), (crossCy - crossSize / 2f).roundToInt()) }
+                    .size(56.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (overCross) Color(0xFFFFFFFF) else Color(0x99000000))
+                    .border(1.dp, if (overCross) Color.Transparent else Color(0x66FFFFFF), androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "✕",
+                    color = if (overCross) Color.Black else Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
         Box(
             Modifier
-                .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                .offset { IntOffset(posX.roundToInt(), posY.roundToInt()) }
                 .width(with(density) { winW.toDp() })
                 .height(with(density) { winHeightPx.toDp() })
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                 .background(Color.Black)
                 .border(0.5.dp, arcane.line, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        if (zoom != 1f) {
-                            val newW = (winW * zoom).coerceIn(
-                                with(density) { 140.dp.toPx() },
-                                with(density) { 320.dp.toPx() },
-                            )
-                            MiniPlayer.widthDp = with(density) { newW.toDp().value }
-                            winW = newW
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        dragActive = true
+                        var last = down.position
+                        var prev: androidx.compose.ui.geometry.Offset? = null
+                        var lastEventTime = down.uptimeMillis
+                        var moved = false
+                        var pinchDist = 0f
+                        var pinchStartW = winTargetW
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            val now = event.changes.first().uptimeMillis
+                            if (pressed.size >= 2) {
+                                // PINCH — two-finger distance drives the box size
+                                val a = pressed[0].position
+                                val b = pressed[1].position
+                                val d = kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
+                                if (pinchDist == 0f) {
+                                    pinchDist = d
+                                    pinchStartW = winTargetW
+                                } else if (d > 0f && pinchDist > 0f) {
+                                    val raw = pinchStartW * (d / pinchDist)
+                                    // rubber band beyond the limits (YouTube settle)
+                                    winTargetW = when {
+                                        raw > winMaxPx -> winMaxPx + (raw - winMaxPx) * 0.12f
+                                        raw < winMinPx -> winMinPx - (winMinPx - raw) * 0.12f
+                                        else -> raw
+                                    }
+                                }
+                                // centroid pan
+                                val cx = (a.x + b.x) / 2f
+                                val cy = (a.y + b.y) / 2f
+                                if (prev == null) prev = androidx.compose.ui.geometry.Offset(cx, cy)
+                                val panX = cx - prev.x
+                                val panY = cy - prev.y
+                                prev = androidx.compose.ui.geometry.Offset(cx, cy)
+                                MiniPlayer.posX = (posX + panX).coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
+                                MiniPlayer.posY = (posY + panY).coerceIn(0f, (maxHeightPx - winHeightPx).coerceAtLeast(0f))
+                                posX = MiniPlayer.posX
+                                posY = MiniPlayer.posY
+                                moved = true
+                            } else {
+                                // single-pointer DRAG (and tap detection)
+                                val p = pressed[0].position
+                                val panX = p.x - last.x
+                                val panY = p.y - last.y
+                                if (kotlin.math.abs(p.x - down.position.x) > 8 || kotlin.math.abs(p.y - down.position.y) > 8) {
+                                    moved = true
+                                    MiniPlayer.posX = (posX + panX).coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
+                                    MiniPlayer.posY = (posY + panY).coerceIn(0f, (maxHeightPx - winHeightPx).coerceAtLeast(0f))
+                                    posX = MiniPlayer.posX
+                                    posY = MiniPlayer.posY
+                                }
+                                last = p
+                            }
+                            lastEventTime = now
+                            event.changes.forEach { it.consume() }
                         }
-                        MiniPlayer.posX = (posX + pan.x).coerceIn(0f, (maxWidthPx - winW).coerceAtLeast(0f))
-                        MiniPlayer.posY = (posY + pan.y).coerceIn(0f, (maxHeightPx - winHeightPx).coerceAtLeast(0f))
-                        posX = MiniPlayer.posX
-                        posY = MiniPlayer.posY
+                        dragActive = false
+                        if (moved) {
+                            // settle: snap the rubber-banded target into the real range
+                            winTargetW = winTargetW.coerceIn(winMinPx, winMaxPx)
+                            MiniPlayer.widthDp = with(density) { winTargetW.toDp().value }
+                            if (overCross) {
+                                // dropped on the cross mark — the playing tab
+                                // closes COMPLETELY (never expands)
+                                overCross = false
+                                closeCompletely()
+                            } else {
+                                overCross = false
+                            }
+                        } else {
+                            overCross = false
+                            // tap on the video body → reopen the watch page
+                            onReopen(MiniPlayer.mediaId, MiniPlayer.episode)
+                        }
                     }
                 },
         ) {
-            // tap the video body → reopen the watch page (same engine resumes)
-            Box(
-                Modifier.fillMaxSize()
-                    .clickable { onReopen(MiniPlayer.mediaId, MiniPlayer.episode) },
-            ) {
+            // the video body: taps are handled by the gesture loop above
+            Box(Modifier.fillMaxSize()) {
                 PlayerSurface(engine, Modifier.fillMaxSize())
             }
             // controls row overlaid at the top (YouTube floating window)
@@ -443,11 +579,7 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
                 Box(
                     Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(Color(0x99000000))
-                        .clickable {
-                            com.arcane.ui.watch.WatchEnginePool.releaseAndClear()
-                            MiniPlayer.dismiss()
-                            toast.show("Miniplayer closed")
-                        },
+                        .clickable { closeCompletely() },
                     contentAlignment = Alignment.Center,
                 ) {
                     WebIcon("x", size = 15.dp, color = Color.White)

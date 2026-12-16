@@ -80,7 +80,7 @@ import com.arcane.data.providers.nextFallbackServer
 import com.arcane.data.providers.pickPreferredServer
 import com.arcane.data.providers.serverMatchesAudio
 import com.arcane.downloads.DownloadManager
-import com.arcane.player.ArcanePlayer
+import com.arcane.player.WebPlayer
 import com.arcane.player.PlayerEngine
 import com.arcane.player.PlayerHost
 import com.arcane.player.PlayerSource
@@ -543,6 +543,12 @@ fun WatchScreen(
                 startPositionMs = (resumeSec * 1000).toLong(),
                 title = media?.title?.display() ?: "ARCANE",
                 episodeLabel = episodeLabelFor(currentEpisode, total),
+                introWindow = selectedServer()?.intro?.takeIf { it.end > it.start }?.let { it.start to it.end },
+                outroWindow = selectedServer()?.outro?.takeIf { it.end > it.start }?.let { it.start to it.end },
+                hasNext = total <= 0 || currentEpisode < total,
+                hasPrev = currentEpisode > 1,
+                serverLabel = selectedServer()?.label ?: "",
+                audioLang = audioLang,
             ),
         )
         WatchEnginePool.lastUrl = s.url
@@ -900,6 +906,13 @@ fun WatchScreen(
         override fun epNumber(): Int = currentEpisode
         override fun totalEps(): Int = total
         override fun onGoEp(n: Int) { goEp(n) }
+        override fun onCloseTab() {
+            // X / PiP close mark: the playing tab closes COMPLETELY (never
+            // expands back to fullscreen) — engine released, route popped.
+            com.arcane.ui.watch.WatchEnginePool.releaseAndClear()
+            com.arcane.player.MiniPlayer.dismiss()
+            backToRoute()
+        }
         // YouTube-parity page actions
         override fun likedState(): String? = liked
         override fun onLikeToggle() { setLike("like") }
@@ -966,7 +979,7 @@ fun WatchScreen(
         // Box (download/share/audio/server) stay reachable from the player.
         if (playerFullscreen.value && selected != null) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize(), fullscreenState = playerFullscreen)
+                WebPlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
             }
         } else {
         Column(Modifier.fillMaxSize()) {
@@ -981,7 +994,7 @@ fun WatchScreen(
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 if (selected != null) {
-                    ArcanePlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
+                    WebPlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
                 } else {
                     // no server yet: cover at 40% + spinner + "Starting playback…"
                     val cover = media?.coverImage?.best() ?: ""

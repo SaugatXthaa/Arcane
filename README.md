@@ -1,8 +1,10 @@
 # ARCANE — Native Anime + Manga App (Android + iOS)
 
-**v3.20.0 — pure-native, no WebView, no Capacitor.** A real native app on both platforms:
-**Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)** — one shared
-codebase, no WebView, no Capacitor, no web shell.
+**v3.39.0 — the :ytplayer replica is the default player on both platforms.**
+Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP) native app; the old
+built-in ExoPlayer/AVPlayer player UI is permanently removed — playback runs
+inside the bundled :ytplayer YouTube replica (one shared web bundle, no
+Capacitor, no web shell around the app).
 
 ## Architecture
 
@@ -13,13 +15,14 @@ composeApp/
 │   ├── data/mangadex/     # MangaDex direct client (no proxy → 502 fixed)
 │   ├── data/providers/    # 16 on-device stream provider lanes (502/507 fixed)
 │   ├── data/calendar/     # exact local-timezone airing calendar
-│   ├── player/            # ytkace-style YouTube player UI (shared)
+│   ├── player/            # :ytplayer player glue (PlayerEngine contract, WebPlayer, PlayerHost)
 │   ├── downloads/         # native download engine contract
 │   ├── voice/             # voice search contract
 │   ├── ui/                # Home / Manga / Schedule / My List / Downloads / You
 │   └── core/              # theme (ytkace dark/OLED), storage, network
-├── src/androidMain/       # Media3 ExoPlayer + DownloadService + SpeechRecognizer
-└── src/iosMain/           # AVPlayer + URLSession + SFSpeechRecognizer
+├── src/androidMain/       # WebViewPlayerEngine (bundled :ytplayer) + DownloadService + SpeechRecognizer
+├── src/androidMain/assets/webplayer/   # the :ytplayer static bundle (the default player UI)
+└── src/iosMain/           # WebViewPlayerEngine (WKWebView) + URLSession + SFSpeechRecognizer
 iosApp/                    # Swift shell (Xcode / xtool 2.0) + XTOOL.md
 .github/workflows/ios-ipa.yml  # CI: macos-15 runner builds the unsigned IPA
 ```
@@ -28,10 +31,10 @@ iosApp/                    # Swift shell (Xcode / xtool 2.0) + XTOOL.md
 
 | Layer | Android | iOS |
 |---|---|---|
-| Player | Media3 ExoPlayer (HLS+MP4, track selection) | AVPlayer (AVPlayerViewController surface) |
-| Gestures | Compose (double-tap seek ripple, drag seek, brightness/volume swipes) | same shared code |
+| Player | **:ytplayer replica** (bundled web player in a WebView; hls.js + native fallback) | **:ytplayer replica** (same bundle in a WKWebView; hls.js + native fallback) |
+| Gestures | inside the :ytplayer replica (double-tap ripple, live scrub, brightness/volume edge sliders, hold 2x, pinch) | same web player |
 | Fullscreen | sensor landscape + immersive + cutout | Info.plist orientations |
-| PiP | native picture-in-picture | AVKit (Swift polish) |
+| PiP | floating window in-app + native system PiP (WebView re-parented) | floating window in-app |
 | Downloads | Media3 DownloadService (CDN-direct, resumable) | URLSession (CDN-direct) |
 | Voice search | android.speech.SpeechRecognizer | SFSpeechRecognizer |
 | Catalog | AniList GraphQL (direct) | same |

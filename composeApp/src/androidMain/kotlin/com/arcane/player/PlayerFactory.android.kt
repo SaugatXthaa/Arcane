@@ -1,7 +1,7 @@
 package com.arcane.player
 
-import com.arcane.playback.ExoPlayerEngine
-import androidx.media3.common.util.UnstableApi
+import com.arcane.playback.WebViewPlayerEngine
 
-@UnstableApi
-actual fun createPlayerEngine(): PlayerEngine = ExoPlayerEngine(com.arcane.ArcaneApp.appContext())
+/** Creates the platform player engine — the bundled :ytplayer web player
+ *  rendered in a WebView on Android (ExoPlayer engine permanently removed). */
+actual fun createPlayerEngine(): PlayerEngine = WebViewPlayerEngine(com.arcane.ArcaneApp.appContext())
