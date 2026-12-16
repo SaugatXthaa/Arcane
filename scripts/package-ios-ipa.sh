@@ -49,10 +49,11 @@ cp "$EXE_IN" "$APP/Arcane"
 chmod +x "$APP/Arcane"
 
 # ── Info.plist ──────────────────────────────────────────────────────────────
-# Hardened: NO UIBackgroundModes (free SideStore profiles cannot grant
-# fetch/processing — the previous plist carried audio+fetch+processing and
-# Scriptura's proven plist carries none). Mic + speech strings stay for voice
-# search. Version/CFBundleVersion stamped from the gradle version below.
+# UIBackgroundModes carries ONLY `audio` (background playback) — `fetch` and
+# `processing` stay out (free SideStore profiles cannot grant them and the
+# older plist carrying all three broke installs). NSPhotoLibraryAddUsage
+# Description is required by the download export feature. Mic + speech strings
+# stay for voice search. Version/CFBundleVersion stamped from gradle below.
 APP_VERSION="${ARCANE_VERSION:-3.23.0}"
 APP_BUILD="${ARCANE_BUILD:-44}"
 cat > "$APP/Info.plist" << PLIST
@@ -107,6 +108,12 @@ cat > "$APP/Info.plist" << PLIST
         <string>ARCANE uses the microphone for voice search.</string>
         <key>NSSpeechRecognitionUsageDescription</key>
         <string>ARCANE uses speech recognition for voice search.</string>
+        <key>NSPhotoLibraryAddUsageDescription</key>
+        <string>ARCANE saves downloaded episodes to your Photos when you export them.</string>
+        <key>UIBackgroundModes</key>
+        <array>
+                <string>audio</string>
+        </array>
         <key>UILaunchScreen</key>
         <dict/>
         <key>UIRequiredDeviceCapabilities</key>
