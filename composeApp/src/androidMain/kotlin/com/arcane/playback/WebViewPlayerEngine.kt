@@ -52,7 +52,7 @@ class WebViewPlayerEngine(context: Context) : BasePlayerEngine() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var currentSource: PlayerSource? = null
-    private var pendingJson: String? = null
+    private val pendingCmds = ArrayDeque<String>()
     private var pageReady = false
     private var released = false
 
@@ -115,7 +115,11 @@ class WebViewPlayerEngine(context: Context) : BasePlayerEngine() {
             "ready" -> {
                 pageReady = true
                 tryEmit(WebPlayerEvent.Ready)
-                pendingJson?.let { cmd(it) }
+                // flush everything the native side sent before the bundle
+                // finished loading (evaluateJavascript races the page)
+                while (pendingCmds.isNotEmpty()) {
+                    pendingCmds.removeFirstOrNull()?.let { cmd(it) }
+                }
             }
             "state" -> {
                 update {
@@ -204,6 +208,17 @@ class WebViewPlayerEngine(context: Context) : BasePlayerEngine() {
 
     private fun cmd(json: String) {
         if (released) return
+        if (!pageReady) {
+            // the page is still loading — keep every command (play/pause/
+            // config/setSource…) so nothing is lost before the bridge mounts
+            synchronized(pendingCmds) { pendingCmds.addLast(json) }
+            if (pendingCmds.size > 32) {
+                synchronized(pendingCmds) {
+                    while (pendingCmds.size > 32) pendingCmds.removeFirstOrNull()
+                }
+            }
+            return
+        }
         main.post {
             if (released) return@post
             runCatching {
@@ -220,10 +235,6 @@ class WebViewPlayerEngine(context: Context) : BasePlayerEngine() {
     override fun setSource(source: PlayerSource) {
         currentSource = source
         val json = buildSourceJson(source)
-        if (!pageReady) {
-            pendingJson = json
-            return
-        }
         cmd(json)
         update {
             it.copy(
@@ -362,18 +373,20 @@ class WebViewPlayerEngine(context: Context) : BasePlayerEngine() {
                 return null
             }
             return try {
-                call.execute().use { resp ->
-                    val body: InputStream = resp.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
-                    val mime = resp.header("Content-Type") ?: guessMime(url.toString())
-                    val out = WebResourceResponse(mime, resp.header("Content-Encoding"), body)
-                    out.responseHeaders = mutableMapOf(
-                        "Access-Control-Allow-Origin" to "*",
-                        "Access-Control-Allow-Headers" to "*",
-                        "Access-Control-Expose-Headers" to "Content-Length,Content-Range",
-                        "Cache-Control" to (resp.header("Cache-Control") ?: "no-store"),
-                    )
-                    out
-                }
+                // The response is NOT closed here: the WebView consumes the
+                // stream asynchronously and closes it, which releases the
+                // OkHttp connection back to the pool.
+                val resp = call.execute()
+                val body: InputStream = resp.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+                val mime = resp.header("Content-Type") ?: guessMime(url.toString())
+                val out = WebResourceResponse(mime, resp.header("Content-Encoding"), body)
+                out.responseHeaders = mutableMapOf(
+                    "Access-Control-Allow-Origin" to "*",
+                    "Access-Control-Allow-Headers" to "*",
+                    "Access-Control-Expose-Headers" to "Content-Length,Content-Range",
+                    "Cache-Control" to (resp.header("Cache-Control") ?: "no-store"),
+                )
+                out
             } catch (_: Exception) {
                 null
             }

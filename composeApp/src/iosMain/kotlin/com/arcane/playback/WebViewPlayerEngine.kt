@@ -49,7 +49,7 @@ class WebViewPlayerEngine : BasePlayerEngine() {
     private var bridgeHandler: BridgeHandler? = null
 
     private var currentSource: PlayerSource? = null
-    private var pendingJson: String? = null
+    private val pendingCmds = ArrayDeque<String>()
     private var pageReady = false
     private var released = false
 
@@ -86,7 +86,9 @@ class WebViewPlayerEngine : BasePlayerEngine() {
             "ready" -> {
                 pageReady = true
                 tryEmit(WebPlayerEvent.Ready)
-                pendingJson?.let { cmd(it) }
+                while (pendingCmds.isNotEmpty()) {
+                    pendingCmds.removeFirstOrNull()?.let { cmd(it) }
+                }
             }
             "state" -> {
                 fun bl(key: String, def: Boolean = false): Boolean = (obj[key] as? Boolean) ?: def
@@ -160,6 +162,13 @@ class WebViewPlayerEngine : BasePlayerEngine() {
 
     private fun cmd(json: String) {
         if (released) return
+        if (!pageReady) {
+            pendingCmds.addLast(json)
+            if (pendingCmds.size > 32) {
+                while (pendingCmds.size > 32) pendingCmds.removeFirstOrNull()
+            }
+            return
+        }
         runCatching {
             webView.evaluateJavaScript(
                 "window.ARCANE_NATIVE.cmd(" + PlayerJson.jsStringArg(json) + ")",
@@ -183,10 +192,6 @@ class WebViewPlayerEngine : BasePlayerEngine() {
     override fun setSource(source: PlayerSource) {
         currentSource = source
         val json = PlayerJson.sourceCommand(source)
-        if (!pageReady) {
-            pendingJson = json
-            return
-        }
         cmd(json)
         update {
             it.copy(
