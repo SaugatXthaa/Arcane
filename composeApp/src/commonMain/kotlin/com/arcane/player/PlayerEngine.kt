@@ -1,18 +1,19 @@
 package com.arcane.player
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Player engine abstraction — native playback on both platforms:
  * Android = Media3/ExoPlayer, iOS = AVPlayer. All controls/gestures live in
- * shared Compose (same UX on both), matching the ytkace YouTube player.
+ * shared Compose (the same YouTube-replica chrome on both), no WebView and
+ * no web player anywhere in the playback path.
  */
 
 data class PlayerState(
@@ -41,15 +42,15 @@ data class PlayerState(
 
 data class PlayerSource(
     val url: String,
-    val type: String = "hls",                // hls | mp4
+    val type: String = "hls",                // hls | dash | ss | mp4 | mkv | file | auto
     val headers: Map<String, String> = emptyMap(),
     val subtitles: List<SubtitleInfo> = emptyList(),
     val autoplay: Boolean = true,
     val startPositionMs: Long = 0,
     val title: String = "",
     val episodeLabel: String = "",
-    // :ytplayer glue — skip-intro/outro windows (seconds), up-next flags and
-    // the current server label rendered by the web player chrome
+    // skip-intro/outro windows (seconds), up-next flags and the current
+    // server label rendered by the player chrome
     val introWindow: Pair<Long, Long>? = null,
     val outroWindow: Pair<Long, Long>? = null,
     val hasNext: Boolean = false,
@@ -60,34 +61,25 @@ data class PlayerSource(
 
 data class SubtitleInfo(val label: String, val url: String, val lang: String? = null)
 
-/** Events flowing out of the web player bridge to the app glue. */
-sealed interface WebPlayerEvent {
-    /** Player chrome is ready to receive commands. */
-    data object Ready : WebPlayerEvent
+/** One active caption line — the engines push the cues for NOW here. */
+data class PlayerCue(val text: String)
 
-    /** YouTube-style player actions. */
-    data class Action(
-        val action: String,   // minimize|closeTab|next|prev|ended|servers|like|dislike|save|comments|share|download|pipEntered
-        val value: String? = null,
-    ) : WebPlayerEvent
-
-    /** Fullscreen enter/exit with the requested orientation. */
-    data class Fullscreen(val on: Boolean, val orientation: String) : WebPlayerEvent
-
-    /** Brightness/volume gesture — drives the system bridges live. */
-    data class Gesture(val kind: String, val value: Float) : WebPlayerEvent
-
-    data class ProgressSave(val positionMs: Long, val durationMs: Long) : WebPlayerEvent
-    data class StreamError(val message: String) : WebPlayerEvent
-    data object Haptic : WebPlayerEvent
+/**
+ * Android system PiP bridge: MainActivity flips [active] when the activity
+ * enters/leaves picture-in-picture. AppRoot renders the video surface ONLY
+ * (no app chrome) while the system PiP window shows the activity — exact
+ * YouTube PiP behavior with the native renderer.
+ */
+object SystemPip {
+    var active by mutableStateOf(false)
 }
 
 interface PlayerEngine {
     val state: StateFlow<PlayerState>
 
-    /** Bridge events from the :ytplayer web player (WebView engine). */
-    val events: SharedFlow<WebPlayerEvent>
-    /** fit | fill | zoom — surface render mode, PinchZoomLayout snap target. */
+    /** Caption lines to draw right now (both engines feed this). */
+    val activeCues: StateFlow<List<PlayerCue>>
+    /** fit | fill | zoom — surface render mode, pinch snap target. */
     val zoomMode: MutableStateFlow<String>
     fun setSource(source: PlayerSource)
     fun play()
@@ -105,11 +97,6 @@ interface PlayerEngine {
     fun enterPip()
     fun exitPip()
     fun release()
-
-    /** WebView engines only: which chrome the web player should draw.
-     *  miniMode = docked in the floating mini window (video only);
-     *  systemPip = the Android system PiP window is showing. */
-    fun setEmbedConfig(miniMode: Boolean, systemPip: Boolean) {}
 }
 
 /** Shared reactive holder used by the UI. */
@@ -117,16 +104,8 @@ abstract class BasePlayerEngine : PlayerEngine {
     protected val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
 
-    protected val _events = MutableSharedFlow<WebPlayerEvent>(extraBufferCapacity = 64)
-    override val events: SharedFlow<WebPlayerEvent> = _events.asSharedFlow()
-
-    protected suspend fun emit(event: WebPlayerEvent) {
-        _events.emit(event)
-    }
-
-    protected fun tryEmit(event: WebPlayerEvent) {
-        _events.tryEmit(event)
-    }
+    protected val _cues = MutableStateFlow<List<PlayerCue>>(emptyList())
+    override val activeCues: StateFlow<List<PlayerCue>> = _cues.asStateFlow()
 
     /** fit | fill | zoom — read by the platform video surface. */
     override val zoomMode = MutableStateFlow("fit")
@@ -165,7 +144,7 @@ expect fun PlayerSurface(engine: PlayerEngine, modifier: Modifier)
 expect fun setSystemBrightness(value: Float)
 expect fun getSystemBrightness(): Float
 
-/** Platform media volume (Android STREAM_MUSIC / iOS MPVolumeView). */
+/** Platform media volume (Android STREAM_MUSIC / iOS AVPlayer volume). */
 expect fun setMediaVolume(value: Float)
 expect fun getMediaVolume(): Float
 

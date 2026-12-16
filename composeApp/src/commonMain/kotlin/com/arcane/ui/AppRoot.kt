@@ -376,16 +376,9 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
         return
     }
 
-    // the engine's WebView is docked into this window: the web player must
-    // hide ALL chrome (video only) — the native window draws the circles
-    LaunchedEffect(engine) {
-        engine.setEmbedConfig(miniMode = true, systemPip = false)
-    }
-    DisposableEffect(engine) {
-        onDispose {
-            engine.setEmbedConfig(miniMode = false, systemPip = false)
-        }
-    }
+    // the engine is docked into this window: the pooled native engine keeps
+    // playing; this window draws the floating chrome (play/close circles)
+    // itself and the video surface attaches straight to the engine
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current

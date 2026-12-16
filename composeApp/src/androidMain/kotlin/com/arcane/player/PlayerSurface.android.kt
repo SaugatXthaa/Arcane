@@ -1,67 +1,86 @@
 package com.arcane.player
 
+import com.arcane.playback.ExoPlayerEngine
+
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
+import android.provider.Settings
+import android.view.TextureView
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
 import com.arcane.ArcaneApp
-import com.arcane.playback.WebViewPlayerEngine
+import kotlin.math.max
 
 /**
- * Android platform player surface — hosts the WebViewPlayerEngine's WebView
- * (the bundled :ytplayer replica). The same WebView instance is re-parented
- * between the watch page, the floating mini window and system PiP, so
- * playback never restarts.
+ * Android platform player surface — a TextureView driving the native
+ * Media3/ExoPlayer video out (no WebView anywhere). The same TextureView
+ * composition works in the watch page, the floating mini window and the
+ * system PiP window; playback never restarts because the engine (not the
+ * view) is pooled in WatchEnginePool.
  */
+@UnstableApi
 @Composable
 actual fun PlayerSurface(engine: PlayerEngine, modifier: Modifier) {
-    val webEngine = engine as? WebViewPlayerEngine ?: return
+    val exoEngine = engine as? ExoPlayerEngine ?: return
+    val zoom by exoEngine.zoomMode.collectAsState()
     val context = LocalContext.current
-    // keep a stable reference so the view is not re-created on recomposition
-    val view = remember(webEngine) { webEngine.webView }
+
+    var attachedView: TextureView? = remember { null }
 
     AndroidView(
         factory = { ctx ->
-            view.parent?.let { parent ->
-                (parent as? ViewGroup)?.removeView(view)
-            }
-            // WebView must be created with an activity-ish context; if the
-            // engine's context differs, re-create is not needed — the pool
-            // keeps one engine per app process.
-            ctx
-            view
+            val tv = TextureView(ctx)
+            attachedView = tv
+            exoEngine.exo.setVideoTextureView(tv)
+            tv
         },
-        update = { v ->
-            v.parent?.let { parent ->
-                (parent as? ViewGroup)?.removeView(v)
+        update = { tv ->
+            if (attachedView !== tv) {
+                attachedView = tv
+                exoEngine.exo.setVideoTextureView(tv)
+            }
+            val state = exoEngine.state.value
+            val vw = state.videoW
+            val vh = state.videoH
+            val cw = tv.width
+            val ch = tv.height
+            if (cw > 0 && ch > 0 && vw > 0 && vh > 0) {
+                val viewAspect = cw.toFloat() / ch
+                val videoAspect = vw.toFloat() / vh
+                val sx: Float
+                val sy: Float
+                when (zoom) {
+                    "fill" -> {
+                        val scale = (if (videoAspect > viewAspect) {
+                            (ch.toFloat() / vh) / (cw.toFloat() / vw)
+                        } else {
+                            (cw.toFloat() / vw) / (ch.toFloat() / vh)
+                        }).coerceAtLeast(1f)
+                        sx = scale; sy = scale
+                    }
+                    "zoom" -> { sx = 1.6f; sy = 1.6f }
+                    else -> { sx = 1f; sy = 1f }
+                }
+                tv.scaleX = sx
+                tv.scaleY = sy
             }
         },
         modifier = modifier,
-        onRelease = { v ->
-            // do NOT destroy the pooled WebView on leaving the watch page —
-            // the floating mini window may re-attach it
-            v.parent?.let { parent ->
-                (parent as? ViewGroup)?.removeView(v)
-            }
-        },
     )
 }
-
-/* ------------------------------------------------------------------ */
-/* System bridges — brightness / volume / fullscreen / PiP / haptics    */
-/* (engine-agnostic: used by the :ytplayer web player on both platforms) */
-/* ------------------------------------------------------------------ */
 
 actual fun setSystemBrightness(value: Float) {
     val activity = ArcaneApp.currentActivity ?: return
@@ -76,10 +95,7 @@ actual fun getSystemBrightness(): Float {
     val activity = ArcaneApp.currentActivity ?: return 0.5f
     return runCatching {
         activity.window.attributes.screenBrightness.takeIf { it >= 0f }
-            ?: android.provider.Settings.System.getInt(
-                activity.contentResolver,
-                android.provider.Settings.System.SCREEN_BRIGHTNESS,
-            ) / 255f
+            ?: Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
     }.getOrDefault(0.5f)
 }
 
@@ -107,7 +123,7 @@ actual fun enterImmersiveFullscreen() {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.let { c ->
                 c.hide(WindowInsets.Type.systemBars())
-                c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.systemBarsBehavior = WindowInsetsControllerRetry.BEHAVIOR
             }
         } else {
             @Suppress("DEPRECATION")
@@ -120,6 +136,10 @@ actual fun enterImmersiveFullscreen() {
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         window.attributes = lp
     }
+}
+
+private object WindowInsetsControllerRetry {
+    const val BEHAVIOR = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 }
 
 actual fun exitImmersiveFullscreen() {

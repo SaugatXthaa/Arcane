@@ -80,7 +80,7 @@ import com.arcane.data.providers.nextFallbackServer
 import com.arcane.data.providers.pickPreferredServer
 import com.arcane.data.providers.serverMatchesAudio
 import com.arcane.downloads.DownloadManager
-import com.arcane.player.WebPlayer
+import com.arcane.player.ArcanePlayer
 import com.arcane.player.PlayerEngine
 import com.arcane.player.PlayerHost
 import com.arcane.player.PlayerSource
@@ -368,6 +368,21 @@ fun WatchScreen(
     // Hoisted as a MutableState and handed to ArcanePlayer so the player's own
     // chrome state survives the layout-slot swap.
     val playerFullscreen = remember { mutableStateOf(false) }
+
+    // Android system PiP: while the activity is inside the system PiP window,
+    // the page reflows to PLAYER-ONLY fullscreen so the floating window shows
+    // just the video (YouTube PiP parity) — and restores the user's mode on exit.
+    // (The fullscreen branch below still requires a resolved server; without
+    // one the reflow is a no-op.)
+    var prePipFullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(com.arcane.player.SystemPip.active) {
+        if (com.arcane.player.SystemPip.active) {
+            prePipFullscreen = playerFullscreen.value
+            playerFullscreen.value = true
+        } else {
+            playerFullscreen.value = prePipFullscreen
+        }
+    }
 
     val total = episodeTotal(media)
     val engine = remember(mediaId, currentEpisode) { WatchEnginePool.acquire("$mediaId:$currentEpisode") }
@@ -979,7 +994,7 @@ fun WatchScreen(
         // Box (download/share/audio/server) stay reachable from the player.
         if (playerFullscreen.value && selected != null) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                WebPlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
+                ArcanePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
             }
         } else {
         Column(Modifier.fillMaxSize()) {
@@ -994,7 +1009,7 @@ fun WatchScreen(
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 if (selected != null) {
-                    WebPlayer(engine = engine, host = host, modifier = Modifier.fillMaxSize())
+                    ArcanePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
                 } else {
                     // no server yet: cover at 40% + spinner + "Starting playback…"
                     val cover = media?.coverImage?.best() ?: ""

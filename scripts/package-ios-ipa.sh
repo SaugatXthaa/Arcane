@@ -133,21 +133,9 @@ if [ -d "$HERE/iosApp/Icons" ]; then
   cp "$HERE/iosApp/Icons/"*.png "$APP/"
 fi
 
-# :ytplayer web player bundle (assets/webplayer) — the default player UI
-# rendered by the engine's WKWebView. Must be REAL FILES inside the .app
-# (loadFileURL reads them directly).
-if [ -d "$HERE/iosApp/webplayer" ]; then
-  mkdir -p "$APP/webplayer"
-  cp -R "$HERE/iosApp/webplayer/" "$APP/webplayer/"
-  if [ ! -f "$APP/webplayer/index.html" ]; then
-    echo "!! webplayer bundle missing index.html" >&2
-    exit 1
-  fi
-  echo "  webplayer bundle: $(du -sh "$APP/webplayer" | awk '{print $1}')"
-else
-  echo "!! iosApp/webplayer missing — the player would show a blank screen" >&2
-  exit 1
-fi
+# NO web player bundle — playback is 100% native now (AVPlayer engine +
+# shared Compose chrome compiled into the binary). The old iosApp/webplayer
+# WKWebView bundle was removed permanently with the WebView engine.
 
 if [ "$ADHOC" = "1" ]; then
   echo "▸ ad-hoc signing (simulator/sideload fallback)"

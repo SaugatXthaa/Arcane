@@ -39,14 +39,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        // the WebView engine renders minimal PiP chrome inside the system
-        // PiP window (YouTube PiP parity)
-        (com.arcane.ui.watch.WatchEnginePool.engineOrNull() as? com.arcane.playback.WebViewPlayerEngine)
-            ?.setEmbedConfig(miniMode = false, systemPip = isInPictureInPictureMode)
-        if (!isInPictureInPictureMode) {
-            // exited PiP: restore normal chrome
-            (com.arcane.ui.watch.WatchEnginePool.engineOrNull() as? com.arcane.playback.WebViewPlayerEngine)
-                ?.setEmbedConfig(miniMode = false, systemPip = false)
-        }
+        // While the system PiP window shows the activity, AppRoot renders the
+        // NATIVE video surface only (no app chrome) — exact YouTube PiP.
+        com.arcane.player.SystemPip.active = isInPictureInPictureMode
     }
 }

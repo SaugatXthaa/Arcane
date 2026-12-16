@@ -51,6 +51,8 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtime)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.exoplayer.hls)
+            implementation(libs.media3.exoplayer.dash)
+            implementation(libs.media3.exoplayer.smoothstreaming)
             implementation(libs.media3.ui)
             implementation(libs.media3.session)
             implementation(libs.media3.datasource.okhttp)
@@ -98,8 +100,8 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 60
-        versionName = "3.39.0"
+        versionCode = 61
+        versionName = "3.40.0"
     }
 
     // Generate com.arcane.BuildConfig (VERSION_NAME/VERSION_CODE) — AppInfo's
