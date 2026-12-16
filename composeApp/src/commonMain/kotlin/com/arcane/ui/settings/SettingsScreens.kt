@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.arcane.core.i18n.I18n
+import kotlin.math.roundToInt
 import com.arcane.core.net.Http
 import com.arcane.core.store.AppSettings
 import com.arcane.core.store.DataStore
@@ -74,6 +75,8 @@ import com.arcane.core.store.platformName
 import com.arcane.core.store.platformStorageBytesFree
 import com.arcane.core.store.platformStorageBytesTotal
 import com.arcane.core.theme.LocalArcaneColors
+import com.arcane.core.store.DownloadItem
+import com.arcane.downloads.DownloadManager
 import com.arcane.data.anilist.fetchMediaListCollection
 import com.arcane.data.anilist.fetchViewer
 import com.arcane.data.anilist.graphql
@@ -135,6 +138,7 @@ fun SettingsPageScreen(
 ) {
     when (page) {
         "player" -> PlayerPage(onBack)
+        "sponsorblock" -> SponsorBlockPage(onBack)
         "manga-reader" -> MangaReaderPage(onBack)
         "subtitles" -> SubtitlesPage(onBack)
         "content" -> ContentPage(onBack)
@@ -327,6 +331,33 @@ private fun buildBackupJson(): String {
                 DataStore.json.encodeToString(AppSettings.serializer(), Settings.current)
             ),
         )
+        put("downloads", buildJsonArray {
+            DownloadManager.items.value.forEach { d ->
+                add(buildJsonObject {
+                    put("anilistId", d.anilistId)
+                    put("episode", d.episode)
+                    put("title", d.title)
+                    put("cover", d.cover)
+                    put("audio", d.audio)
+                    put("quality", d.quality)
+                    put("sourceUrl", d.sourceUrl)
+                    put("type", d.type)
+                    put("episodeTitle", d.episodeTitle)
+                    put("createdAt", d.createdAt)
+                })
+            }
+        })
+        put("queue", buildJsonArray {
+            com.arcane.features.PlayQueue.items.value.forEach { q ->
+                add(buildJsonObject {
+                    put("mediaId", q.mediaId)
+                    put("episode", q.episode)
+                    put("title", q.title)
+                    put("epLabel", q.epLabel)
+                    put("cover", q.cover)
+                })
+            }
+        })
     }
     return obj.toString()
 }
@@ -514,7 +545,8 @@ private val SETTINGS_INDEX = listOf(
     SearchEntry("Appearance", "hub", listOf("theme", "dark", "light", "oled", "appearance", "system")),
     SearchEntry("Check for Updates", "hub", listOf("update", "ota", "version", "upgrade")),
     SearchEntry("Content settings", "content", listOf("adult", "ecchi", "18+", "spoilers", "content")),
-    SearchEntry("Playback settings", "player", listOf("player", "engine", "mpv", "desuka", "default player", "speed", "quality", "audio", "server", "autoplay")),
+    SearchEntry("SponsorBlock", "sponsorblock", listOf("sponsor", "sponsorblock", "ad", "ads", "segments", "skip", "dislike", "return youtube dislike", "dearrow", "vote")),
+    SearchEntry("Playback settings", "player", listOf("player", "engine", "mpv", "desuka", "default player", "speed", "quality", "audio", "server", "autoplay", "sleep timer", "auto fullscreen", "volume boost", "end time", "keep controls", "dimming", "lock screen", "captions", "transcript")),
     SearchEntry("Manga reader", "manga-reader", listOf("manga reader", "page curl", "page turn", "flip", "reading direction", "rtl", "tap zones", "volume paging", "e-ink", "auto turn")),
     SearchEntry("Notification settings", "notifications", listOf("notification", "new episodes", "announcements", "alerts")),
     SearchEntry("Subtitle settings", "subtitles", listOf("subtitle", "cc", "captions", "font", "size", "outline")),
@@ -873,6 +905,7 @@ private fun HubPage(
             SettingsGroup {
                 SettingsRow(title = "Content settings", onClick = { onOpenPage("content") })
                 SettingsRow(title = "Playback settings", onClick = { onOpenPage("player") })
+                SettingsRow(title = "SponsorBlock & dislikes", onClick = { onOpenPage("sponsorblock") })
                 SettingsRow(title = "Manga reader", onClick = { onOpenPage("manga-reader") })
                 SettingsRow(title = "Notification settings", onClick = { onOpenPage("notifications") })
                 SettingsRow(title = "Subtitle settings", onClick = { onOpenPage("subtitles") })
@@ -1320,7 +1353,218 @@ private fun PlayerPage(onBack: () -> Unit) {
                 "Don't record watched episodes in Watch History",
                 s.pauseHistory,
             ) { v -> up { it.copy(pauseHistory = v) } }
+            ToggleSetting(
+                "Auto fullscreen",
+                "Enter fullscreen automatically when playback starts",
+                s.autoFullscreen,
+            ) { v -> up { it.copy(autoFullscreen = v) } }
+            ToggleSetting(
+                "Keep controls visible",
+                "Player controls never fade while the video plays",
+                s.keepControlsVisible,
+            ) { v -> up { it.copy(keepControlsVisible = v) } }
+            ToggleSetting(
+                "Remove dimming",
+                "No dark gradient over the top and bottom of the video",
+                s.removeDimming,
+            ) { v -> up { it.copy(removeDimming = v) } }
+            ToggleSetting(
+                "Remove autoplay prompt",
+                "Hide the up-next countdown card between episodes",
+                s.hideUpNextPrompt,
+            ) { v -> up { it.copy(hideUpNextPrompt = v) } }
+            ToggleSetting(
+                "Keep Playing",
+                "Audio keeps going when the page is minimized or enters PiP",
+                s.keepPlayingMinimized,
+            ) { v -> up { it.copy(keepPlayingMinimized = v) } }
+            ToggleSetting(
+                "Lock screen skip",
+                "Skip controls on the lock screen and media notifications (±10s)",
+                s.lockScreenSkip,
+            ) { v -> up { it.copy(lockScreenSkip = v) } }
+            ToggleSetting(
+                "Default captions",
+                "Captions turn on automatically when a track exists",
+                s.captionsDefaultOn,
+            ) { v -> up { it.copy(captionsDefaultOn = v) } }
+            ToggleSetting(
+                "Transcript button",
+                "Copy or share the caption text from the captions sheet",
+                s.transcriptEnabled,
+            ) { v -> up { it.copy(transcriptEnabled = v) } }
+            SelectRow(
+                label = "Sleep timer preset",
+                summary = "The preset the player's sleep-timer sheet highlights",
+                options = listOf("Off", "5 min", "10 min", "15 min", "30 min", "45 min", "60 min"),
+                selected = if (s.sleepTimerMin == 0) "Off" else "${s.sleepTimerMin} min",
+                onSelect = { label ->
+                    up { it.copy(sleepTimerMin = label.removeSuffix(" min").toIntOrNull() ?: 0) }
+                },
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Volume boost", color = arcane.text, fontSize = 15.sp)
+                    Text(
+                        "Loudness above 100% (software gain; up to 200% on Android, hardware limit on iOS)",
+                        color = arcane.text2,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                    )
+                }
+                Text(
+                    "${(s.volumeBoost * 100).roundToInt()}%",
+                    color = arcane.brand,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            LabeledSlider("Boost", "%", (s.volumeBoost * 100).roundToInt(), 100, 200, 10) { v ->
+                up { it.copy(volumeBoost = v / 100f) }
+            }
         }
+
+        Caption("Player buttons")
+        SettingsGroup {
+            ToggleSetting(
+                "Speed button",
+                "Show the playback-speed pill and row in the player",
+                s.speedPill,
+            ) { v -> up { it.copy(speedPill = v) } }
+            ToggleSetting(
+                "Quality button",
+                "Show the quality pill and the episodes row in the player",
+                s.qualityPill,
+            ) { v -> up { it.copy(qualityPill = v) } }
+            ToggleSetting(
+                "Loop button",
+                "Show the loop-episode row in the player settings",
+                s.loopRow,
+            ) { v -> up { it.copy(loopRow = v) } }
+            ToggleSetting(
+                "PiP button",
+                "Show the pop-up player row in the player settings",
+                s.pipRow,
+            ) { v -> up { it.copy(pipRow = v) } }
+            ToggleSetting(
+                "Sleep timer button",
+                "Show the sleep-timer row in the player settings",
+                s.sleepRow,
+            ) { v -> up { it.copy(sleepRow = v) } }
+        }
+    }
+}
+
+/* ================= sponsorblock + dislikes ================= */
+
+@Composable
+private fun SponsorBlockPage(onBack: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    var s by remember { mutableStateOf(Settings.current) }
+    fun up(t: (AppSettings) -> AppSettings) {
+        Settings.update(t)
+        s = Settings.current
+    }
+
+    SettingsScaffold("SponsorBlock & dislikes", onBack) {
+        Caption("SponsorBlock")
+        SettingsGroup {
+            ToggleSetting(
+                "Skip segments",
+                "Crowd-sourced sponsor/self-promo segments are skipped in the player",
+                s.sponsorBlock,
+            ) { v -> up { it.copy(sponsorBlock = v) } }
+            ToggleSetting(
+                "Skip automatically",
+                "On: segments skip themselves. Off: a Skip pill appears for the segment",
+                s.sbAutoSkip,
+            ) { v -> up { it.copy(sbAutoSkip = v) } }
+            ToggleSetting(
+                "Skip notices",
+                "Show \"Skipped sponsor\" toasts when a segment is skipped",
+                s.sbSkipNotice,
+            ) { v -> up { it.copy(sbSkipNotice = v) } }
+            ToggleSetting(
+                "Skip sound",
+                "Play a short confirmation blip on every skip",
+                s.sbSkipSound,
+            ) { v -> up { it.copy(sbSkipSound = v) } }
+            ToggleSetting(
+                "Progress markers",
+                "Draw colored segment markers on the progress bar",
+                s.sbMarkers,
+            ) { v -> up { it.copy(sbMarkers = v) } }
+        }
+
+        Caption("Skipped categories")
+        SettingsGroup {
+            com.arcane.features.SponsorBlockApi.CATEGORIES.forEach { c ->
+                val on = c.key in s.sbCategories
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val cur = s.sbCategories
+                            up { it.copy(sbCategories = if (on) cur - c.key else cur + c.key) }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(Color(c.color)),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        com.arcane.features.SponsorBlockApi.categoryLabel(c.key),
+                        color = arcane.text,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (on) {
+                        WebIcon("check", size = 18.dp, color = arcane.brand)
+                    }
+                }
+            }
+        }
+
+        Caption("Return YouTube Dislike")
+        SettingsGroup {
+            ToggleSetting(
+                "Dislike counts",
+                "Show like/dislike counts under the action row for YouTube-keyed videos",
+                s.rydCounts,
+            ) { v -> up { it.copy(rydCounts = v) } }
+            ToggleSetting(
+                "Submit my vote",
+                "Send this device's like/dislike back to Return YouTube Dislike (anonymous)",
+                s.rydVote,
+            ) { v -> up { it.copy(rydVote = v) } }
+        }
+
+        Caption("DeArrow")
+        SettingsGroup {
+            ToggleSetting(
+                "Community titles & thumbnails",
+                "Replace clickbait titles and thumbnails with community submissions when available",
+                s.deArrow,
+            ) { v -> up { it.copy(deArrow = v) } }
+        }
+
+        Text(
+            "Segments resolve through the public sponsor.ajay.app API. Videos without a YouTube key (most provider streams) fall back to the provider's own intro/outro windows, which skip under the same rules.",
+            color = arcane.text2,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        )
     }
 }
 
@@ -2914,6 +3158,37 @@ private fun BackupPage(onBack: () -> Unit) {
                     n++
                 }
                 toast.show("Restored $n list entries")
+                // downloads metadata — restored as re-downloadable entries
+                // (media files stay on the device that made the backup)
+                val dls = obj["downloads"] as? JsonArray
+                var dn = 0
+                dls?.forEach { el ->
+                    val o = el as? JsonObject ?: return@forEach
+                    fun str(key: String): String = (o[key] as? JsonPrimitive)?.content ?: ""
+                    fun num(key: String): Int = (o[key] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                    val url = str("sourceUrl")
+                    if (url.isEmpty() || num("anilistId") <= 0) return@forEach
+                    val id = "dl-${num("anilistId")}-${num("episode")}-restore-${nowMs()}"
+                    DownloadManager.queue(
+                        DownloadItem(
+                            id = id,
+                            anilistId = num("anilistId"),
+                            episode = num("episode").coerceAtLeast(1),
+                            title = str("title"),
+                            cover = str("cover"),
+                            audio = str("audio").ifEmpty { "sub" },
+                            quality = str("quality").ifEmpty { "auto" },
+                            state = "failed",
+                            sourceUrl = url,
+                            type = str("type").ifEmpty { "hls" },
+                            createdAt = nowMs(),
+                            episodeTitle = str("episodeTitle"),
+                            errorMsg = "Restored from backup — tap Retry to download",
+                        ),
+                    )
+                    dn++
+                }
+                if (dn > 0) toast.show("Restored $n list entries + $dn download entries")
             } catch (e: Exception) {
                 toast.show("Restore failed — invalid backup file")
             } finally {
@@ -2951,6 +3226,25 @@ private fun BackupPage(onBack: () -> Unit) {
                 primary = true,
                 enabled = !busy,
                 onClick = { doBackup() },
+            )
+            Spacer(Modifier.height(8.dp))
+            PillButton(
+                label = "Export backup file",
+                primary = false,
+                onClick = {
+                    scope.launch {
+                        runCatching {
+                            val payload = buildBackupJson()
+                            val path = com.arcane.player.exportTextFile("arcane_backup.json", payload)
+                            if (path != null && com.arcane.player.shareFile("ARCANE backup", path, "application/json")) {
+                                toast.show("Backup file exported")
+                            } else {
+                                com.arcane.player.copyToClipboard("ARCANE backup", payload)
+                                toast.show("Backup copied to clipboard")
+                            }
+                        }.onFailure { toast.show("Export failed") }
+                    }
+                },
             )
         }
 

@@ -1,6 +1,8 @@
 package com.arcane.ui.watch
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -79,6 +81,10 @@ import com.arcane.data.providers.StreamResolver
 import com.arcane.data.providers.nextFallbackServer
 import com.arcane.data.providers.pickPreferredServer
 import com.arcane.data.providers.serverMatchesAudio
+import com.arcane.features.PlayQueue
+import com.arcane.features.RydApi
+import com.arcane.features.SleepTimer
+import com.arcane.features.VideoLinks
 import com.arcane.downloads.DownloadManager
 import com.arcane.player.ArcanePlayer
 import com.arcane.player.PlayerEngine
@@ -297,6 +303,12 @@ internal object WatchEnginePool {
 
 /* ---------------- watch screen ---------------- */
 
+/** YouTube video key from a stream URL — powers SponsorBlock/RYD/DeArrow. */
+private fun youtubeIdOf(url: String): String = run {
+    val m = Regex("(?:youtube\\.com/(?:watch\\?v=|embed/|shorts/)|youtu\\.be/)([A-Za-z0-9_-]{11})").find(url)
+    m?.groupValues?.get(1).orEmpty()
+}
+
 @Composable
 fun WatchScreen(
     mediaId: Int,
@@ -307,9 +319,10 @@ fun WatchScreen(
     onOpenDetail: (Int) -> Unit,       // open anime detail
     onOpenSearch: (String) -> Unit,
     onOpenSettings: (String) -> Unit = {},
-    onSwitchSeries: (Int) -> Unit = onOpenMedia, // YouTube season-switch parity:
-    // selecting another series in the SERIES tab swaps the page in place (back
-    // exits the player instead of stepping back through every visited series)
+    onSwitchSeries: (Int, Int) -> Unit = { id, _ -> onOpenMedia(id) },
+    // YouTube season-switch parity: selecting another series (or a queue item
+    // from another series) swaps the page in place — back exits the player
+    // instead of stepping back through every visited series
 ) {
     val arcane = LocalArcaneColors.current
     val toast = LocalToast.current
@@ -320,6 +333,8 @@ fun WatchScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var currentEpisode by remember(mediaId) { mutableIntStateOf(episode.coerceAtLeast(1)) }
     var liked by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
+    // Return YouTube Dislike counts for YouTube-keyed content (ytkace parity)
+    var rydCounts by remember(mediaId, currentEpisode) { mutableStateOf<com.arcane.features.RydApi.Counts?>(null) }
     // keyed by mediaId: switching SERIES (YouTube season switch) lands on the
     // new series' EPISODES list, never stuck on the tab you switched from
     var tab by remember(mediaId) { mutableStateOf("episodes") }
@@ -567,6 +582,26 @@ fun WatchScreen(
             ),
         )
         WatchEnginePool.lastUrl = s.url
+        // the queue's "now playing" context (ytkace queue sheet header)
+        PlayQueue.current.value = PlayQueue.QueueItem(
+            id = "$mediaId:$currentEpisode",
+            mediaId = mediaId,
+            episode = currentEpisode,
+            title = media?.title?.display() ?: "ARCANE",
+            epLabel = episodeLabelFor(currentEpisode, total),
+            cover = media?.coverImage?.best() ?: "",
+            addedAt = nowMs(),
+        )
+    }
+
+    // Return YouTube Dislike counts for the playing server's video key
+    LaunchedEffect(selected?.id, currentEpisode, settings.rydCounts) {
+        val vid = youtubeIdOf(selectedServer()?.url ?: "")
+        if (vid.isEmpty() || !settings.rydCounts) {
+            rydCounts = null
+            return@LaunchedEffect
+        }
+        rydCounts = RydApi.votes(vid)
     }
 
     // playback error → next fallback server (web handlePlaybackError)
@@ -607,6 +642,14 @@ fun WatchScreen(
 
     fun goEp(n: Int) {
         if (n >= 1 && (total <= 0 || n <= total)) currentEpisode = n
+    }
+
+    /** RYD vote submission (opt-in) — called by the host after setLike. */
+    fun maybeSubmitRydVote(kind: String) {
+        val vid = youtubeIdOf(selectedServer()?.url ?: "")
+        if (Settings.current.rydVote && vid.isNotEmpty()) {
+            scope.launch { RydApi.submitVote(vid, kind == "like") }
+        }
     }
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
@@ -675,6 +718,8 @@ fun WatchScreen(
                 else -> "Reaction removed"
             },
         )
+        // Return YouTube Dislike vote submission (opt-in, YouTube-keyed content)
+        // lives in the host overrides (maybeSubmitRydVote) — host is declared later.
     }
 
     fun toggleList() {
@@ -772,23 +817,24 @@ fun WatchScreen(
         commentText = ""
     }
 
-    fun queueDownload(s: ResolvedServer, audio: String, epNum: Int = currentEpisode, suffix: String = "") {
+    fun queueDownload(s: ResolvedServer, audio: String, epNum: Int = currentEpisode, suffix: String = "", audioOnly: Boolean = false) {
         DownloadManager.queue(
             com.arcane.core.store.DownloadItem(
-                id = "dl-$mediaId-$epNum-${nowMs()}",
+                id = "dl-$mediaId-$epNum-${nowMs()}" + if (audioOnly) "-audio" else "",
                 anilistId = mediaId,
                 episode = epNum,
                 title = media?.title?.display() ?: "Anime $mediaId",
                 cover = media?.coverImage?.best() ?: "",
                 audio = audio,
-                quality = s.quality.ifBlank { "auto" },
+                quality = if (audioOnly) "audio" else s.quality.ifBlank { "auto" },
                 state = "queued",
                 filePath = "",
                 sourceUrl = s.url,
                 type = s.type,
                 headers = s.headers,
                 createdAt = nowMs(),
-                episodeTitle = "Episode $epNum$suffix",
+                episodeTitle = (if (audioOnly) "Audio · Episode $epNum" else "Episode $epNum") + suffix,
+                kind = if (audioOnly) "audio" else "",
             ),
         )
     }
@@ -829,7 +875,7 @@ fun WatchScreen(
                 toast.show(t("dl_queued_toast"))
                 return
             }
-            queueDownload(chosen, dlAudio)
+            queueDownload(chosen, dlAudio, audioOnly = dlQuality == "audio")
             if (!serverMatchesAudio(chosen, dlAudio)) {
                 toast.show(
                     if (dlAudio == "dub") "English dub unavailable — downloading Japanese (sub)"
@@ -838,7 +884,13 @@ fun WatchScreen(
             }
         }
         dlSheet = false
-        toast.show(if (dlQuality == "auto") t("dl_best") else dlQuality)
+        toast.show(
+            when {
+                dlQuality == "audio" -> "Audio only download queued"
+                dlQuality == "auto" -> t("dl_best")
+                else -> dlQuality
+            },
+        )
     }
 
     fun doDownloadBatch() {
@@ -903,6 +955,26 @@ fun WatchScreen(
         override fun onEpisodeEnded() {
             val s = engine.state.value
             if (s.durationMs > 0) saveProgress(s.durationMs, s.durationMs)
+            // "sleep at episode end" wins: pause and do not advance anything (ytkace)
+            if (SleepTimer.waitingForEpisodeEnd) {
+                SleepTimer.fireOnEpisodeEnd()
+                return
+            }
+            // play queue advance — the queue wins over the episode chain (ytkace)
+            val looping = PlayQueue.loopMode.value == "one"
+            val next = PlayQueue.advance()
+            when {
+                looping && next != null -> engine.seekTo(0, playAfter = true)   // repeat current
+                next != null -> {
+                    if (next.mediaId == mediaId && next.episode == currentEpisode) {
+                        engine.seekTo(0, playAfter = true)
+                    } else if (next.mediaId == mediaId) {
+                        goEp(next.episode)
+                    } else {
+                        onSwitchSeries(next.mediaId, next.episode)
+                    }
+                }
+            }
         }
         override fun serverLabel(): String = selectedServer()?.label ?: ""
         override fun onServersClicked() { serverSheet = true }
@@ -930,13 +1002,26 @@ fun WatchScreen(
         }
         // YouTube-parity page actions
         override fun likedState(): String? = liked
-        override fun onLikeToggle() { setLike("like") }
-        override fun onDislikeToggle() { setLike("dislike") }
+        override fun onLikeToggle() { setLike("like"); maybeSubmitRydVote("like") }
+        override fun onDislikeToggle() { setLike("dislike"); maybeSubmitRydVote("dislike") }
         override fun onSaveToList() { saveMenuOpen = !saveMenuOpen }
         override fun onShareClick() { shareSheet = true }
         override fun onDownloadClick() { dlSheet = true }
         override fun onCommentsClick() { commentsOpen = !commentsOpen }
         override fun onOpenSubtitleStyle() { onOpenSettings("subtitles") }
+
+        // ---- v3.41 hooks (SponsorBlock / RYD / transcript / queue) ----
+        override fun videoId(): String = youtubeIdOf(selectedServer()?.url ?: "")
+        override fun subtitleUrlFor(label: String): String? =
+            selectedServer()?.subtitles?.firstOrNull { it.label == label }?.url
+                ?: selectedServer()?.subtitles?.firstOrNull()?.url
+        override fun onPlayFromQueue(mediaIdQ: Int, episodeQ: Int) {
+            if (mediaIdQ == mediaId) {
+                goEp(episodeQ)
+            } else {
+                onSwitchSeries(mediaIdQ, episodeQ)
+            }
+        }
     }
 
     /* ---------------- UI ---------------- */
@@ -1171,6 +1256,17 @@ fun WatchScreen(
                         IconCircle("message-square-text") { commentsOpen = !commentsOpen }
                     }
 
+                    // Return YouTube Dislike counts (ytkace parity — shown when
+                    // the content carries a YouTube video key)
+                    if (rydCounts != null) {
+                        Text(
+                            "${compactNumber(rydCounts!!.likes)} likes · ${compactNumber(rydCounts!!.dislikes)} dislikes",
+                            color = arcane.text2,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+
                     // chips row: audio lane + server (lane of the PLAYING server)
                     Row(
                         Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()),
@@ -1250,7 +1346,7 @@ fun WatchScreen(
                                 order.forEachIndexed { i, m ->
                                     val isCurrent = m.id == mediaId
                                     Row(
-                                        Modifier.fillMaxWidth().clickable { onSwitchSeries(m.id) }.padding(vertical = 12.dp),
+                                        Modifier.fillMaxWidth().clickable { onSwitchSeries(m.id, 1) }.padding(vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
@@ -1447,10 +1543,10 @@ fun WatchScreen(
                                 comments.forEach { c ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Box(
-                                            Modifier.size(32.dp).clip(CircleShape).background(arcane.surface2),
+                                            Modifier.size(if (Settings.current.enlargeAvatars) 44.dp else 32.dp).clip(CircleShape).background(arcane.surface2),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text("G", color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text("G", color = arcane.text, fontSize = if (Settings.current.enlargeAvatars) 16.sp else 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1605,6 +1701,7 @@ fun WatchScreen(
             DlCheckRow("720p · Balanced", dlQuality == "720p") { dlQuality = "720p" }
             DlCheckRow("480p · Saves data", dlQuality == "480p") { dlQuality = "480p" }
             DlCheckRow("${t("dl_best")} · picks the top server quality", dlQuality == "auto") { dlQuality = "auto" }
+            DlCheckRow("Audio only · smallest download, audio player", dlQuality == "audio") { dlQuality = "audio" }
 
             Box(Modifier.fillMaxWidth().height(1.dp).background(arcane.line).padding(top = 8.dp))
             Text(t("dl_audio_pref"), color = arcane.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -1656,10 +1753,15 @@ fun WatchScreen(
             }
         }
 
-        // share sheet
-        WebBottomSheet(visible = shareSheet, onDismiss = { shareSheet = false }, title = "Sharing text") {
+        // share sheet — native OS share + share-at-current-time + clean links
+        WebBottomSheet(visible = shareSheet, onDismiss = { shareSheet = false }, title = "Share") {
+            val posSec = engine.state.value.positionMs / 1000.0
+            val cleanLink = VideoLinks.watchLink(mediaId, currentEpisode)
+            val shareHead = if (episodeLabelFor(currentEpisode, total).isNotBlank()) {
+                "$title · ${episodeLabelFor(currentEpisode, total)}"
+            } else title
             Text(
-                "Check out this anime on ARCANE: /watch?v=$mediaId&ep=$currentEpisode",
+                cleanLink,
                 color = arcane.text,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -1670,12 +1772,35 @@ fun WatchScreen(
                     .padding(12.dp),
             )
             PillButton(
-                label = "Share",
+                label = "Share at current time" + if (posSec > 3.0) " (${com.arcane.player.formatTime((posSec * 1000).toLong())})" else "",
                 primary = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             ) {
                 shareSheet = false
-                toast.show("Address copied to clipboard!")
+                com.arcane.player.shareText(
+                    shareHead,
+                    VideoLinks.shareText(title, episodeLabelFor(currentEpisode, total), mediaId, currentEpisode, posSec.takeIf { it > 3.0 }),
+                )
+            }
+            PillButton(
+                label = "Share from the start",
+                primary = false,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                shareSheet = false
+                com.arcane.player.shareText(
+                    shareHead,
+                    VideoLinks.shareText(title, episodeLabelFor(currentEpisode, total), mediaId, currentEpisode),
+                )
+            }
+            PillButton(
+                label = "Copy clean link",
+                primary = false,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                com.arcane.player.copyToClipboard("ARCANE link", cleanLink)
+                shareSheet = false
+                toast.show("Clean link copied")
             }
         }
 
@@ -1698,6 +1823,20 @@ fun WatchScreen(
         // episode kebab sheet
         WebBottomSheet(visible = kebabEp != null, onDismiss = { kebabEp = null }, title = "Episode ${kebabEp ?: ""} options") {
             val n = kebabEp
+            SheetOptionRow("Play next", false) {
+                if (n != null) {
+                    PlayQueue.playNext(mediaId, n, media?.title?.display() ?: "ARCANE", episodeLabelFor(n, total), media?.coverImage?.best() ?: "")
+                    toast.show("EP $n will play next")
+                }
+                kebabEp = null
+            }
+            SheetOptionRow("Play last", false) {
+                if (n != null) {
+                    PlayQueue.playLast(mediaId, n, media?.title?.display() ?: "ARCANE", episodeLabelFor(n, total), media?.coverImage?.best() ?: "")
+                    toast.show("EP $n added to the queue")
+                }
+                kebabEp = null
+            }
             SheetOptionRow(t("watch_mark_watched"), false) {
                 if (n != null) markWatched(n, true)
                 kebabEp = null
@@ -1933,6 +2072,7 @@ private fun StatCell(value: String, label: String, modifier: Modifier = Modifier
 
 /** YouTube-style description sheet (web DescriptionSheet). */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun DescriptionSheet(
     media: Media,
     title: String,
@@ -1946,6 +2086,7 @@ private fun DescriptionSheet(
     onClose: () -> Unit,
 ) {
     val arcane = LocalArcaneColors.current
+    val toast = LocalToast.current
     var expanded by remember { mutableStateOf(false) }
     val description = stripHtmlOf(media.description).ifBlank { "No description available yet." }
     val sd = media.startDate
@@ -2007,11 +2148,20 @@ private fun DescriptionSheet(
             StatCell(statDateValue, statDateLabel, Modifier.weight(1f))
         }
 
-        // description card
+        // description card — hold-to-copy (ytkace parity)
         Column(
             Modifier.fillMaxWidth().padding(top = 16.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(arcane.surface)
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        if (com.arcane.core.store.Settings.current.holdToCopy) {
+                            com.arcane.player.copyToClipboard("Description", description)
+                            toast.show("Description copied")
+                        }
+                    },
+                )
                 .padding(16.dp),
         ) {
             Text(

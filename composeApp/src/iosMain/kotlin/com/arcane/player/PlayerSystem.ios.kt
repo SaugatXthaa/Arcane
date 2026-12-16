@@ -16,6 +16,10 @@ import platform.AVKit.AVPictureInPictureController
 import platform.AVKit.AVPlayerViewController
 import platform.Foundation.NSError
 import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSString
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.create
+import platform.Foundation.writeToFile
 import platform.UIKit.UIApplication
 import platform.UIKit.UIInterfaceOrientationMaskLandscape
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
@@ -166,4 +170,167 @@ actual fun isPipSupported(): Boolean = runCatching {
 actual fun playerHaptic() {
     // Taptic feedback is a no-op in the framework-free single-binary IPA
     // (previous builds shipped it the same way)
+}
+
+/* ------------------------------------------------------------------ */
+/* v3.41 bridges — skip sound, clipboard, OS share sheet, Photos save,  */
+/* backup export.                                                       */
+/* ------------------------------------------------------------------ */
+
+actual fun playSkipSound() {
+    runCatching {
+        platform.AudioToolbox.AudioServicesPlaySystemSound(1104u) // key-click blip
+    }
+}
+
+actual fun copyToClipboard(label: String, text: String) {
+    runCatching {
+        platform.UIKit.UIPasteboard.generalPasteboard.string = text
+    }
+}
+
+actual fun getClipboardText(): String? = runCatching {
+    platform.UIKit.UIPasteboard.generalPasteboard.string
+}.getOrNull()
+
+/** UIActivityViewController — items presented from the window root controller. */
+@OptIn(ExperimentalForeignApi::class)
+private fun presentSheet(items: List<Any?>) {
+    runCatching {
+        val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
+        val ctrl = platform.UIKit.UIActivityViewController(
+            activityItems = items,
+            applicationActivities = null,
+        )
+        root.presentViewController(ctrl, animated = true, completion = null)
+    }
+}
+
+actual fun shareText(title: String, text: String) {
+    presentSheet(listOf(text))
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun shareFile(title: String, filePath: String, mime: String): Boolean = runCatching {
+    val url = platform.Foundation.NSURL.fileURLWithPath(filePath)
+    if (!platform.Foundation.NSFileManager.defaultManager.fileExistsAtPath(url.path ?: "")) {
+        return@runCatching false
+    }
+    presentSheet(listOf(url))
+    true
+}.getOrDefault(false)
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun saveToGallery(title: String, filePath: String, isVideo: Boolean): Boolean = runCatching {
+    val library = platform.Photos.PHPhotoLibrary.sharedPhotoLibrary()
+    val status = platform.Photos.PHPhotoLibrary.authorizationStatusForAccessLevel(
+        platform.Photos.PHAccessLevelAddOnly,
+    )
+    fun saveNow() {
+        library.performChanges(
+            {
+                val url = platform.Foundation.NSURL.fileURLWithPath(filePath)
+                if (isVideo) {
+                    platform.Photos.PHAssetChangeRequest.creationRequestForAssetFromVideoAtFileURL(url)
+                } else {
+                    platform.Photos.PHAssetChangeRequest.creationRequestForAssetFromImageAtFileURL(url)
+                }
+            },
+            completionHandler = { _, _ -> },
+        )
+    }
+    when (status) {
+        platform.Photos.PHAuthorizationStatusAuthorized -> { saveNow(); true }
+        platform.Photos.PHAuthorizationStatusNotDetermined -> {
+            platform.Photos.PHPhotoLibrary.requestAuthorizationForAccessLevel(
+                platform.Photos.PHAccessLevelAddOnly,
+            ) { _ -> saveNow() }
+            true
+        }
+        else -> false
+    }
+}.getOrDefault(false)
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun exportTextFile(name: String, content: String): String? = runCatching {
+    val docs = platform.Foundation.NSSearchPathForDirectoriesInDomains(
+        platform.Foundation.NSDocumentDirectory,
+        platform.Foundation.NSUserDomainMask,
+        true,
+    ).firstOrNull() as? String ?: return@runCatching null
+    val path = "$docs/$name"
+    val ok = NSString.create(string = content).writeToFile(
+        path,
+        true,
+        NSUTF8StringEncoding,
+        null,
+    )
+    if (ok) path else null
+}.getOrNull()
+
+/* ------------------------------------------------------------------ */
+/* Lock-screen controls — MPNowPlayingInfoCenter + MPRemoteCommandCenter */
+/* (the ytkace "lock screen skip" feature on iOS). Commands are installed*/
+/* once per process and always act on the current engine.               */
+/* ------------------------------------------------------------------ */
+
+object IosNowPlaying {
+    private var current: AVPlayerEngine? = null
+    private var commandsInstalled = false
+
+    fun update(engine: AVPlayerEngine, lockScreenSkip: Boolean) {
+        current = engine
+        val center = platform.MediaPlayer.MPNowPlayingInfoCenter.defaultCenter()
+        if (!lockScreenSkip) {
+            center.nowPlayingInfo = null
+            return
+        }
+        installCommands()
+        val s = engine.state.value
+        if (s.durationMs <= 0) return
+        runCatching {
+            val info: Map<Any?, Any?> = mapOf(
+                platform.MediaPlayer.MPMediaItemPropertyTitle to (s.title.ifBlank { "ARCANE" }),
+                platform.MediaPlayer.MPMediaItemPropertyArtist to s.episodeLabel,
+                platform.MediaPlayer.MPMediaItemPropertyPlaybackDuration to (s.durationMs / 1000.0),
+                platform.MediaPlayer.MPNowPlayingInfoPropertyElapsedPlaybackTime to (s.positionMs / 1000.0),
+                platform.MediaPlayer.MPNowPlayingInfoPropertyPlaybackRate to
+                    (if (s.playing) s.speed.toDouble() else 0.0),
+            )
+            center.nowPlayingInfo = info
+        }
+    }
+
+    private fun installCommands() {
+        if (commandsInstalled) return
+        commandsInstalled = true
+        val center = platform.MediaPlayer.MPRemoteCommandCenter.sharedCommandCenter()
+        fun handle(action: (AVPlayerEngine) -> Unit): (platform.MediaPlayer.MPRemoteCommandEvent?) ->
+            platform.MediaPlayer.MPRemoteCommandHandlerStatus =
+            { _ ->
+                val e = current
+                if (e == null) {
+                    platform.MediaPlayer.MPRemoteCommandHandlerStatusCommandFailed
+                } else {
+                    action(e)
+                    platform.MediaPlayer.MPRemoteCommandHandlerStatusSuccess
+                }
+            }
+        runCatching {
+            center.togglePlayPauseCommand.addTargetWithHandler(handle { it.togglePlayPause() })
+            center.playCommand.addTargetWithHandler(handle { it.play() })
+            center.pauseCommand.addTargetWithHandler(handle { it.pause() })
+            runCatching { center.skipForwardCommand.preferredIntervals = listOf(10.0) }
+            center.skipForwardCommand.addTargetWithHandler(handle { it.seekBy(10_000) })
+            runCatching { center.skipBackwardCommand.preferredIntervals = listOf(10.0) }
+            center.skipBackwardCommand.addTargetWithHandler(handle { it.seekBy(-10_000) })
+            center.nextTrackCommand.addTargetWithHandler(handle { it.seekBy(30_000) })
+            center.previousTrackCommand.addTargetWithHandler(handle { it.seekBy(-30_000) })
+        }
+    }
+
+    fun clear() {
+        current = null
+        runCatching { platform.MediaPlayer.MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = null }
+    }
 }

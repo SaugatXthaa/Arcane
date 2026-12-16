@@ -72,6 +72,14 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
         drawPath(p, color, style = stroke)
     }
 
+    // YouTube icon set first (the app's official Figma glyph library) —
+    // filled solid shapes that match the real YouTube app; anything the set
+    // doesn't cover falls back to the lucide drawings below.
+    YtFigIcons.lookup(name)?.let { fig ->
+        drawFigGlyph(fig, color, 1f)
+        return
+    }
+
     when (name) {
         "search" -> {
             circle(11f, 11f, 8f)

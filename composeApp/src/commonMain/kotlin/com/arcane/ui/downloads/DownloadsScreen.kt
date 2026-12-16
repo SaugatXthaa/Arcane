@@ -28,8 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.arcane.core.store.DownloadItem
+import com.arcane.core.store.Settings
 import com.arcane.core.theme.LocalArcaneColors
 import com.arcane.downloads.DownloadManager
+import com.arcane.player.copyToClipboard
+import com.arcane.player.saveToGallery
+import com.arcane.player.shareFile
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
@@ -84,15 +88,23 @@ fun DownloadsScreen(
     LaunchedEffect(hideState.hidden) { onScrollHide(hideState.hidden) }
 
     val items by DownloadManager.items.collectAsState()
-    // meTube ordering: live downloads first (newest first), then finished cards
-    val ordered = remember(items) {
+    // ytkace sorting: recent | title | size | progress (live downloads always first)
+    val sortOrder = Settings.current.dlSortOrder
+    val ordered = remember(items, sortOrder) {
         items.sortedWith(
             compareByDescending<DownloadItem> {
                 when (it.state) {
                     "downloading", "queued", "paused", "failed" -> 1
                     else -> 0
                 }
-            }.thenByDescending { it.createdAt },
+            }.thenComparator { a, b ->
+                when (sortOrder) {
+                    "title" -> a.title.lowercase().compareTo(b.title.lowercase())
+                    "size" -> b.bytesTotal.compareTo(a.bytesTotal)
+                    "progress" -> b.progressPct.compareTo(a.progressPct)
+                    else -> b.createdAt.compareTo(a.createdAt)
+                }
+            },
         )
     }
     var menuItem by remember { mutableStateOf<DownloadItem?>(null) }
@@ -115,6 +127,27 @@ fun DownloadsScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
+            }
+            item(key = "sort", span = { GridItemSpan(2) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("recent" to "Recent", "title" to "Title", "size" to "Size", "progress" to "Progress").forEach { (v, label) ->
+                        val active = sortOrder == v
+                        Text(
+                            label,
+                            color = if (active) arcane.bg else arcane.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(if (active) arcane.text else arcane.surface)
+                                .clickable { Settings.update { it.copy(dlSortOrder = v) } }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
             }
             if (ordered.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(2) }) {
@@ -187,6 +220,28 @@ fun DownloadsScreen(
                     SheetActionRow("play", "Play offline") {
                         menuItem = null
                         onPlayOffline(current)
+                    }
+                    // ytkace export set — share sheet / Photos / gallery
+                    val filePath = current.outputPaths.lastOrNull().takeIf { !it.isNullOrBlank() }
+                        ?: current.filePath.takeIf { it.isNotBlank() }
+                    if (filePath != null) {
+                        val isAudio = current.kind == "audio" || current.audio == "audio"
+                        SheetActionRow("share-2", "Share file") {
+                            val ok = com.arcane.player.shareFile(
+                                "${current.title} · EP ${current.episode}",
+                                filePath,
+                                if (isAudio) "audio/mp4" else "video/mp4",
+                            )
+                            toast.show(if (ok) "Opening share sheet" else "Nothing to share")
+                            menuItem = null
+                        }
+                        if (!isAudio) {
+                            SheetActionRow("download", "Save to Photos / Gallery") {
+                                val ok = saveToGallery("${current.title} EP${current.episode}", filePath, isVideo = true)
+                                toast.show(if (ok) "Saving to Photos / Gallery" else "Storage denied")
+                                menuItem = null
+                            }
+                        }
                     }
                 }
                 SheetActionRow("trash-2", "Delete download") {
@@ -304,7 +359,19 @@ private fun DownloadCard(
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 )
             }
-            if (done && item.quality.isNotBlank() && item.quality != "auto") {
+            if (done && (item.kind == "audio" || item.audio == "audio")) {
+                Text(
+                    "Audio",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xE6000000))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            } else if (done && item.quality.isNotBlank() && item.quality != "auto") {
                 Text(
                     item.quality,
                     color = Color.White,

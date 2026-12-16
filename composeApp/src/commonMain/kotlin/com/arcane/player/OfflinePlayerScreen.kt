@@ -35,6 +35,7 @@ fun OfflinePlayerScreen(
             val type = when (item.kind) {
                 "hls" -> "hls"
                 "file" -> "mp4"
+                "audio" -> "hls"          // local audio playlist bundle
                 else -> item.type.ifEmpty { "hls" }
             }
             engine.setSource(

@@ -45,6 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arcane.core.store.Settings
 import com.arcane.core.theme.LocalArcaneColors
+import com.arcane.features.PlayQueue
+import com.arcane.features.SleepTimer
+import com.arcane.features.SponsorBlockApi
+import com.arcane.features.SponsorBlockController
+import com.arcane.features.Transcripts
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
@@ -149,6 +154,16 @@ fun ArcanePlayer(
     val mediaPortrait = state.videoW > 0 && state.videoH > 0 && state.videoH > state.videoW
     var rotatedFullscreen by remember { mutableStateOf(false) }
 
+    // ---- v3.41 ytkace-parity feature state ----
+    val settings2 = Settings.current
+    val sponsor = remember { SponsorBlockController() }
+    val sbSegments by sponsor.segments.collectAsState()
+    var sbManualPill by remember { mutableStateOf<SponsorBlockApi.Segment?>(null) }
+    var autoFsDone by remember { mutableStateOf(false) }
+    var transcript by remember { mutableStateOf<List<Transcripts.Line>?>(null) }
+    var transcriptLoading by remember { mutableStateOf(false) }
+    var reportStartSec by remember { mutableStateOf<Double?>(null) }
+
     LaunchedEffect(startFullscreen) { if (startFullscreen) { host.onFullscreenChanged(true); setFullscreen(true); enterImmersiveFullscreen() } }
 
     // YouTube minimize: collapse the watch page into the floating miniplayer
@@ -175,13 +190,15 @@ fun ArcanePlayer(
         else -> null
     }
 
-    // auto-hide controls — 3.5s while playing (meTube AUTO_HIDE_MS)
+    // auto-hide controls — 3.5s while playing (meTube AUTO_HIDE_MS); the
+    // "keep controls visible" setting pins them on (ytkace parity)
     LaunchedEffect(controlsVisible, state.playing, menu, holding2x, upNext, scrubbing, locked) {
         if (locked) return@LaunchedEffect
         if (!state.playing) {
             controlsVisible = true
             return@LaunchedEffect
         }
+        if (Settings.current.keepControlsVisible) return@LaunchedEffect
         if (!controlsVisible || menu != null || holding2x || upNext || scrubbing) return@LaunchedEffect
         delay(AUTO_HIDE_MS)
         if (menu == null && !holding2x && !upNext && !scrubbing) controlsVisible = false
@@ -206,10 +223,19 @@ fun ArcanePlayer(
             endedHandled = true
             host.onProgressSave(state.durationMs, state.durationMs)
             host.onEpisodeEnded()
-            if (Settings.current.autoplayNext && host.hasNext()) upNext = true
+            // up-next countdown only when nothing else took over: no queue item
+            // advanced, no sleep timer armed (ytkace queue + sleep parity)
+            if (Settings.current.autoplayNext && host.hasNext() &&
+                !com.arcane.features.SleepTimer.active && !com.arcane.features.SleepTimer.waitingForEpisodeEnd &&
+                com.arcane.features.PlayQueue.items.value.isEmpty() &&
+                com.arcane.features.PlayQueue.loopMode.value == "off"
+            ) upNext = true
         }
         if (!state.ended && state.positionMs < 2000) endedHandled = false
     }
+
+    // hide the autoplay countdown card (ytkace "remove autoplay prompts")
+    val showUpNext = upNext && !Settings.current.hideUpNextPrompt
 
     // progress save — every 5s while playing + on pause
     LaunchedEffect(state.playing) {
@@ -248,6 +274,72 @@ fun ArcanePlayer(
             posSec >= intro.first - 1 && posSec < intro.second - 1
         showSkipOutro = s.showSkipButton && outro.second > outro.first && host.hasNext() &&
             posSec >= outro.first - 1 && posSec < outro.second - 1
+    }
+
+    // ---- SponsorBlock bind + auto-skip + manual pill (ytkace parity) ----
+    LaunchedEffect(host.videoId(), settings2.sponsorBlock, settings2.sbCategories) {
+        sponsor.bind(if (settings2.sponsorBlock) host.videoId() else "", settings2.sbCategories)
+    }
+    DisposableEffect(Unit) {
+        onDispose { sponsor.clear() }
+    }
+    LaunchedEffect(state.positionMs, state.durationMs, sbSegments, settings2.sponsorBlock) {
+        if (!settings2.sponsorBlock || state.durationMs <= 0L) {
+            sbManualPill = null
+            return@LaunchedEffect
+        }
+        val posSec = state.positionMs / 1000.0
+        val skip = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(60L) {
+                sponsor.autoSkipTarget(posSec, settings2.sbCategories, settings2.sbAutoSkip)
+            }
+        }.getOrNull()
+        if (skip != null) {
+            engine.seekTo((skip.endSec * 1000).toLong())
+            if (settings2.sbSkipNotice) toast.show("Skipped ${SponsorBlockApi.categoryLabel(skip.category)}")
+            if (settings2.sbSkipSound) com.arcane.player.playSkipSound()
+        }
+        sbManualPill = if (!settings2.sbAutoSkip) sponsor.segmentNear(posSec, settings2.sbCategories) else null
+    }
+
+    // ---- Playback end time (stop at) ----
+    LaunchedEffect(state.positionMs, settings2.stopAtSec) {
+        val stop = settings2.stopAtSec
+        if (stop > 0.0 && state.durationMs > 0L && state.positionMs >= (stop * 1000).toLong() && state.playing) {
+            engine.pause()
+            toast.show("Stopped at your playback end time")
+        }
+    }
+
+    // ---- Volume boost above 100% (software gain; iOS caps at hardware 1.0) ----
+    LaunchedEffect(settings2.volumeBoost) {
+        val b = settings2.volumeBoost
+        if (b > 1f) engine.setVolume(b.coerceIn(1f, 2f)) else engine.setVolume(1f)
+    }
+
+    // ---- Default speed / quality on every new episode (ytkace defaults —
+    //      the per-video picks in the sheets still win for that video) ----
+    LaunchedEffect(host.episodeLabel()) {
+        val d = Settings.current.defaultSpeed
+        if (abs(d - 1f) > 0.01f) engine.setSpeed(d)
+        val q = Settings.current.defaultQuality
+        if (q != "auto" && q.isNotBlank()) engine.setQuality(q)
+    }
+
+    // ---- Default captions (ytkace default captions + language) ----
+    LaunchedEffect(state.subtitleTracks, settings2.captionsDefaultOn) {
+        if (!settings2.captionsDefaultOn) return@LaunchedEffect
+        if (state.selectedSubtitle == "off" && state.subtitleTracks.any { it != "off" }) {
+            val want = settings2.subLangDefault
+            fun matches(t: String): Boolean = when (want) {
+                "Japanese" -> t.contains("日本") || t.lowercase().contains("japan") || t.lowercase().startsWith("jp")
+                "English" -> t.contains("English") || t.lowercase().startsWith("en")
+                else -> false
+            }
+            val pick = state.subtitleTracks.firstOrNull { it != "off" && matches(it) }
+                ?: state.subtitleTracks.firstOrNull { it != "off" }
+            pick?.let { engine.selectSubtitle(it) }
+        }
     }
 
     DisposableEffect(Unit) {
@@ -313,6 +405,16 @@ fun ArcanePlayer(
         host.onFullscreenChanged(false)
     }
 
+    // ---- Auto fullscreen when playback starts (ytkace auto fullscreen) ----
+    LaunchedEffect(state.playing, state.videoW) {
+        if (settings2.autoFullscreen && state.playing && !autoFsDone &&
+            state.videoW > 0 && !fullscreen && menu == null
+        ) {
+            autoFsDone = true
+            enterFullscreen()
+        }
+    }
+
     Box(modifier.background(Color.Black).onSizeChanged { size = it }) {
         // video surface with pinch zoom transform (free zoom + pan)
         PlayerSurface(
@@ -343,6 +445,11 @@ fun ArcanePlayer(
                         var pinchedSnap = false
                         var prevCentroid = Offset.Zero
                         var holdJob: Job? = null
+                        // two-finger TAP = pause (ytkace parity): the pinch session
+                        // stays still + short → treat as a two-finger tap
+                        var pinchStartMs = 0L
+                        var pinchMoved = false
+                        var pinchStartCentroid = Offset.Zero
 
                         fun cancelHold() {
                             holdJob?.cancel()
@@ -400,6 +507,15 @@ fun ArcanePlayer(
                                     SWIPE_EXIT_FULLSCREEN -> if (fsDy > with(this@pointerInput) { 90.dp.toPx() }) {
                                         exitFullscreen(); playerHaptic()
                                     }
+                                    SWIPE_PINCH -> {
+                                        // still + short two-pointer session = two-finger tap → pause
+                                        val still = !pinchMoved && !pinchedSnap && zoomScale <= 1.01f
+                                        val quick = com.arcane.core.store.nowMs() - pinchStartMs < 320L
+                                        if (still && quick && Settings.current.twoFingerTap) {
+                                            engine.togglePlayPause()
+                                            playerHaptic()
+                                        }
+                                    }
                                     SWIPE_NONE -> if (!stolen) finishTap(lastPos.x)
                                 }
                                 break
@@ -421,6 +537,9 @@ fun ArcanePlayer(
                                         (pressed[0].position.x + pressed[1].position.x) / 2f,
                                         (pressed[0].position.y + pressed[1].position.y) / 2f,
                                     )
+                                    pinchStartMs = com.arcane.core.store.nowMs()
+                                    pinchMoved = false
+                                    pinchStartCentroid = prevCentroid
                                 }
                                 val d = kotlin.math.hypot(
                                     (pressed[0].position.x - pressed[1].position.x).toDouble(),
@@ -440,6 +559,13 @@ fun ArcanePlayer(
                                         zoomHintShown = true
                                         toast.show("Pinch to zoom — spread to fill, pinch in to fit")
                                     }
+                                }
+                                if (kotlin.math.hypot(
+                                        (centroid.x - pinchStartCentroid.x).toDouble(),
+                                        (centroid.y - pinchStartCentroid.y).toDouble(),
+                                    ) > viewConfig.touchSlop * 2
+                                ) {
+                                    pinchMoved = true
                                 }
                                 val free = (pinchBaseScale * ratio).coerceIn(1f, MAX_ZOOM)
                                 if (free > 1.01f) {
@@ -538,14 +664,17 @@ fun ArcanePlayer(
         // ---------- controls overlay ----------
         Box(Modifier.fillMaxSize().alpha(if (locked) 0f else 1f)) {
             // scrims — mobile_player_top_scrim / bottom_scrim drawables
-            Box(
-                Modifier.fillMaxWidth().height(112.dp).align(Alignment.TopCenter)
-                    .background(Brush.verticalGradient(listOf(Color(0xA6000000), Color.Transparent))),
-            )
-            Box(
-                Modifier.fillMaxWidth().height(128.dp).align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))),
-            )
+            // ("remove dimming" setting turns both off — ytkace parity)
+            if (!Settings.current.removeDimming) {
+                Box(
+                    Modifier.fillMaxWidth().height(112.dp).align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(Color(0xA6000000), Color.Transparent))),
+                )
+                Box(
+                    Modifier.fillMaxWidth().height(128.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))),
+                )
+            }
 
             /* ---- TOP BAR ---- */
             if (fullscreen) {
@@ -661,7 +790,7 @@ fun ArcanePlayer(
             }
 
             /* ---- UP NEXT CARD ---- */
-            if (upNext) {
+            if (showUpNext) {
                 UpNextCard(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                     secondsLeft = countdownSec,
@@ -732,10 +861,10 @@ fun ArcanePlayer(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (abs(state.speed - 1f) > 0.01f) {
+                    if (Settings.current.speedPill && abs(state.speed - 1f) > 0.01f) {
                         GlassPill(speedLabel(state.speed)) { menu = "speed" }
                     }
-                    if (state.quality != "auto") {
+                    if (Settings.current.qualityPill && state.quality != "auto") {
                         GlassPill(state.quality) { menu = "quality" }
                     }
                     if (fullscreen) {
@@ -785,6 +914,16 @@ fun ArcanePlayer(
                 fullscreen = fullscreen,
                 scrubbing = scrubbing,
                 scrubFrac = scrubFrac,
+                markers = if (Settings.current.sponsorBlock && Settings.current.sbMarkers) {
+                    sbSegments.mapNotNull { seg ->
+                        if (state.durationMs <= 0L) return@mapNotNull null
+                        Triple(
+                            (seg.startSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
+                            (seg.endSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
+                            Color(SponsorBlockApi.categoryColor(seg.category)),
+                        )
+                    }
+                } else emptyList(),
                 onScrubStart = { scrubbing = true },
                 onScrub = { scrubFrac = it },
                 onScrubEnd = {
@@ -834,6 +973,30 @@ fun ArcanePlayer(
                     )
                     Text("$pct%", color = Color.White, fontSize = 13.sp)
                 }
+            }
+
+            /* ---- MANUAL SPONSOR-SKIP PILL (SponsorBlock manual mode) ---- */
+            if (sbManualPill != null && !locked) {
+                val seg = sbManualPill!!
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 64.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SkipPill("Skip ${SponsorBlockApi.categoryLabel(seg.category)}") {
+                        engine.seekTo((seg.endSec * 1000).toLong())
+                        if (Settings.current.sbSkipNotice) toast.show("Skipped ${SponsorBlockApi.categoryLabel(seg.category)}")
+                        if (Settings.current.sbSkipSound) com.arcane.player.playSkipSound()
+                    }
+                }
+            }
+
+            /* ---- SLEEP TIMER PILL ---- */
+            if (SleepTimer.active || SleepTimer.waitingForEpisodeEnd) {
+                GlassPillLabel(
+                    if (SleepTimer.waitingForEpisodeEnd) "Sleeping at episode end"
+                    else "Sleeping in ${SleepTimer.remainingLabel()}",
+                    Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
+                )
             }
 
             /* ---- SEEK HUD (horizontal swipe) ---- */
@@ -931,14 +1094,288 @@ fun ArcanePlayer(
                         )
                     }
                     "queue" -> {
-                        SheetTitle("Up next", onClose = { menu = "root" })
+                        SheetTitle("Play queue", onClose = { menu = "root" })
+                        val cur = PlayQueue.current.value
+                        if (cur != null) {
+                            Text(
+                                "Now playing — ${cur.title} · ${cur.epLabel}",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            )
+                        }
+                        // queue actions — shuffle / loop / clear (ytkace parity)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            QueueChip("shuffle", "Shuffle", PlayQueue.shuffled.value) {
+                                PlayQueue.toggleShuffle()
+                                toast.show(if (PlayQueue.shuffled.value) "Queue shuffled" else "Queue in order")
+                            }
+                            QueueChip("rotate-cw", "Loop", PlayQueue.loopMode.value != "off") {
+                                val next = when (PlayQueue.loopMode.value) { "off" -> "all"; "all" -> "one"; else -> "off" }
+                                PlayQueue.setLoop(next)
+                                toast.show(
+                                    when (next) { "all" -> "Loop queue"; "one" -> "Loop this episode"; else -> "Loop off" },
+                                )
+                            }
+                            QueueChip("trash-2", "Clear", false) {
+                                PlayQueue.clear()
+                                toast.show("Queue cleared")
+                            }
+                        }
+                        val queued = PlayQueue.effectiveOrder()
+                        if (queued.isEmpty()) {
+                            Text(
+                                "Queue is empty — use Play next / Play last from any episode.",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
+                        }
+                        queued.forEachIndexed { i, item ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    PlayQueue.playById(item.id)
+                                    host.onPlayFromQueue(item.mediaId, item.episode)
+                                    menu = null
+                                }.padding(horizontal = 20.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                WebIcon("play", size = 14.dp, color = LocalArcaneColors.current.text2)
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(item.title, color = LocalArcaneColors.current.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.epLabel, color = LocalArcaneColors.current.text2, fontSize = 11.sp)
+                                }
+                                Box(Modifier.size(34.dp).clickable { PlayQueue.move(item.id, i - 1) }, contentAlignment = Alignment.Center) {
+                                    WebIcon("chevron-up", size = 16.dp, color = LocalArcaneColors.current.text2)
+                                }
+                                Box(Modifier.size(34.dp).clickable { PlayQueue.move(item.id, i + 1) }, contentAlignment = Alignment.Center) {
+                                    WebIcon("chevron-down", size = 16.dp, color = LocalArcaneColors.current.text2)
+                                }
+                                Box(Modifier.size(34.dp).clickable { PlayQueue.remove(item.id) }, contentAlignment = Alignment.Center) {
+                                    WebIcon("x", size = 16.dp, color = LocalArcaneColors.current.text2)
+                                }
+                            }
+                        }
+                        // next episodes of the playing series (existing behavior)
                         if (totalE > 0 && epN in 1 until totalE) {
+                            Text(
+                                "More from this series",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
                             ((epN + 1)..minOf(totalE, epN + 10)).forEach { n ->
                                 SheetCheckRow("Episode $n", false) { host.onGoEp(n); menu = null }
                             }
+                        }
+                    }
+                    "sleep" -> {
+                        SheetTitle("Sleep timer", onClose = { menu = "root" })
+                        listOf(5, 10, 15, 30, 45, 60).forEach { m ->
+                            val armed = SleepTimer.active && !SleepTimer.waitingForEpisodeEnd && Settings.current.sleepTimerMin == m
+                            SheetCheckRow("$m minutes", armed) {
+                                Settings.update { it.copy(sleepTimerMin = m, sleepAtEpisodeEnd = false) }
+                                SleepTimer.start(m, false) {
+                                    engine.pause()
+                                    toast.show("Sleep timer — playback paused")
+                                }
+                                menu = null
+                                toast.show("Sleep timer set — $m minutes")
+                            }
+                        }
+                        SheetToggleRow("clock", "Sleep at the end of this episode", Settings.current.sleepAtEpisodeEnd || SleepTimer.waitingForEpisodeEnd) {
+                            val on = !Settings.current.sleepAtEpisodeEnd
+                            Settings.update { it.copy(sleepAtEpisodeEnd = on) }
+                            if (on) {
+                                SleepTimer.start(0, true) {
+                                    engine.pause()
+                                    toast.show("Sleep timer — playback paused")
+                                }
+                                toast.show("Will pause at the end of this episode")
+                            } else {
+                                SleepTimer.cancel()
+                                toast.show("Sleep timer canceled")
+                            }
+                        }
+                        if (SleepTimer.active || SleepTimer.waitingForEpisodeEnd) {
+                            SheetCheckRow("Turn off sleep timer", false) {
+                                SleepTimer.cancel()
+                                toast.show("Sleep timer off")
+                                menu = null
+                            }
+                        }
+                    }
+                    "stopat" -> {
+                        SheetTitle("Playback end time", onClose = { menu = "root" })
+                        SheetCheckRow(
+                            "Off",
+                            Settings.current.stopAtSec <= 0.0,
+                        ) {
+                            Settings.update { it.copy(stopAtSec = -1.0) }
+                            toast.show("Playback end time off")
+                            menu = null
+                        }
+                        if (state.durationMs > 0) {
+                            SheetCheckRow(
+                                "Stop at ${formatTime(state.positionMs)} (current position)",
+                                abs(Settings.current.stopAtSec - state.positionMs / 1000.0) < 0.5,
+                            ) {
+                                Settings.update { it.copy(stopAtSec = state.positionMs / 1000.0) }
+                                toast.show("Playback will stop at ${formatTime(state.positionMs)}")
+                                menu = null
+                            }
+                        }
+                        Text(
+                            "Playback pauses here every time — handy for falling asleep to an episode.",
+                            color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        )
+                    }
+                    "sponsorblock" -> {
+                        SheetTitle("SponsorBlock", onClose = { menu = "root" })
+                        if (host.videoId().isEmpty()) {
+                            Text(
+                                "This content has no community segments. The provider's intro/outro windows still auto-skip under the same rules.",
+                                color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            )
                         } else {
-                            Text("Last episode of the season.", color = LocalArcaneColors.current.text2,
-                                fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                            Text(
+                                "${sbSegments.size} community segment(s) for this video.",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            )
+                        }
+                        SheetToggleRow("fast-forward", "Skip segments automatically", Settings.current.sbAutoSkip) {
+                            Settings.update { it.copy(sbAutoSkip = !it.sbAutoSkip) }
+                        }
+                        SheetToggleRow("sparkles", "Show skip notices", Settings.current.sbSkipNotice) {
+                            Settings.update { it.copy(sbSkipNotice = !it.sbSkipNotice) }
+                        }
+                        SheetToggleRow("volume-2", "Skip sound", Settings.current.sbSkipSound) {
+                            Settings.update { it.copy(sbSkipSound = !it.sbSkipSound) }
+                        }
+                        SheetToggleRow("eye", "Progress markers", Settings.current.sbMarkers) {
+                            Settings.update { it.copy(sbMarkers = !it.sbMarkers) }
+                        }
+                        Text(
+                            "Categories",
+                            color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                        SponsorBlockApi.CATEGORIES.take(8).forEach { c ->
+                            val on = c.key in Settings.current.sbCategories
+                            SheetCheckRow(SponsorBlockApi.categoryLabel(c.key), on) {
+                                val cur = Settings.current.sbCategories
+                                Settings.update {
+                                    it.copy(sbCategories = if (on) cur - c.key else cur + c.key)
+                                }
+                                sponsor.bind(if (Settings.current.sponsorBlock) host.videoId() else "", Settings.current.sbCategories)
+                            }
+                        }
+                        if (host.videoId().isNotEmpty()) {
+                            if (reportStartSec == null) {
+                                SheetRow("plus", "Report a segment", "Start here (${formatTime(state.positionMs)})") {
+                                    reportStartSec = state.positionMs / 1000.0
+                                    toast.show("Start set — seek to the segment end and pick a category")
+                                }
+                            } else {
+                                Text(
+                                    "Segment starts at ${formatTime((reportStartSec!! * 1000).toLong())} — pick the category that ends here (${formatTime(state.positionMs)}):",
+                                    color = LocalArcaneColors.current.text, fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                )
+                                SponsorBlockApi.CATEGORIES.take(8).forEach { c ->
+                                    SheetCheckRow(c.label, false) {
+                                        val s = reportStartSec ?: return@SheetCheckRow
+                                        val e = state.positionMs / 1000.0
+                                        scope.launch {
+                                            SponsorBlockApi.submit(host.videoId(), c.key, s, e)
+                                            toast.show("Segment submitted to SponsorBlock")
+                                        }
+                                        reportStartSec = null
+                                        menu = null
+                                    }
+                                }
+                                SheetRow("x", "Cancel report", "") {
+                                    reportStartSec = null
+                                }
+                            }
+                        }
+                    }
+                    "transcript" -> {
+                        SheetTitle("Transcript", onClose = { menu = "captions" })
+                        val trackUrl = host.subtitleUrlFor(state.selectedSubtitle)
+                        LaunchedEffect(state.selectedSubtitle) {
+                            if (trackUrl == null) {
+                                transcript = null
+                                return@LaunchedEffect
+                            }
+                            transcriptLoading = true
+                            transcript = Transcripts.load(trackUrl)
+                            transcriptLoading = false
+                        }
+                        if (state.selectedSubtitle == "off" || trackUrl == null) {
+                            Text(
+                                "Turn captions on to load the transcript.",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
+                        } else if (transcriptLoading) {
+                            Text(
+                                "Loading transcript…",
+                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PillSmall("Copy all") {
+                                    transcript?.let {
+                                        com.arcane.player.copyToClipboard("Transcript", Transcripts.asText(it))
+                                        toast.show("Transcript copied")
+                                    }
+                                }
+                                PillSmall("Share") {
+                                    transcript?.let {
+                                        com.arcane.player.shareText(
+                                            host.title(),
+                                            "Transcript — ${host.title()}\n" + Transcripts.asText(it),
+                                        )
+                                    }
+                                }
+                            }
+                            val lines = transcript.orEmpty()
+                            if (lines.isEmpty()) {
+                                Text(
+                                    "No transcript lines found for this track.",
+                                    color = LocalArcaneColors.current.text2, fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                )
+                            }
+                            lines.forEach { line ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        engine.seekTo((line.startSec * 1000).toLong())
+                                        menu = null
+                                    }.padding(horizontal = 20.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        Transcripts.formatStamp(line.startSec),
+                                        color = LocalArcaneColors.current.brand,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.width(52.dp),
+                                    )
+                                    Text(
+                                        line.text,
+                                        color = LocalArcaneColors.current.text,
+                                        fontSize = 13.sp, lineHeight = 17.sp,
+                                        modifier = Modifier.padding(start = 8.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                     "speed" -> {
@@ -1012,6 +1449,11 @@ fun ArcanePlayer(
                         tracks.forEach { t ->
                             SheetCheckRow(t, state.selectedSubtitle == t) { engine.selectSubtitle(t); menu = null }
                         }
+                        if (Settings.current.transcriptEnabled && state.selectedSubtitle != "off") {
+                            SheetRow("file-json", "Transcript", "Copy or share the caption text") {
+                                menu = "transcript"
+                            }
+                        }
                         SheetRow("settings", "Style", "Size, font, outline") {
                             host.onOpenSubtitleStyle()
                             menu = null
@@ -1030,18 +1472,50 @@ fun ArcanePlayer(
                             "subtitles", "Captions",
                             if (subsAvailable) (if (state.selectedSubtitle != "off") "On" else "Off") else "None on this server",
                         ) { menu = "captions" }
-                        SheetRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
-                        SheetRow("list-video", "Episodes", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
+                        if (Settings.current.speedPill) {
+                            SheetRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
+                        }
+                        if (Settings.current.sleepRow) {
+                            SheetRow(
+                                "clock", "Sleep timer",
+                                when {
+                                    SleepTimer.waitingForEpisodeEnd -> "At episode end"
+                                    SleepTimer.active -> "In ${SleepTimer.remainingLabel()}"
+                                    else -> "Off"
+                                },
+                            ) { menu = "sleep" }
+                        }
+                        SheetRow(
+                            "clock", "Playback end time",
+                            if (Settings.current.stopAtSec > 0.0) formatTime((Settings.current.stopAtSec * 1000).toLong()) else "Off",
+                        ) { menu = "stopat" }
+                        SheetRow(
+                            "shield", "SponsorBlock",
+                            if (!Settings.current.sponsorBlock) "Off"
+                            else "${sbSegments.size} segments",
+                        ) { menu = "sponsorblock" }
+                        if (Settings.current.qualityPill) {
+                            SheetRow("list-video", "Episodes", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
+                        }
                         SheetToggleRow("sparkles", "Autoplay next episode", Settings.current.autoplayNext) {
                             Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
                             toast.show(if (Settings.current.autoplayNext) "Autoplay on" else "Autoplay off")
                         }
-                        SheetToggleRow("rotate-cw", "Loop episode", state.loop) { engine.setLoop(!state.loop) }
+                        if (Settings.current.loopRow) {
+                            SheetToggleRow("rotate-cw", "Loop episode", state.loop) { engine.setLoop(!state.loop) }
+                        }
                         SheetToggleRow("sun", "Ambient", Settings.current.ambientMode) {
                             Settings.update { it.copy(ambientMode = !it.ambientMode) }
                             toast.show(if (Settings.current.ambientMode) "Ambient on" else "Ambient off")
                         }
-                        if (pipSupported) {
+                        SheetToggleRow("eye", "Keep controls visible", Settings.current.keepControlsVisible) {
+                            Settings.update { it.copy(keepControlsVisible = !it.keepControlsVisible) }
+                            if (Settings.current.keepControlsVisible) controlsVisible = true
+                        }
+                        SheetToggleRow("eye-off", "Remove dimming", Settings.current.removeDimming) {
+                            Settings.update { it.copy(removeDimming = !it.removeDimming) }
+                        }
+                        if (pipSupported && Settings.current.pipRow) {
                             SheetRow("pip", "Pop-up player (PiP)", "Watch in a small window") {
                                 menu = null
                                 val ok = tryEnterPip()
@@ -1257,6 +1731,7 @@ private fun PlayerTimeBar(
     fullscreen: Boolean,
     scrubbing: Boolean,
     scrubFrac: Float,
+    markers: List<Triple<Float, Float, Color>> = emptyList(),
     onScrubStart: () -> Unit,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
@@ -1331,6 +1806,14 @@ private fun PlayerTimeBar(
                     start = Offset(0f, y), end = Offset(trackW * shownFrac, y),
                     strokeWidth = size.height,
                 )
+                // SponsorBlock category markers (ytkace parity)
+                markers.forEach { (m0, m1, c) ->
+                    drawLine(
+                        color = c.copy(alpha = 0.85f),
+                        start = Offset(trackW * m0, y), end = Offset(trackW * m1.coerceAtLeast(m0 + 0.002f), y),
+                        strokeWidth = size.height * 1.35f,
+                    )
+                }
             }
         }
         // scrub time pill
@@ -1424,6 +1907,41 @@ private fun SheetToggleRow(icon: String, label: String, on: Boolean, onToggle: (
             Box(Modifier.size(18.dp).clip(CircleShape).background(Color.White))
         }
     }
+}
+
+/** Queue sheet action chip (shuffle / loop / clear). */
+@Composable
+private fun QueueChip(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(100.dp))
+            .background(
+                if (active) LocalArcaneColors.current.brand.copy(alpha = 0.22f)
+                else LocalArcaneColors.current.line.copy(alpha = 0.6f),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        WebIcon(icon, size = 15.dp, color = if (active) LocalArcaneColors.current.brand else LocalArcaneColors.current.text)
+        Text(label, color = LocalArcaneColors.current.text, fontSize = 12.sp)
+    }
+}
+
+/** Small pill action (transcript copy/share). */
+@Composable
+private fun PillSmall(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = LocalArcaneColors.current.text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(100.dp))
+            .background(LocalArcaneColors.current.line.copy(alpha = 0.6f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    )
 }
 
 /** Quality rung row — two-line (title + note) with the check gutter. */

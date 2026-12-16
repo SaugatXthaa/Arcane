@@ -54,4 +54,16 @@ interface PlayerHost {
     fun epNumber(): Int = 0
     fun totalEps(): Int = 0
     fun onGoEp(n: Int) {}
+
+    // ---- v3.41 (ytkace-parity feature hooks) ----
+
+    /** YouTube video key for the playing content — powers SponsorBlock,
+     *  Return YouTube Dislike and DeArrow. Empty = none (features idle). */
+    fun videoId(): String = ""
+
+    /** Caption file URL for a track label — the transcript feature. */
+    fun subtitleUrlFor(label: String): String? = null
+
+    /** The user tapped a queued item (possibly another series) in the queue sheet. */
+    fun onPlayFromQueue(mediaId: Int, episode: Int) {}
 }

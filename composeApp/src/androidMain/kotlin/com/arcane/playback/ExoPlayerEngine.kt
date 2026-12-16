@@ -244,6 +244,8 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
                         ended = false,
                         buffering = true,
                         quality = it.quality,
+                        title = source.title,
+                        episodeLabel = source.episodeLabel,
                         subtitleTracks = if (source.subtitles.isEmpty()) listOf("off") else listOf("off") + source.subtitles.map { s -> s.label },
                         selectedSubtitle = if (source.subtitles.isNotEmpty()) source.subtitles.firstOrNull()?.label ?: "off" else "off",
                     )

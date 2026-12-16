@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.key
@@ -161,6 +163,9 @@ fun App() {
                 onReopen = { id, ep -> openWatch(id, ep) },
             )
 
+            // ---- Quick Setup (ytkace parity): first-launch one-tap defaults ----
+            QuickSetupOverlay()
+
             // Crash report from the previous run — shown once, dismissed clears it.
             crashReport?.let { report ->
                 androidx.compose.ui.window.Dialog(onDismissRequest = { CrashBox.clear(); crashReport = null }) {
@@ -305,7 +310,7 @@ private fun RouteScreen(
             onOpenDetail = { id -> openWatch(id, 1) },
             onOpenSearch = { q -> openSearch(q, false) },
             onOpenSettings = { page -> push(Route.SettingsRoute(page)) },
-            onSwitchSeries = { id -> openWatchReplace(id, 1) },
+            onSwitchSeries = { id, ep -> openWatchReplace(id, ep) },
         )
         is Route.ShortsRoute -> ShortsScreen(
             items = r.items,
@@ -602,4 +607,138 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
 @Composable
 fun DownloadMiniCard(modifier: Modifier = Modifier) {
     // intentionally empty — the floating download pill is gone
+}
+
+/* ------------------------------------------------------------------ */
+/* Quick Setup — first-launch defaults (ytkace parity).                 */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun QuickSetupOverlay() {
+    val arcane = LocalArcaneColors.current
+    val settings = Settings.current
+    var visible by remember { mutableStateOf(!settings.quickSetupDone) }
+    if (!visible) return
+
+    var themeChoice by remember { mutableStateOf(settings.themeMode) }
+    var autoplay by remember { mutableStateOf(settings.autoplayNext) }
+    var speedChoice by remember { mutableStateOf(1f) }
+    var captions by remember { mutableStateOf(settings.captionsDefaultOn) }
+    var sponsor by remember { mutableStateOf(settings.sponsorBlock) }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = { visible = false }) {
+        androidx.compose.material3.Surface(
+            color = arcane.surface,
+            contentColor = arcane.text,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Quick Setup", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = arcane.text)
+                Text(
+                    "Pick your defaults — you can change everything later in Settings.",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = arcane.text2,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text("Theme", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = arcane.text2)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("dark" to "Dark", "oled" to "OLED black", "light" to "Light").forEach { (v, label) ->
+                        Text(
+                            label,
+                            color = if (themeChoice == v) arcane.bg else arcane.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(if (themeChoice == v) arcane.text else arcane.surface2)
+                                .clickable { themeChoice = v }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("Playback speed", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = arcane.text2)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1f to "Normal", 1.25f to "1.25x", 1.5f to "1.5x").forEach { (v, label) ->
+                        Text(
+                            label,
+                            color = if (speedChoice == v) arcane.bg else arcane.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(if (speedChoice == v) arcane.text else arcane.surface2)
+                                .clickable { speedChoice = v }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                QuickSetupToggle("Autoplay the next episode", autoplay) { autoplay = !autoplay }
+                QuickSetupToggle("Captions on when available", captions) { captions = !captions }
+                QuickSetupToggle("SponsorBlock segment skipping", sponsor) { sponsor = !sponsor }
+
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(arcane.brand)
+                        .clickable {
+                            Settings.update {
+                                it.copy(
+                                    themeMode = themeChoice,
+                                    autoplayNext = autoplay,
+                                    defaultSpeed = speedChoice,
+                                    captionsDefaultOn = captions,
+                                    sponsorBlock = sponsor,
+                                    quickSetupDone = true,
+                                )
+                            }
+                            visible = false
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Start watching",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickSetupToggle(label: String, on: Boolean, onToggle: () -> Unit) {
+    val arcane = LocalArcaneColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = arcane.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Box(
+            Modifier
+                .width(38.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(100.dp))
+                .background(if (on) arcane.brand else arcane.text.copy(alpha = 0.25f))
+                .padding(2.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(Color.White))
+        }
+    }
 }

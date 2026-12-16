@@ -410,6 +410,47 @@ data class AppSettings(
     val phoenixServers: String = "",
     // appearance (meetube accents + themes)
     val accentPalette: String = "ember",
+
+    // ---------------- YTKACE-parity feature set (v3.41) ----------------
+    // SponsorBlock — segment skipping for video content
+    val sponsorBlock: Boolean = true,
+    val sbCategories: List<String> =
+        listOf("sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "filler"),
+    val sbAutoSkip: Boolean = true,                 // auto skip vs manual pill vs markers only
+    val sbSkipNotice: Boolean = true,               // "Skipped sponsor" toast
+    val sbSkipSound: Boolean = false,               // beep on skip
+    val sbMarkers: Boolean = true,                  // category-colored progress markers
+    // Return YouTube Dislike + DeArrow (active for YouTube-keyed content)
+    val rydCounts: Boolean = true,                  // dislike counts on the watch page
+    val rydVote: Boolean = false,                   // submit this device's vote to RYD
+    val deArrow: Boolean = false,                   // DeArrow titles/thumbnails replacement
+    // playback
+    val sleepTimerMin: Int = 0,                     // last used sleep timer preset (0 = off)
+    val sleepAtEpisodeEnd: Boolean = false,         // sleep at end of episode instead of minutes
+    val autoFullscreen: Boolean = false,            // enter fullscreen when playback starts
+    val keepControlsVisible: Boolean = false,       // never auto-hide player controls
+    val removeDimming: Boolean = false,             // no scrim gradients over the video
+    val hideUpNextPrompt: Boolean = false,          // hide the autoplay countdown card
+    val stopAtSec: Double = -1.0,                   // playback end time (-1 = off)
+    val keepPlayingMinimized: Boolean = true,       // Keep Playing — continue audio when minimized/PiP
+    val lockScreenSkip: Boolean = true,             // lock-screen / media-notification skip controls
+    val speedPill: Boolean = true,                  // player speed pill/row visible
+    val qualityPill: Boolean = true,                // player quality pill/row visible
+    val loopRow: Boolean = true,                    // loop row in player settings
+    val pipRow: Boolean = true,                     // PiP row in player settings
+    val sleepRow: Boolean = true,                   // sleep-timer row in player settings
+    // captions
+    val captionsDefaultOn: Boolean = false,         // captions on when a track exists
+    val transcriptEnabled: Boolean = true,          // transcript row in the captions sheet
+    // interface
+    val enlargeAvatars: Boolean = false,            // larger avatars on the watch page
+    val holdToCopy: Boolean = true,                 // hold-to-copy on description text
+    // downloads
+    val dlSortOrder: String = "recent",             // recent|title|size|progress
+    val dlAudioOnlyDefault: Boolean = false,        // default downloads to audio-only
+    val dlExportPref: String = "library",           // library|photos|share — export destination
+    // first launch
+    val quickSetupDone: Boolean = false,            // Quick Setup shown once
 )
 
 /** Generic key-value store — comments, likes, notification seen-state, misc. */

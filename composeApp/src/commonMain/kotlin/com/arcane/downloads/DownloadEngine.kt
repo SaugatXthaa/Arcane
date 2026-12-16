@@ -728,6 +728,13 @@ class DownloadEngine(
         val headers = item.headers
         val hdrs = headers
 
+        // ytkace "audio only" downloads — grab just the audio rendition and
+        // bundle it as a local audio HLS playlist (plays in the audio player)
+        if (item.kind == "audio") {
+            runHlsAudioOnly(item, tick, segTick)
+            return
+        }
+
         // quality cap (meeteube DownloadOptions heights; auto -> 1080 like scancore)
         val maxHeight = when (item.quality.lowercase()) {
             "2160p" -> 2160; "1440p" -> 1440; "1080p" -> 1080
@@ -799,6 +806,56 @@ class DownloadEngine(
         tick(totalSegs.toLong(), totalSegs.toLong())
         val playlist = dir / "video.m3u8"
         onComplete(item.id, listOf(playlist.toString()), "hls")
+    }
+
+    /** Audio-only HLS download — the audio rendition bundled as a local playlist. */
+    private suspend fun runHlsAudioOnly(item: DownloadItem, tick: (Long, Long) -> Unit, segTick: (Int, Int) -> Unit) {
+        val dir = Files.itemDir(item.id)
+        val headers = item.headers
+
+        val masterText = fetchText(item.sourceUrl, headers)
+        val master = HlsParser.parse(masterText)
+
+        if (!master.isMaster) {
+            // the URL IS a media playlist — download it as audio directly
+            val segs = HlsParser.segments(masterText)
+            val ext = extOf(segs.firstOrNull() ?: "")
+            downloadSegments(segs, item.sourceUrl, dir, headers, "a", ext, tick, segTick)
+            Files.writeText(dir / "a.m3u8", localMediaPlaylist(segs.size, "a", ext))
+            val playlist = dir / "a.m3u8"
+            onComplete(item.id, listOf(playlist.toString()), "audio")
+            return
+        }
+
+        val audio = master.audios.firstOrNull { it.default }
+            ?: master.audios.firstOrNull()
+        if (audio == null) {
+            // no audio group advertised — fall back to the lowest video variant
+            // (its muxed stream still carries the sound)
+            val variant = master.variants.minByOrNull { it.height }.let {
+                it ?: master.variants.firstOrNull()
+            } ?: throw Exception("No audio track found for this stream")
+            val variantUrl = resolveUrlStatic(item.sourceUrl, variant.uri)
+            val variantText = fetchText(variantUrl, headers)
+            val segs = HlsParser.segments(variantText)
+            val ext = extOf(segs.firstOrNull() ?: "")
+            downloadSegments(segs, variantUrl, dir, headers, "a", ext, tick, segTick)
+            Files.writeText(dir / "a.m3u8", localMediaPlaylist(segs.size, "a", ext))
+            val playlist = dir / "a.m3u8"
+            onComplete(item.id, listOf(playlist.toString()), "audio")
+            return
+        }
+
+        val audioUrl = resolveUrlStatic(item.sourceUrl, audio.uri)
+        val audioText = fetchText(audioUrl, headers)
+        val aSegs = HlsParser.segments(audioText)
+        val aExt = extOf(aSegs.firstOrNull() ?: "")
+        downloadSegments(aSegs, audioUrl, dir, headers, "a", aExt, tick, segTick)
+        Files.writeText(dir / "a.m3u8", localMediaPlaylist(aSegs.size, "a", aExt))
+        val total = aSegs.size.toLong()
+        tick(total, total)
+        val playlist = dir / "a.m3u8"
+        onComplete(item.id, listOf(playlist.toString()), "audio")
     }
 
     private fun audioGroupOf(masterText: String, variantUri: String): String {

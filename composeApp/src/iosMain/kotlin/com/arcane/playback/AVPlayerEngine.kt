@@ -89,6 +89,11 @@ class AVPlayerEngine : BasePlayerEngine() {
             if (captionCues.isNotEmpty()) {
                 _cues.value = PlayerCues.cuesAt(captionCues, pos.coerceAtLeast(0))
             }
+            // lock-screen Now Playing card + remote skip controls (ytkace parity)
+            com.arcane.player.IosNowPlaying.update(
+                this@AVPlayerEngine,
+                com.arcane.core.store.Settings.current.lockScreenSkip,
+            )
             // Sticky error: report once when the item fails; the next setSource
             // clears it. WatchScreen reacts to state.error by switching servers.
             if (item != null && item.status == AVPlayerItemStatusFailed) {
@@ -154,6 +159,8 @@ class AVPlayerEngine : BasePlayerEngine() {
                 error = null,
                 ended = false,
                 positionMs = source.startPositionMs,
+                title = source.title,
+                episodeLabel = source.episodeLabel,
                 subtitleTracks = if (source.subtitles.isEmpty()) listOf("off") else listOf("off") + source.subtitles.map { s -> s.label },
                 selectedSubtitle = if (source.subtitles.isNotEmpty()) source.subtitles.first().label else "off",
             )
@@ -305,6 +312,7 @@ class AVPlayerEngine : BasePlayerEngine() {
     override fun release() {
         poller.cancel()
         captionFetchJob?.cancel()
+        com.arcane.player.IosNowPlaying.clear()
         endObserver?.let { obs ->
             runCatching { NSNotificationCenter.defaultCenter.removeObserver(obs) }
         }

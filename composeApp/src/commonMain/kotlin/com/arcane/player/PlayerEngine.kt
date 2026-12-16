@@ -38,6 +38,9 @@ data class PlayerState(
     val selectedSubtitle: String = "off",
     val pipActive: Boolean = false,
     val fullscreen: Boolean = false,
+    // media metadata for lock-screen / now-playing surfaces (iOS)
+    val title: String = "",
+    val episodeLabel: String = "",
 )
 
 data class PlayerSource(
@@ -158,3 +161,24 @@ expect fun isPipSupported(): Boolean
 
 /** Haptic feedback on gestures. */
 expect fun playerHaptic()
+
+/** Short skip-confirmation sound (SponsorBlock skip notice). */
+expect fun playSkipSound()
+
+/** Clipboard write (share links, transcript copy). */
+expect fun copyToClipboard(label: String, text: String)
+
+/** Clipboard read (backup restore paste). */
+expect fun getClipboardText(): String?
+
+/** Native OS share sheet with text (share at current time). */
+expect fun shareText(title: String, text: String)
+
+/** Native OS share sheet pointing at a downloaded file (share-sheet export). */
+expect fun shareFile(title: String, filePath: String, mime: String): Boolean
+
+/** Save a downloaded file into the system gallery / Photos. True on success. */
+expect fun saveToGallery(title: String, filePath: String, isVideo: Boolean): Boolean
+
+/** Write text into a user-visible export location; returns the path (backup export). */
+expect fun exportTextFile(name: String, content: String): String?
