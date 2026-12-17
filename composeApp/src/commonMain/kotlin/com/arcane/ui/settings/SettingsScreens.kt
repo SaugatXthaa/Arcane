@@ -3188,7 +3188,24 @@ private fun BackupPage(onBack: () -> Unit) {
                     )
                     dn++
                 }
-                if (dn > 0) toast.show("Restored $n list entries + $dn download entries")
+                // play queue — restored in order (ytkace queue backup/restore)
+                val q = obj["queue"] as? JsonArray
+                var qn = 0
+                q?.forEach { el ->
+                    val o = el as? JsonObject ?: return@forEach
+                    fun str(key: String): String = (o[key] as? JsonPrimitive)?.content ?: ""
+                    fun num(key: String): Int = (o[key] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+                    val mediaId = num("mediaId")
+                    if (mediaId <= 0) return@forEach
+                    val episode = num("episode").coerceAtLeast(1)
+                    com.arcane.features.PlayQueue.playLast(
+                        mediaId, episode,
+                        str("title").ifEmpty { "ARCANE" },
+                        str("epLabel"), str("cover"),
+                    )
+                    qn++
+                }
+                if (dn > 0 || qn > 0) toast.show("Restored $n list entries + $dn download entries + $qn queue items")
             } catch (e: Exception) {
                 toast.show("Restore failed — invalid backup file")
             } finally {
