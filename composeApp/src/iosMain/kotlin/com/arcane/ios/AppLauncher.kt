@@ -21,6 +21,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationDelegateProtocol
 import platform.UIKit.UIApplicationDelegateProtocolMeta
 import platform.UIKit.UIApplicationMain
+import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIResponder
 import platform.UIKit.UIResponderMeta
 import platform.UIKit.UIScreen
@@ -194,13 +195,26 @@ class ArcaneAppDelegate : UIResponder, UIApplicationDelegateProtocol {
     ): Boolean {
         CrashBox.markStage("boot-ui")
         val window = UIWindow(frame = UIScreen.mainScreen.bounds)
-        // MainViewController() hosts the shared Compose App() — the same
-        // entry the Swift shell used to call.
-        window.rootViewController = MainViewController()
+        // HostViewController wraps the shared Compose UI and answers the UIKit
+        // questions fullscreen depends on: status-bar visibility + orientation
+        // (portrait locked while browsing, landscape while the player is
+        // fullscreen). The delegate's supportedInterfaceOrientationsFor below
+        // returns the same mask — the authoritative app-level answer that made
+        // the old requestGeometryUpdate silently fail (empty intersection).
+        window.rootViewController = HostViewController(MainViewController())
         window.makeKeyAndVisible()
         this.window = window // strong reference — keeps the window alive
         return true
     }
+
+    /** The app-level orientation answer — without it the fullscreen geometry
+     *  request was rejected (the player's fullscreen button did nothing on
+     *  device). Must return the same mask HostViewController reports.
+     *  (Signature exactly as the K/N binding exposes it: ULong return.) */
+    override fun application(
+        application: UIApplication,
+        supportedInterfaceOrientationsForWindow: UIWindow?,
+    ): ULong = com.arcane.ios.currentOrientationMask()
 
     /* Background-execution bridge for downloads (user ask: downloads must not
      * require the app to stay open). When the app leaves the foreground with

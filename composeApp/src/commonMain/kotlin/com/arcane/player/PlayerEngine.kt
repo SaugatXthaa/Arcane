@@ -151,8 +151,10 @@ expect fun getSystemBrightness(): Float
 expect fun setMediaVolume(value: Float)
 expect fun getMediaVolume(): Float
 
-/** Platform fullscreen: rotate + immersive (Android) / orientation lock (iOS). */
-expect fun enterImmersiveFullscreen()
+/** Platform fullscreen: rotate + immersive (Android) / orientation lock (iOS).
+ *  mediaLandscape: landscape media rotates to landscape (YouTube fullscreen);
+ *  portrait media keeps the phone upright (spec). */
+expect fun enterImmersiveFullscreen(mediaLandscape: Boolean)
 expect fun exitImmersiveFullscreen()
 
 /** Platform PiP. */

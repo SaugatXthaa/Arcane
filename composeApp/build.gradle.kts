@@ -100,8 +100,8 @@ android {
         applicationId = "com.arcane"
         minSdk = 24
         targetSdk = 35
-        versionCode = 66
-        versionName = "3.45.0"
+        versionCode = 67
+        versionName = "3.46.0"
     }
 
     // Generate com.arcane.BuildConfig (VERSION_NAME/VERSION_CODE) — AppInfo's

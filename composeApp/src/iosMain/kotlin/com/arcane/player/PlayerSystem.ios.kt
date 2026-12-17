@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitViewController
+import com.arcane.ios.HostHolder
+import com.arcane.ios.StatusBarVisibility
 import com.arcane.playback.AVPlayerEngine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
@@ -146,16 +148,31 @@ private fun setStatusBarHidden(hidden: Boolean) {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-actual fun enterImmersiveFullscreen() {
-    // landscape just like YouTube's fullscreen button; the Compose layout was
-    // already reflowed to fill the whole screen by the WatchScreen host
+actual fun enterImmersiveFullscreen(mediaLandscape: Boolean) {
+    // YouTube parity: landscape media rotates to landscape; portrait media
+    // keeps the phone upright (spec). The Compose layout was already reflowed
+    // to fill the whole screen by the WatchScreen host.
     setStatusBarHidden(true)
-    requestOrientation(UIInterfaceOrientationMaskLandscape)
+    StatusBarVisibility.landscape = mediaLandscape
+    // Primary path: the host view controller re-asks UIKit with the delegate
+    // + view-controller answers in place (this is what actually rotates the
+    // window). The scene geometry request below stays as a second kick.
+    HostHolder.host?.apply {
+        refreshPlayerOrientation()
+    }
+    requestOrientation(
+        if (mediaLandscape) UIInterfaceOrientationMaskLandscape
+        else UIInterfaceOrientationMaskPortrait,
+    )
 }
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun exitImmersiveFullscreen() {
     setStatusBarHidden(false)
+    StatusBarVisibility.landscape = false
+    HostHolder.host?.apply {
+        refreshPlayerOrientation()
+    }
     requestOrientation(UIInterfaceOrientationMaskPortrait)
 }
 

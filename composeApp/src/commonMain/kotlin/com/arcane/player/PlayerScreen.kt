@@ -230,6 +230,10 @@ fun ArcanePlayer(
     var zoomPan by remember { mutableStateOf(Offset.Zero) }
     var locked by remember { mutableStateOf(false) }
     var otgActive by remember { mutableStateOf(false) }
+    // the player canvas size — set by the root Box (or its rotated fallback)
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // the WINDOW size — stays portrait in the fallback, drives the rotated canvas
+    var windowSize by remember { mutableStateOf(IntSize.Zero) }
 
     /* ---- fullscreen (HOISTED when the page provides fullscreenState) ---- */
     var fullscreenLocal by remember { mutableStateOf(startFullscreen) }
@@ -322,11 +326,13 @@ fun ArcanePlayer(
         host.onFullscreenChanged(true)
         if (mediaPortrait) {
             rotatedFullscreen = false
-            enterImmersiveFullscreen()
         } else {
+            // landscape chrome immediately; the native rotation runs in
+            // parallel (and the fsFallback below guarantees the full-screen
+            // look even if the OS refuses the rotate request)
             rotatedFullscreen = true
-            enterImmersiveFullscreen()
         }
+        enterImmersiveFullscreen(!mediaPortrait)
     }
 
     fun exitFullscreen() {
@@ -340,7 +346,26 @@ fun ArcanePlayer(
         if (startFullscreen) {
             host.onFullscreenChanged(true)
             setFullscreen(true)
-            enterImmersiveFullscreen()
+            enterImmersiveFullscreen(!mediaPortrait)
+        }
+    }
+
+    /* ---- fullscreen guarantee (iOS rotate-request safety net) ----
+       When the OS rotation request is refused (some containers/sideload
+       paths reject scene geometry updates), the window stays portrait
+       while the landscape chrome is already up — the user would see the
+       video letterboxed mid-screen with the chrome squeezed at the top.
+       After a short grace (native rotation normally lands in <300ms) a
+       still-portrait window flips the whole player into a self-rotated
+       landscape canvas — the video fills the screen either way. */
+    var fsFallback by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreen, rotatedFullscreen, mediaPortrait, windowSize) {
+        fsFallback = false
+        if (fullscreen && rotatedFullscreen && !mediaPortrait) {
+            delay(700)
+            // native rotation succeeded → the window is already landscape;
+            // a late rotation also lands here (windowSize re-runs the effect)
+            fsFallback = windowSize.height > windowSize.width
         }
     }
 
@@ -507,7 +532,6 @@ fun ArcanePlayer(
     }
 
     /* ---- hold speed (long-press 2x) ---- */
-    var size by remember { mutableStateOf(IntSize.Zero) }
     fun beginHold(downX: Float) {
         if (locked || page != null) return
         if (!Settings.current.holdGesture) return
@@ -585,7 +609,7 @@ fun ArcanePlayer(
        an event was consumed. Mirrors the created player's GestureHandler:
        tap / double-tap / long-press-2x / horizontal seek / vertical
        brightness·volume·zoom / pinch zoom / two-finger tap pause. */
-    Box(modifier.background(Color.Black).onSizeChanged { size = it }) {
+    val playerContent: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {
         PlayerSurface(
             engine,
             Modifier.fillMaxSize().graphicsLayer {
@@ -1195,6 +1219,40 @@ fun ArcanePlayer(
                 onExit = { otgActive = false; showControls() },
             )
         }
+    }
+
+    if (fsFallback) {
+        /* ---- fullscreen guarantee — the OS rotation was refused ----
+           The portrait window hosts a LANDSCAPE-sized canvas rotated 90°,
+           so the video + chrome + gestures all fill the screen in landscape
+           exactly as a real rotation would show them (YouTube parity even
+           when requestGeometryUpdate is rejected). Pointer input follows
+           the graphicsLayer transform, so every gesture stays correct. */
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).onSizeChanged { windowSize = it },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .requiredSize(
+                        width = with(density) { windowSize.height.toDp() },
+                        height = with(density) { windowSize.width.toDp() },
+                    )
+                    .graphicsLayer { rotationZ = 90f }
+                    .background(Color.Black)
+                    .onSizeChanged { size = it },
+                content = playerContent,
+            )
+        }
+    } else {
+        Box(
+            modifier.background(Color.Black).onSizeChanged {
+                windowSize = it
+                size = it
+            },
+            content = playerContent,
+        )
     }
 }
 

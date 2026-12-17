@@ -116,10 +116,14 @@ actual fun getMediaVolume(): Float {
     return am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
 }
 
-actual fun enterImmersiveFullscreen() {
+actual fun enterImmersiveFullscreen(mediaLandscape: Boolean) {
     val activity = ArcaneApp.currentActivity ?: return
     runCatching {
-        activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        activity.requestedOrientation = if (mediaLandscape) {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
         val window = activity.window
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false)
