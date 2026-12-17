@@ -449,6 +449,10 @@ data class AppSettings(
     val dlSortOrder: String = "recent",             // recent|title|size|progress
     val dlAudioOnlyDefault: Boolean = false,        // default downloads to audio-only
     val dlExportPref: String = "library",           // library|photos|share — export destination
+    // player caption style + on-the-go (ytplayer spec prefs)
+    val captionSize: String = "normal",             // small|normal|large
+    val captionOpacity: Int = 75,                   // 25|50|75|100 (%) — caption backdrop
+    val otgAuto: Boolean = true,                    // on-the-go after 60s of motion
     // first launch
     val quickSetupDone: Boolean = false,            // Quick Setup shown once
 )

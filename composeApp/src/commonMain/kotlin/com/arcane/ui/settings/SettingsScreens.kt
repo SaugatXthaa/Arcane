@@ -1231,11 +1231,6 @@ private fun PlayerPage(onBack: () -> Unit) {
                 s.volBrightGestures,
             ) { v -> up { it.copy(volBrightGestures = v) } }
             ToggleSetting(
-                "Fullscreen swipe gestures",
-                "Swipe up on the player to enter fullscreen and swipe down to exit fullscreen",
-                s.fullscreenSwipe,
-            ) { v -> up { it.copy(fullscreenSwipe = v) } }
-            ToggleSetting(
                 "Hold gesture",
                 "Press and hold the player screen to perform the selected action",
                 s.holdGesture,
@@ -1296,22 +1291,9 @@ private fun PlayerPage(onBack: () -> Unit) {
             }
             ToggleSetting(
                 "Swipe to seek",
-                "Drag horizontally across the video to scrub (ytkace 90s default range)",
+                "Drag horizontally across the video to scrub the whole timeline (ytplayer spec)",
                 s.swipeSeek,
             ) { v -> up { it.copy(swipeSeek = v) } }
-            if (s.swipeSeek) {
-                val rangeLabel = if (s.seekRange == 0) "Whole video" else "${s.seekRange}s"
-                SelectRow(
-                    label = "Swipe seek range",
-                    summary = "How many seconds a full-width swipe covers",
-                    options = listOf("30s", "60s", "90s", "180s", "300s", "Whole video"),
-                    selected = rangeLabel,
-                    onSelect = { label ->
-                        val v = if (label == "Whole video") 0 else label.removeSuffix("s").toIntOrNull() ?: 90
-                        up { it.copy(seekRange = v) }
-                    },
-                )
-            }
             ToggleSetting(
                 "Two-finger tap",
                 "Tap with two fingers to play or pause (ytkace parity)",
@@ -1324,11 +1306,6 @@ private fun PlayerPage(onBack: () -> Unit) {
                 selected = "${s.edgeZone}%",
                 onSelect = { label -> up { it.copy(edgeZone = label.removeSuffix("%").toIntOrNull() ?: 30) } },
             )
-            ToggleSetting(
-                "Show skip button",
-                "Show an on-screen button to skip intro sequences when available",
-                s.showSkipButton,
-            ) { v -> up { it.copy(showSkipButton = v) } }
             ToggleSetting(
                 "Auto Picture-in-Picture",
                 "Leave ARCANE while a video plays and it keeps going in a floating window (PIP)",
@@ -1364,11 +1341,6 @@ private fun PlayerPage(onBack: () -> Unit) {
                 s.keepControlsVisible,
             ) { v -> up { it.copy(keepControlsVisible = v) } }
             ToggleSetting(
-                "Remove dimming",
-                "No dark gradient over the top and bottom of the video",
-                s.removeDimming,
-            ) { v -> up { it.copy(removeDimming = v) } }
-            ToggleSetting(
                 "Remove autoplay prompt",
                 "Hide the up-next countdown card between episodes",
                 s.hideUpNextPrompt,
@@ -1388,20 +1360,6 @@ private fun PlayerPage(onBack: () -> Unit) {
                 "Captions turn on automatically when a track exists",
                 s.captionsDefaultOn,
             ) { v -> up { it.copy(captionsDefaultOn = v) } }
-            ToggleSetting(
-                "Transcript button",
-                "Copy or share the caption text from the captions sheet",
-                s.transcriptEnabled,
-            ) { v -> up { it.copy(transcriptEnabled = v) } }
-            SelectRow(
-                label = "Sleep timer preset",
-                summary = "The preset the player's sleep-timer sheet highlights",
-                options = listOf("Off", "5 min", "10 min", "15 min", "30 min", "45 min", "60 min"),
-                selected = if (s.sleepTimerMin == 0) "Off" else "${s.sleepTimerMin} min",
-                onSelect = { label ->
-                    up { it.copy(sleepTimerMin = label.removeSuffix(" min").toIntOrNull() ?: 0) }
-                },
-            )
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1427,35 +1385,6 @@ private fun PlayerPage(onBack: () -> Unit) {
             LabeledSlider("Boost", "%", (s.volumeBoost * 100).roundToInt(), 100, 200, 10) { v ->
                 up { it.copy(volumeBoost = v / 100f) }
             }
-        }
-
-        Caption("Player buttons")
-        SettingsGroup {
-            ToggleSetting(
-                "Speed button",
-                "Show the playback-speed pill and row in the player",
-                s.speedPill,
-            ) { v -> up { it.copy(speedPill = v) } }
-            ToggleSetting(
-                "Quality button",
-                "Show the quality pill and the episodes row in the player",
-                s.qualityPill,
-            ) { v -> up { it.copy(qualityPill = v) } }
-            ToggleSetting(
-                "Loop button",
-                "Show the loop-episode row in the player settings",
-                s.loopRow,
-            ) { v -> up { it.copy(loopRow = v) } }
-            ToggleSetting(
-                "PiP button",
-                "Show the pop-up player row in the player settings",
-                s.pipRow,
-            ) { v -> up { it.copy(pipRow = v) } }
-            ToggleSetting(
-                "Sleep timer button",
-                "Show the sleep-timer row in the player settings",
-                s.sleepRow,
-            ) { v -> up { it.copy(sleepRow = v) } }
         }
     }
 }
@@ -1494,11 +1423,6 @@ private fun SponsorBlockPage(onBack: () -> Unit) {
                 "Play a short confirmation blip on every skip",
                 s.sbSkipSound,
             ) { v -> up { it.copy(sbSkipSound = v) } }
-            ToggleSetting(
-                "Progress markers",
-                "Draw colored segment markers on the progress bar",
-                s.sbMarkers,
-            ) { v -> up { it.copy(sbMarkers = v) } }
         }
 
         Caption("Skipped categories")

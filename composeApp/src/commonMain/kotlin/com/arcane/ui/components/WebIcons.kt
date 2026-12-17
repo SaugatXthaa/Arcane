@@ -366,6 +366,24 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
                 cubicTo(4.4f, 21f, 4f, 20.6f, 4f, 20f); lineTo(4f, 12f)
                 cubicTo(4f, 11.4f, 4.4f, 11f, 5f, 11f) }, close = true)
         }
+        "moon" -> {
+            path({ moveTo(21f, 12.8f); cubicTo(21f, 12.5f, 20.98f, 12.2f, 20.94f, 11.9f)
+                cubicTo(20.1f, 13.1f, 18.7f, 13.9f, 17.1f, 13.9f)
+                cubicTo(14.4f, 13.9f, 12.3f, 11.7f, 12.3f, 9f)
+                cubicTo(12.3f, 7.4f, 13.1f, 6f, 14.3f, 5.2f)
+                cubicTo(13.4f, 5.1f, 13f, 5f, 12f, 5f)
+                cubicTo(8.1f, 5f, 5f, 8.1f, 5f, 12f)
+                cubicTo(5f, 15.9f, 8.1f, 19f, 12f, 19f)
+                cubicTo(15.9f, 19f, 21f, 16f, 21f, 12.8f) }, close = true)
+        }
+        "camera" -> {
+            path({ moveTo(20f, 5f); lineTo(18.2f, 5f); lineTo(16.6f, 3f); lineTo(7.4f, 3f); lineTo(5.8f, 5f); lineTo(4f, 5f)
+                cubicTo(2.9f, 5f, 2f, 5.9f, 2f, 7f); lineTo(2f, 19f)
+                cubicTo(2f, 20.1f, 2.9f, 21f, 4f, 21f); lineTo(20f, 21f)
+                cubicTo(21.1f, 21f, 22f, 20.1f, 22f, 19f); lineTo(22f, 7f)
+                cubicTo(22f, 5.9f, 21.1f, 5f, 20f, 5f) }, close = true)
+            circle(12f, 13f, 3.6f)
+        }
         "bookmark" -> {
             path({ moveTo(6f, 3f); lineTo(18f, 3f); cubicTo(18.6f, 3f, 19f, 3.4f, 19f, 4f); lineTo(19f, 21f)
                 lineTo(12f, 16f); lineTo(5f, 21f); lineTo(5f, 4f)

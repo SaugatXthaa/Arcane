@@ -6,6 +6,8 @@ import com.arcane.player.PlayerCues
 import com.arcane.player.PlayerSource
 import com.arcane.player.TimedCue
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.alloc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,6 +20,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.withContext
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFoundation.AVAsset
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -25,6 +28,9 @@ import platform.AVFoundation.AVPlayerItemStatusFailed
 import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
 import platform.AVFoundation.AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
 import platform.AVFoundation.AVURLAsset
+import platform.Foundation.NSData
+import platform.Foundation.NSError
+import platform.Foundation.writeToFile
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
 import platform.AVFoundation.pause
@@ -59,6 +65,7 @@ class AVPlayerEngine : BasePlayerEngine() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var currentItem: AVPlayerItem? = null
+    private var currentAsset: AVAsset? = null
     private var currentSource: PlayerSource? = null
     private var loopFlag = false
     private var targetPositionMs = 0L
@@ -181,6 +188,7 @@ class AVPlayerEngine : BasePlayerEngine() {
         }
         val item = AVPlayerItem(asset)
         currentItem = item
+        currentAsset = asset
         player.replaceCurrentItemWithPlayerItem(item)
         // Resume at the saved position once the item is ready.
         if (targetPositionMs > 0) {
@@ -306,6 +314,26 @@ class AVPlayerEngine : BasePlayerEngine() {
 
     override fun setSubtitleScale(scale: Float) {}
 
+    /**
+     * Capture the current frame into a temp JPEG and return the path
+     * (the player's "Capture screenshot" row — spec More page).
+     */
+    @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+    fun captureFrameToFile(): String? = runCatching {
+        val asset = currentAsset ?: return null
+        val generator = platform.AVFoundation.AVAssetImageGenerator(asset = asset)
+        generator.appliesPreferredTrackTransform = true
+        val seconds = CMTimeGetSeconds(player.currentTime())
+        val time = platform.CoreMedia.CMTimeMakeWithSeconds(seconds.coerceAtLeast(0.0), 600)
+        val cg = generator.copyCGImageAtTime(time, null, null) ?: return null
+        val image = platform.UIKit.UIImage.imageWithCGImage(cg) ?: return null
+        val data = platform.UIKit.UIImageJPEGRepresentation(image, 0.95) ?: return null
+        val pathStr = platform.Foundation.NSTemporaryDirectory() +
+            "arcane_${(seconds * 1000).toLong()}_${kotlin.random.Random.nextInt(1000, 9999)}.jpg"
+        if (!data.writeToFile(pathStr, true)) return null
+        pathStr
+    }.getOrNull()
+
     override fun enterPip() { com.arcane.player.tryEnterPip() }
     override fun exitPip() {}
 
@@ -319,6 +347,7 @@ class AVPlayerEngine : BasePlayerEngine() {
         endObserver = null
         player.pause()
         player.replaceCurrentItemWithPlayerItem(null)
+        currentAsset = null
     }
 }
 

@@ -44,12 +44,14 @@ actual fun PlayerSurface(engine: PlayerEngine, modifier: Modifier) {
         factory = { ctx ->
             val tv = TextureView(ctx)
             attachedView = tv
+            exoEngine.lastTextureView = tv
             exoEngine.exo.setVideoTextureView(tv)
             tv
         },
         update = { tv ->
             if (attachedView !== tv) {
                 attachedView = tv
+                exoEngine.lastTextureView = tv
                 exoEngine.exo.setVideoTextureView(tv)
             }
             val state = exoEngine.state.value

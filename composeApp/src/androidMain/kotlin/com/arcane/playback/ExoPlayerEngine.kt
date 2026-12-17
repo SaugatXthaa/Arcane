@@ -74,6 +74,10 @@ class ExoPlayerEngine(private val context: Context) : BasePlayerEngine() {
         DefaultMediaSourceFactory(DataSource.Factory { httpFactory.createDataSource() }, extractors)
     }
 
+    /** Last attached TextureView — the "Capture screenshot" row grabs frames
+     *  straight from it (TextureView.getBitmap). */
+    var lastTextureView: android.view.TextureView? = null
+
     val exo: ExoPlayer = ExoPlayer.Builder(context)
         .setTrackSelector(DefaultTrackSelector(context))
         .setMediaSourceFactory(sourceFactory)

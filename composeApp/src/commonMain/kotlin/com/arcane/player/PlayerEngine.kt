@@ -177,6 +177,21 @@ expect fun shareText(title: String, text: String)
 /** Native OS share sheet pointing at a downloaded file (share-sheet export). */
 expect fun shareFile(title: String, filePath: String, mime: String): Boolean
 
+/**
+ * Capture the current video frame and save it as an image (the player's
+ * "Capture screenshot" row). Returns true on success.
+ * Android: TextureView.getBitmap → gallery. iOS: AVAssetImageGenerator → Photos.
+ */
+expect fun capturePlayerScreenshot(engine: PlayerEngine): Boolean
+
+/**
+ * On-the-go motion tracker — 60 seconds of accumulated movement (walking,
+ * running…) auto-activates on-the-go while a video plays and the setting is
+ * on. [onTrigger] fires once per accumulated 60s on the main thread.
+ */
+expect fun otgMotionStart(onTrigger: () -> Unit)
+expect fun otgMotionStop()
+
 /** Save a downloaded file into the system gallery / Photos. True on success. */
 expect fun saveToGallery(title: String, filePath: String, isVideo: Boolean): Boolean
 

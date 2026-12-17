@@ -1,41 +1,42 @@
 package com.arcane.player
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -43,19 +44,16 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.arcane.core.store.Settings
-import com.arcane.core.theme.LocalArcaneColors
-import com.arcane.features.PlayQueue
 import com.arcane.features.SleepTimer
 import com.arcane.features.SponsorBlockApi
 import com.arcane.features.SponsorBlockController
-import com.arcane.features.Transcripts
 import com.arcane.ui.components.LocalToast
-import com.arcane.ui.components.WebBottomSheet
 import com.arcane.ui.components.WebIcon
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -63,9 +61,41 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/* ------------------------------------------------------------------ */
-/* Public formatting + host contract                                    */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* The Arcane player — 1:1 implementation of the YouTube player we     */
+/* created (the :ytplayer preview, app/player-sim.tsx). Every control, */
+/* gesture, sheet page, overlay and timing below mirrors that spec;    */
+/* the previous built-in player and ALL of its settings were removed.  */
+/* ================================================================== */
+
+/* ---------------- spec tokens (mirrors the ytplayer constants) ------ */
+
+private val YT_RED = Color(0xFFFF0000)          // accent — played line, dots, switch
+private val YT_TRACK = Color(0x33FFFFFF)        // rgba(255,255,255,0.20) — controls-state track
+private val YT_BUFFER_TRACK = Color(0x6BFFFFFF) // rgba(255,255,255,0.42) — buffered range
+private val PILL_BG = Color(0xB3000000)         // rgba(0,0,0,0.70) — time/chapter pills
+private val CENTER_BG = Color(0x80000000)       // rgba(0,0,0,0.50) — center circles
+private val SHEET_BG = Color(0xF7212121)        // rgba(33,33,33,0.97) — settings sheet
+private val YT_TEXT2 = Color(0xFFBBBBBB)        // #bbb — secondary text in pills
+private val YT_ROW_VALUE = Color(0xFFAAAAAA)    // #aaa — sheet row values
+private val YT_IDLE_TRACK = Color(0x33FFFFFF)   // hidden-state unwatched (20%)
+private val YT_WATCHED = Color(0xCCFFFFFF)      // hidden-state watched (80%)
+private val TOAST_BG = Color(0xF0EEEEEE)        // rgba(238,238,238,0.94)
+
+/** detectTapGestures with an outside-safe signature (used for scrim/blockers). */
+private fun Modifier.detectTapGesturesCompat(onTap: () -> Unit): Modifier =
+    this.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+
+private const val AUTO_HIDE_MS = 3_000L         // controls auto-hide while playing
+private const val FADE_IN_MS = 200
+private const val FADE_OUT_MS = 300
+private const val HOLD_MS = 500L                // long-press → hold speed
+private const val DBL_TAP_MS = 300L             // double-tap window
+private const val TAP_UP_MS = 450L              // a tap must finish inside 450ms
+private const val VERT_RANGE = 0.7f             // vertical gesture maps 70% of height
+private const val ZOOM_DRAG_GAIN = 2.2f         // one-finger zoom gain
+private const val ZOOM_MIN = 1f
+private const val ZOOM_MAX = 4f
 
 private data class DtapRipple(val forward: Boolean, val at: Long, val sec: Int)
 
@@ -85,41 +115,9 @@ fun speedLabel(s: Float): String =
     else if (abs(s - s.roundToInt()) < 0.01f) "${s.roundToInt()}x"
     else "${(s * 100).roundToInt() / 100.0}x"
 
-/* ------------------------------------------------------------------ */
-/* ArcanePlayer — the native Compose YouTube-replica chrome.            */
-/* One gesture funnel (swipe ids like PlayerContainerLayout.SwipeListener),*/
-/* transport + glass pills exactly on the reference geometry.             */
-/* ------------------------------------------------------------------ */
-
-// swipe ids — PlayerContainerLayout parity
-private const val SWIPE_NONE = 0
-private const val SWIPE_SEEK = 1
-private const val SWIPE_BRIGHTNESS = 2
-private const val SWIPE_VOLUME = 3
-private const val SWIPE_MINIMIZE = 4
-private const val SWIPE_ENTER_FULLSCREEN = 5
-private const val SWIPE_EXIT_FULLSCREEN = 6
-private const val SWIPE_PINCH = 7
-
-private const val AUTO_HIDE_MS = 3_000L          // ytplayer spec: auto-hide 3000ms while playing only
-private const val HOLD_SPEED_DEFAULT = 2f        // meetube beginHoldSpeed HOLD_SPEED
-private const val PINCH_TRIGGER_RATIO = 1.15f    // meetube PinchZoomLayout.PINCH_TRIGGER_RATIO
-private const val MAX_ZOOM = 8f                  // meetube PinchZoomLayout.MAX_ZOOM
-private const val LEVEL_ZONE = 3f / 8f           // meetube LEVEL_ZONE (outer 3/8 each side)
-
-/* ---------------- ytplayer preview tokens (1:1 spec) ---------------- */
-private val YT_RED = Color(0xFFFF0000)               // yt_accent #FF0000 — progress line + sliders
-private val PILL_BG = Color(0xB3000000)              // yt_pill_bg rgba(0,0,0,0.70) — time/chapter pills
-private val CENTER_BG = Color(0x80000000)            // rgba(0,0,0,0.50) — center circles + fs circles
-private val YT_TRACK = Color(0x40FFFFFF)             // rgba(255,255,255,0.25) — controls-state track
-private val YT_BUFFER_TRACK = Color(0x73FFFFFF)      // rgba(255,255,255,0.45) — buffered range
-private val YT_IDLE_TRACK = Color(0x33FFFFFF)        // rgba(255,255,255,0.20) — hidden-state unwatched
-private val YT_WATCHED = Color(0xCCFFFFFF)           // rgba(255,255,255,0.80) — hidden-state watched
-private val YT_TEXT2 = Color(0xFFBBBBBB)             // #bbb — secondary text inside pills
-
 /** One chapter segment — built from the episode's Intro/Outro windows so the
- *  player chrome (center transport, chapter pill, progress gaps) behaves
- *  exactly like the ytplayer reference with its CHAPTERS list. */
+ *  center transport, chapter pill and progress gaps behave exactly like the
+ *  ytplayer reference with its CHAPTERS list. */
 private data class PlayerChapter(val startSec: Double, val endSec: Double, val title: String)
 
 private fun buildPlayerChapters(
@@ -152,6 +150,13 @@ private fun buildPlayerChapters(
     }
 }
 
+/** Settings sheet pages — exactly the ytplayer spec pages. */
+private enum class PlayerSettingsPage { MAIN, QUALITY, SPEED, CAPTIONS, AUDIO, SLEEP, MORE, ONTHEGO }
+
+/* ================================================================== */
+/* ArcanePlayer                                                        */
+/* ================================================================== */
+
 @Composable
 fun ArcanePlayer(
     engine: PlayerEngine,
@@ -163,105 +168,202 @@ fun ArcanePlayer(
     val state by engine.state.collectAsState()
     val activeCues by engine.activeCues.collectAsState()
     val scope = rememberCoroutineScope()
-    val toast = LocalToast.current
-    val arcane = LocalArcaneColors.current
+    val viewConfig = LocalViewConfiguration.current
 
+    /* ---- player-local toast (spec light pill, bottom-center) ---- */
+    var playerToast by remember { mutableStateOf<String?>(null) }
+    var toastJob by remember { mutableStateOf<Job?>(null) }
+    fun showToast(text: String) {
+        playerToast = text
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(2200)
+            playerToast = null
+        }
+    }
+
+    /* ---- controls + sheet state ---- */
     var controlsVisible by remember { mutableStateOf(true) }
-    var menu by remember { mutableStateOf<String?>(null) }   // null closed | root | quality | speed | captions | audio | servers | queue
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubFrac by remember { mutableStateOf(0f) }
+    var activityTick by remember { mutableLongStateOf(0L) }
+    fun showControls() {
+        controlsVisible = true
+        activityTick = com.arcane.core.store.nowMs()
+    }
+    var page by remember { mutableStateOf<PlayerSettingsPage?>(null) }   // null = closed
+    fun openSettings(p: PlayerSettingsPage) {
+        page = p
+        showControls()
+    }
+
+    /* ---- feedback (spec overlays) ---- */
     var ripples by remember { mutableStateOf(listOf<DtapRipple>()) }
-    var holding2x by remember { mutableStateOf(false) }
-    var holdSpeed by remember { mutableFloatStateOf(HOLD_SPEED_DEFAULT) }
-    var levelHud by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // (kind, percent) kind 2=brightness 3=volume
-    var seekHud by remember { mutableStateOf<Pair<Double, Double>?>(null) } // (deltaSec, targetSec)
-    var upNext by remember { mutableStateOf(false) }
-    var countdownSec by remember { mutableIntStateOf(5) }
-    // fullscreen is HOISTED when the page provides fullscreenState: entering
-    // fullscreen moves this composable to a different layout slot, which would
-    // otherwise reset a remember-local state mid-session (chrome would flip
-    // back to portrait controls inside the fullscreen layout)
+    var zoomChip by remember { mutableStateOf<String?>(null) }
+    var speedChip by remember { mutableStateOf<String?>(null) }
+    var seekBubble by remember { mutableStateOf<Pair<Double, Double>?>(null) } // (targetSec, deltaSec)
+    var osd by remember { mutableStateOf<Triple<String, Float, Int>?>(null) }  // (kind, value0..1, side: 0 left / 1 right)
+    var chipJob by remember { mutableStateOf<Job?>(null) }
+    fun flashChip(text: String?, holdMs: Long = 1000L) {
+        zoomChip = null
+        speedChip = if (text != null && holdMs > 900L) text else null
+        zoomChip = if (text != null && holdMs <= 900L) text else null
+        chipJob?.cancel()
+        if (text != null) {
+            chipJob = scope.launch {
+                delay(holdMs)
+                zoomChip = null
+                speedChip = null
+            }
+        }
+    }
+    fun fadeFeedback() {
+        chipJob?.cancel()
+        chipJob = scope.launch {
+            delay(1000)
+            zoomChip = null
+            speedChip = null
+        }
+    }
+
+    /* ---- brightness / volume / zoom ---- */
+    var brightnessPct by remember { mutableFloatStateOf(1f) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomPan by remember { mutableStateOf(Offset.Zero) }
+    var locked by remember { mutableStateOf(false) }
+    var otgActive by remember { mutableStateOf(false) }
+
+    /* ---- fullscreen (HOISTED when the page provides fullscreenState) ---- */
     var fullscreenLocal by remember { mutableStateOf(startFullscreen) }
     val fullscreen: Boolean = fullscreenState?.value ?: fullscreenLocal
     fun setFullscreen(v: Boolean) {
         if (fullscreenState != null) fullscreenState.value = v else fullscreenLocal = v
     }
-    var locked by remember { mutableStateOf(false) }
+    var rotatedFullscreen by remember { mutableStateOf(false) }
+    // portrait media (h > w) keeps the phone upright in fullscreen
+    val mediaPortrait = state.videoW > 0 && state.videoH > 0 && state.videoH > state.videoW
+
+    /* ---- up next / autoplay countdown ---- */
+    var upNext by remember { mutableStateOf(false) }
+    var countdownSec by remember { mutableIntStateOf(5) }
+    var upNextDismissed by remember { mutableStateOf(false) }
     var endedHandled by remember { mutableStateOf(false) }
-    var showSkipIntro by remember { mutableStateOf(false) }
-    var showSkipOutro by remember { mutableStateOf(false) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    // pinch zoom — PinchZoomLayout parity: snap fill/fit + free zoom with pan
-    var zoomScale by remember { mutableFloatStateOf(1f) }
-    var zoomPan by remember { mutableStateOf(Offset.Zero) }
-    var zoomHintShown by remember { mutableStateOf(false) }
-    // drag session
+
+    // the Up-next card reappears for each new episode after a dismissal
+    LaunchedEffect(host.epNumber(), host.videoId()) { upNextDismissed = false }
+
+    /* ---- captions memory (CC toggle) ---- */
+    var lastCaptionTrack by remember { mutableStateOf<String?>(null) }
+    var castOpen by remember { mutableStateOf(false) }
+    var autoFsDone by remember { mutableStateOf(false) }
+    // hold-to-seek ticker (holdAction "seek" repeats while the finger is down)
+    var holdSeekJob by remember { mutableStateOf<Job?>(null) }
+    var holdSeekForward by remember { mutableStateOf(true) }
+
+    /* ---- hold speed (long-press) ---- */
+    var holding2x by remember { mutableStateOf(false) }
+    var holdSpeed by remember { mutableFloatStateOf(2f) }
+
+    /* ---- single-tap pending toggle (spec: 300ms confirm window) ---- */
+    var pendingTapJob by remember { mutableStateOf<Job?>(null) }
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var lastTapX by remember { mutableFloatStateOf(0f) }
-    // portrait media (h > w) keeps the phone upright in fullscreen — YouTube
-    // fullscreen rule from the shared KMP player
-    val mediaPortrait = state.videoW > 0 && state.videoH > 0 && state.videoH > state.videoW
-    var rotatedFullscreen by remember { mutableStateOf(false) }
-    // ytplayer reference: the bottom row carries TWO fullscreen entries — the
-    // expand icon opens the PORTRAIT fullscreen (phone upright, letterboxed,
-    // immersive) and the corners icon (always LAST) opens the LANDSCAPE
-    // fullscreen (sensor-landscape rotate). rotatedFullscreen == the phone
-    // actually rotated; fullscreen && !rotatedFullscreen == portrait fullscreen.
-    var castOpen by remember { mutableStateOf(false) }
+    var lastTapY by remember { mutableFloatStateOf(0f) }
 
-    // ---- v3.41 ytkace-parity feature state ----
-    val settings2 = Settings.current
-    val sponsor = remember { SponsorBlockController() }
-    val sbSegments by sponsor.segments.collectAsState()
-    var sbManualPill by remember { mutableStateOf<SponsorBlockApi.Segment?>(null) }
-    var autoFsDone by remember { mutableStateOf(false) }
-    var transcript by remember { mutableStateOf<List<Transcripts.Line>?>(null) }
-    var transcriptLoading by remember { mutableStateOf(false) }
-    var reportStartSec by remember { mutableStateOf<Double?>(null) }
-
-    LaunchedEffect(startFullscreen) { if (startFullscreen) { host.onFullscreenChanged(true); setFullscreen(true); enterImmersiveFullscreen() } }
-
-    // YouTube minimize: collapse the watch page into the floating miniplayer
-    fun minimizeToMiniplayer() {
-        MiniPlayer.minimizePending = true
-        controlsVisible = false
-        host.onPipEntered()
-        toast.show("Playing in miniplayer")
-        host.onBack()
-    }
-
-    // current chapter (Intro/Outro windows) — YouTube chapter chip parity
+    /* ---- chapters (Intro / episode / Outro windows) ---- */
     val posSecNow = state.positionMs / 1000.0
-    val introWin = host.introWindow()
-    val outroWin = host.outroWindow()
-    // ytplayer chapter model — the Intro/Outro windows become real chapters:
-    // [0 → intro end) "Intro" · (intro end → outro start) episode title ·
-    // [outro start → end) "Outro". With no windows the whole episode is one
-    // chapter named after the episode, exactly like the single-chapter case.
-    val playerChapters = buildPlayerChapters(introWin, outroWin, state.durationMs, host.title())
+    val playerChapters = buildPlayerChapters(host.introWindow(), host.outroWindow(), state.durationMs, host.title())
     val currentChapter = run {
         var found: PlayerChapter? = null
         for (c in playerChapters) if (c.startSec <= posSecNow) found = c
         found ?: playerChapters.firstOrNull()
     }
     val chapterName = currentChapter?.title
-    val chapterStartSec = currentChapter?.startSec?.times(1000)?.toLong()
 
-    // auto-hide controls — 3.5s while playing (meTube AUTO_HIDE_MS); the
-    // "keep controls visible" setting pins them on (ytkace parity)
-    LaunchedEffect(controlsVisible, state.playing, menu, holding2x, upNext, scrubbing, locked) {
+    /* ---- SponsorBlock engine (auto-skip only — no markers, no sheet:
+            the created player's chrome has neither) ---- */
+    val sponsor = remember { SponsorBlockController() }
+    val sbSegments by sponsor.segments.collectAsState()
+    LaunchedEffect(host.videoId(), Settings.current.sponsorBlock, Settings.current.sbCategories) {
+        sponsor.bind(if (Settings.current.sponsorBlock) host.videoId() else "", Settings.current.sbCategories)
+    }
+    DisposableEffect(Unit) {
+        onDispose { sponsor.clear() }
+    }
+    LaunchedEffect(state.positionMs, state.durationMs, sbSegments, Settings.current.sponsorBlock) {
+        if (!Settings.current.sponsorBlock || state.durationMs <= 0L) return@LaunchedEffect
+        val posSec = state.positionMs / 1000.0
+        val skip = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(60L) {
+                sponsor.autoSkipTarget(posSec, Settings.current.sbCategories, Settings.current.sbAutoSkip)
+            }
+        }.getOrNull()
+        if (skip != null) {
+            engine.seekTo((skip.endSec * 1000).toLong())
+            if (Settings.current.sbSkipNotice) showToast("Skipped ${SponsorBlockApi.categoryLabel(skip.category)}")
+            if (Settings.current.sbSkipSound) com.arcane.player.playSkipSound()
+        }
+    }
+
+    /* ---- minimize to the floating window (spec chevron / PiP) ---- */
+    fun minimizeToMiniplayer() {
+        MiniPlayer.minimizePending = true
+        controlsVisible = false
+        page = null
+        // "Keep Playing" off → minimizing pauses (ytkace toggle is live)
+        if (!Settings.current.keepPlayingMinimized) engine.pause()
+        host.onPipEntered()
+        showToast("Playing in miniplayer")
+        host.onBack()
+    }
+
+    /* ---- fullscreen ---- */
+    fun enterFullscreen() {
+        page = null
+        setFullscreen(true)
+        host.onFullscreenChanged(true)
+        if (mediaPortrait) {
+            rotatedFullscreen = false
+            enterImmersiveFullscreen()
+        } else {
+            rotatedFullscreen = true
+            enterImmersiveFullscreen()
+        }
+    }
+
+    fun exitFullscreen() {
+        page = null
+        setFullscreen(false)
+        exitImmersiveFullscreen()
+        host.onFullscreenChanged(false)
+    }
+
+    LaunchedEffect(startFullscreen) {
+        if (startFullscreen) {
+            host.onFullscreenChanged(true)
+            setFullscreen(true)
+            enterImmersiveFullscreen()
+        }
+    }
+
+    // entering/leaving a stage resets the zoom matrix (TextureView parity)
+    LaunchedEffect(fullscreen, rotatedFullscreen) {
+        zoomScale = 1f
+        zoomPan = Offset.Zero
+    }
+
+    /* ---- auto-hide (3s while playing; "keep controls visible" pins them) ---- */
+    LaunchedEffect(controlsVisible, activityTick, state.playing, page, holding2x, upNext, seekBubble, locked) {
         if (locked) return@LaunchedEffect
         if (!state.playing) {
             controlsVisible = true
             return@LaunchedEffect
         }
         if (Settings.current.keepControlsVisible) return@LaunchedEffect
-        if (!controlsVisible || menu != null || holding2x || upNext || scrubbing) return@LaunchedEffect
+        if (!controlsVisible || page != null || holding2x || upNext || seekBubble != null) return@LaunchedEffect
         delay(AUTO_HIDE_MS)
-        if (menu == null && !holding2x && !upNext && !scrubbing) controlsVisible = false
+        if (page == null && !holding2x && !upNext && seekBubble == null) controlsVisible = false
     }
 
-    // up-next countdown 5 → 0, then advance (web parity)
+    /* ---- up-next countdown 5 → 0, then advance ---- */
     LaunchedEffect(upNext) {
         if (!upNext) return@LaunchedEffect
         countdownSec = 5
@@ -274,16 +376,14 @@ fun ArcanePlayer(
         host.onNextEpisode()
     }
 
-    // ended → final save + episode-ended + up-next overlay
+    /* ---- ended → final save + episode-ended + autoplay takeover ---- */
     LaunchedEffect(state.ended, state.durationMs) {
         if (state.ended && !endedHandled && state.durationMs > 0) {
             endedHandled = true
             host.onProgressSave(state.durationMs, state.durationMs)
             host.onEpisodeEnded()
-            // up-next countdown only when nothing else took over: no queue item
-            // advanced, no sleep timer armed (ytkace queue + sleep parity)
             if (Settings.current.autoplayNext && host.hasNext() &&
-                !com.arcane.features.SleepTimer.active && !com.arcane.features.SleepTimer.waitingForEpisodeEnd &&
+                !SleepTimer.active && !SleepTimer.waitingForEpisodeEnd &&
                 com.arcane.features.PlayQueue.items.value.isEmpty() &&
                 com.arcane.features.PlayQueue.loopMode.value == "off"
             ) upNext = true
@@ -292,9 +392,9 @@ fun ArcanePlayer(
     }
 
     // hide the autoplay countdown card (ytkace "remove autoplay prompts")
-    val showUpNext = upNext && !Settings.current.hideUpNextPrompt
+    val showCountdown = upNext && !Settings.current.hideUpNextPrompt
 
-    // progress save — every 5s while playing + on pause
+    /* ---- progress save — every 5s while playing + on pause ---- */
     LaunchedEffect(state.playing) {
         while (state.playing) {
             delay(5000)
@@ -309,7 +409,7 @@ fun ArcanePlayer(
         }
     }
 
-    // skip intro/outro windows + auto-skip (settings.autoSkipIntro)
+    /* ---- auto-skip intro/outro (settings) — no visible pill (spec) ---- */
     LaunchedEffect(state.positionMs, state.durationMs) {
         val posSec = state.positionMs / 1000.0
         val intro = host.introWindow()
@@ -319,63 +419,26 @@ fun ArcanePlayer(
             posSec >= intro.first - 0.35 && posSec < intro.second - 0.35
         ) {
             engine.seekTo(intro.second * 1000)
-            toast.show("Skipped opening")
+            showToast("Skipped opening")
         }
         if (s.autoSkipIntro && outro.second > outro.first && host.hasNext() &&
             posSec >= outro.first - 0.35 && posSec < outro.second - 0.35
         ) {
             engine.seekTo(outro.second * 1000)
-            toast.show("Skipped ending")
-        }
-        showSkipIntro = s.showSkipButton && intro != null && intro.second > intro.first &&
-            posSec >= intro.first - 1 && posSec < intro.second - 1
-        showSkipOutro = s.showSkipButton && outro.second > outro.first && host.hasNext() &&
-            posSec >= outro.first - 1 && posSec < outro.second - 1
-    }
-
-    // ---- SponsorBlock bind + auto-skip + manual pill (ytkace parity) ----
-    LaunchedEffect(host.videoId(), settings2.sponsorBlock, settings2.sbCategories) {
-        sponsor.bind(if (settings2.sponsorBlock) host.videoId() else "", settings2.sbCategories)
-    }
-    DisposableEffect(Unit) {
-        onDispose { sponsor.clear() }
-    }
-    LaunchedEffect(state.positionMs, state.durationMs, sbSegments, settings2.sponsorBlock) {
-        if (!settings2.sponsorBlock || state.durationMs <= 0L) {
-            sbManualPill = null
-            return@LaunchedEffect
-        }
-        val posSec = state.positionMs / 1000.0
-        val skip = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(60L) {
-                sponsor.autoSkipTarget(posSec, settings2.sbCategories, settings2.sbAutoSkip)
-            }
-        }.getOrNull()
-        if (skip != null) {
-            engine.seekTo((skip.endSec * 1000).toLong())
-            if (settings2.sbSkipNotice) toast.show("Skipped ${SponsorBlockApi.categoryLabel(skip.category)}")
-            if (settings2.sbSkipSound) com.arcane.player.playSkipSound()
-        }
-        sbManualPill = if (!settings2.sbAutoSkip) sponsor.segmentNear(posSec, settings2.sbCategories) else null
-    }
-
-    // ---- Playback end time (stop at) ----
-    LaunchedEffect(state.positionMs, settings2.stopAtSec) {
-        val stop = settings2.stopAtSec
-        if (stop > 0.0 && state.durationMs > 0L && state.positionMs >= (stop * 1000).toLong() && state.playing) {
-            engine.pause()
-            toast.show("Stopped at your playback end time")
+            showToast("Skipped ending")
         }
     }
 
-    // ---- Volume boost above 100% (software gain; iOS caps at hardware 1.0) ----
-    LaunchedEffect(settings2.volumeBoost) {
-        val b = settings2.volumeBoost
+    /* ---- sleep timer firing ---- */
+    val sleepRemainingSec by SleepTimer.remainingSec
+
+    /* ---- volume boost above 100% (software gain; iOS caps at hardware) ---- */
+    LaunchedEffect(Settings.current.volumeBoost) {
+        val b = Settings.current.volumeBoost
         if (b > 1f) engine.setVolume(b.coerceIn(1f, 2f)) else engine.setVolume(1f)
     }
 
-    // ---- Default speed / quality on every new episode (ytkace defaults —
-    //      the per-video picks in the sheets still win for that video) ----
+    /* ---- default speed / quality on every new episode ---- */
     LaunchedEffect(host.episodeLabel()) {
         val d = Settings.current.defaultSpeed
         if (abs(d - 1f) > 0.01f) engine.setSpeed(d)
@@ -383,11 +446,11 @@ fun ArcanePlayer(
         if (q != "auto" && q.isNotBlank()) engine.setQuality(q)
     }
 
-    // ---- Default captions (ytkace default captions + language) ----
-    LaunchedEffect(state.subtitleTracks, settings2.captionsDefaultOn) {
-        if (!settings2.captionsDefaultOn) return@LaunchedEffect
+    /* ---- default captions (ytkace default captions + language) ---- */
+    LaunchedEffect(state.subtitleTracks, Settings.current.captionsDefaultOn) {
+        if (!Settings.current.captionsDefaultOn) return@LaunchedEffect
         if (state.selectedSubtitle == "off" && state.subtitleTracks.any { it != "off" }) {
-            val want = settings2.subLangDefault
+            val want = Settings.current.subLangDefault
             fun matches(t: String): Boolean = when (want) {
                 "Japanese" -> t.contains("日本") || t.lowercase().contains("japan") || t.lowercase().startsWith("jp")
                 "English" -> t.contains("English") || t.lowercase().startsWith("en")
@@ -399,31 +462,73 @@ fun ArcanePlayer(
         }
     }
 
+    /* ---- PiP eligibility (system PiP on Home press) ---- */
     DisposableEffect(Unit) {
-        // auto-PiP eligibility — Android's onUserLeaveHint reads PipGate while
-        // this player is alive and playing (YouTube home-press behavior)
         PipGate.eligible = false
         onDispose {
             PipGate.eligible = false
             runCatching { exitImmersiveFullscreen() }
+            otgMotionStop()
             val s = engine.state.value
             if (s.durationMs > 0 && s.positionMs > 3000) host.onProgressSave(s.positionMs, s.durationMs)
         }
     }
-
     LaunchedEffect(state.playing, state.ended, state.videoW, state.videoH) {
-        PipGate.eligible = state.playing && !state.ended
+        PipGate.eligible = state.playing && !state.ended && Settings.current.autoPip
         if (state.videoW > 0 && state.videoH > 0) {
             PipGate.aspect = state.videoW.toFloat() / state.videoH.toFloat()
         }
     }
 
-    /* ---------------- hold 2x (meTube beginHoldSpeed / endHoldSpeed) ---------------- */
+    /* ---- auto fullscreen when playback starts (ytkace auto fullscreen) ---- */
+    LaunchedEffect(state.playing, state.videoW) {
+        if (Settings.current.autoFullscreen && state.playing && !autoFsDone &&
+            state.videoW > 0 && !fullscreen && page == null
+        ) {
+            autoFsDone = true
+            enterFullscreen()
+        }
+    }
 
-    fun beginHold() {
-        if (locked || menu != null) return
-        holdSpeed = Settings.current.holdSpeedRate.takeIf { it >= 0.25f } ?: HOLD_SPEED_DEFAULT
-        engine.setSpeed(holdSpeed)
+    /* ---- on-the-go motion tracking (60s of movement auto-activates) ---- */
+    LaunchedEffect(state.playing, Settings.current.otgAuto, locked, page, otgActive) {
+        if (state.playing && Settings.current.otgAuto && !locked && page == null && !otgActive) {
+            otgMotionStart { otgActive = true }
+        } else {
+            otgMotionStop()
+        }
+    }
+
+    /* ---- sleep at episode end (ytkace) — fires here on ended ---- */
+    LaunchedEffect(state.ended) {
+        if (state.ended && SleepTimer.waitingForEpisodeEnd) {
+            SleepTimer.fireOnEpisodeEnd()
+        }
+    }
+
+    /* ---- hold speed (long-press 2x) ---- */
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    fun beginHold(downX: Float) {
+        if (locked || page != null) return
+        if (!Settings.current.holdGesture) return
+        holdSpeed = Settings.current.holdSpeedRate.takeIf { it >= 0.25f } ?: 2f
+        when (Settings.current.holdAction) {
+            "pause" -> engine.togglePlayPause()
+            "seek" -> {
+                // left side rewinds, right side advances (per-tick while held)
+                holdSeekForward = downX > size.width / 2f
+                holdSeekJob = scope.launch {
+                    while (true) {
+                        engine.seekBy((if (holdSeekForward) 1 else -1) * Settings.current.holdSeekSeconds * 1000L)
+                        delay(350)
+                    }
+                }
+            }
+            else -> {
+                engine.setSpeed(holdSpeed)
+                speedChip = "${speedLabel(holdSpeed)} speed"
+            }
+        }
         holding2x = true
         playerHaptic()
     }
@@ -431,20 +536,26 @@ fun ArcanePlayer(
     fun endHold() {
         if (!holding2x) return
         holding2x = false
-        val restore = Settings.current.defaultSpeed.takeIf { abs(it - 1f) > 0.01f } ?: 1f
-        engine.setSpeed(restore)
+        speedChip = null
+        holdSeekJob?.cancel()
+        holdSeekJob = null
+        if (Settings.current.holdAction == "fast_forward" || Settings.current.holdAction.isBlank()) {
+            val restore = Settings.current.defaultSpeed.takeIf { abs(it - 1f) > 0.01f } ?: 1f
+            engine.setSpeed(restore)
+        }
     }
 
     fun doDoubleTap(forward: Boolean) {
+        if (!Settings.current.doubleTapSkip) return
         val sec = Settings.current.doubleTapSeconds
         engine.seekBy((if (forward) sec else -sec) * 1000L)
         ripples = ripples + DtapRipple(forward, com.arcane.core.store.nowMs(), sec)
         playerHaptic()
     }
 
-    // ytplayer reference stepChapter: back lands on the current chapter start
-    // (or the previous one inside the first 3s), forward jumps to the next
-    // chapter boundary; past the last chapter it ends at the tail.
+    // ytplayer stepChapter: back lands on the current chapter start (or the
+    // previous one inside the first 3s), forward jumps to the next boundary;
+    // past the last chapter it ends at the tail.
     fun stepChapter(dir: Int) {
         val pos = state.positionMs / 1000.0
         if (dir < 0) {
@@ -465,63 +576,16 @@ fun ArcanePlayer(
                 engine.pause()
             }
         }
+        showControls()
     }
 
-    fun enterFullscreen() {
-        setFullscreen(true)
-        // the page reflows FIRST (player -> fillMaxSize over everything), then
-        // the platform hides the system chrome / rotates (YouTube order).
-        // Portrait media keeps the phone upright — only the page reflows.
-        host.onFullscreenChanged(true)
-        if (mediaPortrait) {
-            rotatedFullscreen = false
-        } else {
-            rotatedFullscreen = true
-            enterImmersiveFullscreen()
-        }
-    }
-
-    /** Portrait fullscreen (reference expand icon): the phone stays upright,
-     *  the video letterboxes, the system chrome hides — no rotation. */
-    fun enterFullscreenPortrait() {
-        setFullscreen(true)
-        host.onFullscreenChanged(true)
-        rotatedFullscreen = false
-        enterImmersiveFullscreen()
-    }
-
-    /** Landscape fullscreen (reference corners icon, always the last entry):
-     *  the phone rotates to sensor-landscape. Vertical media opens the
-     *  portrait fullscreen instead (reference rule). */
-    fun enterFullscreenLandscape() {
-        if (mediaPortrait) {
-            enterFullscreenPortrait()
-            return
-        }
-        setFullscreen(true)
-        host.onFullscreenChanged(true)
-        rotatedFullscreen = true
-        enterImmersiveFullscreen()
-    }
-
-    fun exitFullscreen() {
-        setFullscreen(false)
-        exitImmersiveFullscreen()
-        host.onFullscreenChanged(false)
-    }
-
-    // ---- Auto fullscreen when playback starts (ytkace auto fullscreen) ----
-    LaunchedEffect(state.playing, state.videoW) {
-        if (settings2.autoFullscreen && state.playing && !autoFsDone &&
-            state.videoW > 0 && !fullscreen && menu == null
-        ) {
-            autoFsDone = true
-            enterFullscreen()
-        }
-    }
-
+    /* ================= THE GESTURE FUNNEL (spec) =================
+       One layer receives every pointer in the video area. Front controls
+       (buttons, seek bar) consume first; the funnel below never fires when
+       an event was consumed. Mirrors the created player's GestureHandler:
+       tap / double-tap / long-press-2x / horizontal seek / vertical
+       brightness·volume·zoom / pinch zoom / two-finger tap pause. */
     Box(modifier.background(Color.Black).onSizeChanged { size = it }) {
-        // video surface with pinch zoom transform (free zoom + pan)
         PlayerSurface(
             engine,
             Modifier.fillMaxSize().graphicsLayer {
@@ -532,63 +596,56 @@ fun ArcanePlayer(
             },
         )
 
-        // ---------- ONE gesture funnel (PlayerContainerLayout parity) ----------
-        val viewConfig = LocalViewConfiguration.current
+        // gesture surface — sits UNDER the controls; controls consume first
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(fullscreen, locked, menu) {
+                .pointerInput(fullscreen, locked) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downPos = down.position
-                        var routed = SWIPE_NONE
-                        var lastPos = downPos
-                        var minimizedDy = 0f
-                        var fsDy = 0f
-                        var pinchBaseDist = 0f
-                        var pinchBaseScale = 1f
-                        var pinchedSnap = false
+                        var routed = "idle"          // idle|tap|horiz|vert|pinch|long
+                        var vertKind = "brightness"  // brightness|volume|zoom
+                        var x0 = 0f; var y0 = 0f
+                        var t0 = 0L
+                        var startMs = 0.0; var targetMs = 0.0
+                        var baseBright = 1f; var baseVol = 1f
+                        var baseZoom = 1f
+                        var basePan = Offset.Zero
+                        var pinchDist = 1f
                         var prevCentroid = Offset.Zero
-                        var holdJob: Job? = null
-                        // two-finger TAP = pause (ytkace parity): the pinch session
-                        // stays still + short → treat as a two-finger tap
+                        var pinchBaseScale = 1f
                         var pinchStartMs = 0L
                         var pinchMoved = false
-                        var pinchStartCentroid = Offset.Zero
+                        var holdJob: Job? = null
+                        var holdFired = false
 
                         fun cancelHold() {
                             holdJob?.cancel()
-                            if (holding2x) endHold()
+                            if (holdFired) { endHold(); holdFired = false }
                         }
 
-                        fun finishTap(posX: Float) {
-                            val now = com.arcane.core.store.nowMs()
-                            if (now - lastTapAt < 300 && abs(posX - lastTapX) < size.width * 0.35f) {
-                                // second tap of a double-tap — undo the first tap's
-                                // controls toggle so the net effect is seek-only
-                                // (YouTube: a double-tap never shows the controls)
-                                lastTapAt = 0
-                                if (!locked && menu == null) {
-                                    controlsVisible = !controlsVisible
-                                    doDoubleTap(posX > size.width * 0.5f)
-                                }
-                            } else {
-                                lastTapAt = now
-                                lastTapX = posX
-                                // instant single tap (meTube isInstantSingleTap)
-                                if (locked) return
-                                if (menu != null) {
-                                    menu = null
-                                    return
-                                }
-                                controlsVisible = !controlsVisible
+                        if (locked || page != null) {
+                            // locked / sheet open — the overlay consumes everything;
+                            // swallow this gesture entirely
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                if (ev.changes.all { !it.pressed }) break
+                                ev.changes.forEach { it.consume() }
                             }
+                            return@awaitEachGesture
                         }
 
-                        // hold detection like DoubleTapPlayerViewImpl.HoldListener
+                        showControls()
+                        x0 = downPos.x; y0 = downPos.y
+                        t0 = com.arcane.core.store.nowMs()
+                        routed = "tap"
                         holdJob = scope.launch {
-                            delay(450)
-                            if (routed == SWIPE_NONE) beginHold()
+                            delay(HOLD_MS)
+                            if (routed == "tap") {
+                                holdFired = true
+                                beginHold(x0)
+                            }
                         }
 
                         while (true) {
@@ -596,166 +653,190 @@ fun ArcanePlayer(
                             val pressed = event.changes.filter { it.pressed }
                             if (event.changes.all { !it.pressed }) {
                                 cancelHold()
-                                // a child control (button / seek bar) consumed this release —
-                                // never double-fire the gesture layer behind it
                                 val stolen = event.changes.any { it.isConsumed }
-                                when (routed) {
-                                    SWIPE_SEEK -> {
-                                        seekHud?.let { (_, target) -> engine.seekTo((target * 1000).toLong()) }
-                                        seekHud = null
-                                    }
-                                    SWIPE_BRIGHTNESS, SWIPE_VOLUME -> levelHud = null
-                                    SWIPE_MINIMIZE -> if (minimizedDy > with(this@pointerInput) { 110.dp.toPx() }) minimizeToMiniplayer()
-                                    SWIPE_ENTER_FULLSCREEN -> if (fsDy < -with(this@pointerInput) { 90.dp.toPx() }) {
-                                        enterFullscreen(); playerHaptic()
-                                    }
-                                    SWIPE_EXIT_FULLSCREEN -> if (fsDy > with(this@pointerInput) { 90.dp.toPx() }) {
-                                        exitFullscreen(); playerHaptic()
-                                    }
-                                    SWIPE_PINCH -> {
-                                        // still + short two-pointer session = two-finger tap → pause
-                                        val still = !pinchMoved && !pinchedSnap && zoomScale <= 1.01f
-                                        val quick = com.arcane.core.store.nowMs() - pinchStartMs < 320L
-                                        if (still && quick && Settings.current.twoFingerTap) {
-                                            engine.togglePlayPause()
-                                            playerHaptic()
+                                val upMs = com.arcane.core.store.nowMs()
+                                val upDur = upMs - t0
+                                if (!stolen && !holdFired) {
+                                    when (routed) {
+                                        "horiz" -> {
+                                            engine.seekTo((targetMs * 1000).toLong())
+                                            seekBubble = null
                                         }
+                                        "vert" -> fadeFeedback()
+                                        "pinch" -> fadeFeedback()
                                     }
-                                    SWIPE_NONE -> if (!stolen) finishTap(lastPos.x)
+                                    if (routed == "tap" && upDur < TAP_UP_MS) {
+                                        val isDouble = upMs - lastTapAt < DBL_TAP_MS &&
+                                            abs(x0 - lastTapX) < with(this@pointerInput) { 70.dp.toPx() } &&
+                                            abs(y0 - lastTapY) < with(this@pointerInput) { 70.dp.toPx() }
+                                        if (isDouble) {
+                                            pendingTapJob?.cancel()
+                                            pendingTapJob = null
+                                            lastTapAt = 0
+                                            doDoubleTap(x0 > size.width / 2f)
+                                        } else {
+                                            lastTapAt = upMs
+                                            lastTapX = x0
+                                            lastTapY = y0
+                                            // single tap — toggle controls after the
+                                            // 300ms confirm window (spec)
+                                            pendingTapJob?.cancel()
+                                            pendingTapJob = scope.launch {
+                                                delay(DBL_TAP_MS)
+                                                controlsVisible = !controlsVisible
+                                                if (controlsVisible) activityTick = com.arcane.core.store.nowMs()
+                                            }
+                                        }
+                                    } else if (routed == "tap" && holdFired) {
+                                        // hold ended — the release restores speed (endHold already ran)
+                                    }
+                                } else {
+                                    if (routed == "horiz") seekBubble = null
                                 }
+                                // still + short two-pointer session = two-finger tap → play/pause (ytkace)
+                                if (routed == "pinch" && !pinchMoved &&
+                                    zoomScale <= 1.01f && upMs - pinchStartMs < 320L &&
+                                    Settings.current.twoFingerTap
+                                ) engine.togglePlayPause()
                                 break
                             }
-                            // don't route gestures that a front control is already handling
-                            if (routed == SWIPE_NONE && event.changes.any { it.isConsumed }) continue
-                            if (pressed.size >= 2) {
-                                // pinch — PinchZoomLayout parity
+                            // a front control consumed the stream — stop routing
+                            if (event.changes.any { it.isConsumed } && routed == "tap") {
                                 cancelHold()
-                                if (routed != SWIPE_PINCH) {
-                                    routed = SWIPE_PINCH
-                                    seekHud = null; levelHud = null
-                                    pinchBaseDist = kotlin.math.hypot(
-                                        (pressed[0].position.x - pressed[1].position.x).toDouble(),
-                                        (pressed[0].position.y - pressed[1].position.y).toDouble(),
+                                routed = "idle"
+                                continue
+                            }
+                            if (pressed.size >= 2) {
+                                cancelHold()
+                                if (routed != "pinch") {
+                                    routed = "pinch"
+                                    seekBubble = null
+                                    osd = null
+                                    val a = pressed[0].position
+                                    val b = pressed[1].position
+                                    pinchDist = kotlin.math.hypot(
+                                        (a.x - b.x).toDouble(), (a.y - b.y).toDouble(),
                                     ).toFloat().coerceAtLeast(1f)
                                     pinchBaseScale = zoomScale
-                                    prevCentroid = Offset(
-                                        (pressed[0].position.x + pressed[1].position.x) / 2f,
-                                        (pressed[0].position.y + pressed[1].position.y) / 2f,
-                                    )
+                                    basePan = zoomPan
+                                    prevCentroid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
                                     pinchStartMs = com.arcane.core.store.nowMs()
                                     pinchMoved = false
-                                    pinchStartCentroid = prevCentroid
                                 }
+                                val a = pressed[0].position
+                                val b = pressed[1].position
                                 val d = kotlin.math.hypot(
-                                    (pressed[0].position.x - pressed[1].position.x).toDouble(),
-                                    (pressed[0].position.y - pressed[1].position.y).toDouble(),
+                                    (a.x - b.x).toDouble(), (a.y - b.y).toDouble(),
                                 ).toFloat()
-                                val ratio = (d / pinchBaseDist).coerceIn(0.5f, 2.5f)
-                                val centroid = Offset(
-                                    (pressed[0].position.x + pressed[1].position.x) / 2f,
-                                    (pressed[0].position.y + pressed[1].position.y) / 2f,
-                                )
-                                if (!pinchedSnap && ratio >= PINCH_TRIGGER_RATIO) {
-                                    // snap fill↔fit (animateResizeMode parity) — surface picks the mode up
-                                    engine.zoomMode.value = if (engine.zoomMode.value == "fit") "fill" else "fit"
-                                    pinchedSnap = true
-                                    playerHaptic()
-                                    if (!zoomHintShown) {
-                                        zoomHintShown = true
-                                        toast.show("Pinch to zoom — spread to fill, pinch in to fit")
-                                    }
-                                }
+                                val ratio = (d / pinchDist).coerceIn(0.5f, 2.5f)
+                                val centroid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
                                 if (kotlin.math.hypot(
-                                        (centroid.x - pinchStartCentroid.x).toDouble(),
-                                        (centroid.y - pinchStartCentroid.y).toDouble(),
+                                        (centroid.x - prevCentroid.x).toDouble(),
+                                        (centroid.y - prevCentroid.y).toDouble(),
                                     ) > viewConfig.touchSlop * 2
-                                ) {
-                                    pinchMoved = true
-                                }
-                                val free = (pinchBaseScale * ratio).coerceIn(1f, MAX_ZOOM)
+                                ) pinchMoved = true
+                                val free = (pinchBaseScale * ratio).coerceIn(ZOOM_MIN, ZOOM_MAX)
+                                zoomScale = free
                                 if (free > 1.01f) {
-                                    // pan follows the centroid delta (PinchZoomLayout zoom-around-fingers)
-                                    zoomScale = free
                                     zoomPan = Offset(
-                                        (zoomPan.x + (centroid.x - prevCentroid.x)).coerceIn(
-                                            -(zoomScale - 1f) * size.width / 2f,
-                                            (zoomScale - 1f) * size.width / 2f,
+                                        (basePan.x + (centroid.x - prevCentroid.x)).coerceIn(
+                                            -(free - 1f) * size.width / 2f,
+                                            (free - 1f) * size.width / 2f,
                                         ),
-                                        (zoomPan.y + (centroid.y - prevCentroid.y)).coerceIn(
-                                            -(zoomScale - 1f) * size.height / 2f,
-                                            (zoomScale - 1f) * size.height / 2f,
+                                        (basePan.y + (centroid.y - prevCentroid.y)).coerceIn(
+                                            -(free - 1f) * size.height / 2f,
+                                            (free - 1f) * size.height / 2f,
                                         ),
                                     )
-                                    prevCentroid = centroid
                                 } else {
-                                    zoomScale = 1f
                                     zoomPan = Offset.Zero
-                                    prevCentroid = centroid
                                 }
-                            } else if (pressed.size == 1) {
+                                prevCentroid = centroid
+                                flashChip("${(free * 10).roundToInt() / 10.0}x", 9999L)
+                                // still + short two-pointer session = two-finger tap → pause
+                                // (handled on release below via pinchMoved/pinchStartMs)
+                                continue
+                            }
+                            if (pressed.size == 1) {
                                 val pos = pressed[0].position
-                                lastPos = pos
-                                if (routed == SWIPE_PINCH) {
-                                    // pinch ended — treat as fresh single-pointer gesture
-                                    routed = SWIPE_NONE
-                                    zoomScale = 1f
-                                    zoomPan = Offset.Zero
-                                }
                                 val dx = pos.x - downPos.x
                                 val dy = pos.y - downPos.y
-                                if (routed == SWIPE_NONE && holding2x) {
-                                    // holding — a move kills the hold
-                                    cancelHold()
+                                if (routed == "pinch") {
+                                    // pinch ended down to one finger — do not morph into a drag
+                                    routed = "idle"
+                                    zoomScale = 1f
+                                    zoomPan = Offset.Zero
+                                    fadeFeedback()
+                                    continue
                                 }
-                                if (event.changes.any { it.isConsumed }) continue
-                                if (routed == SWIPE_NONE &&
-                                    (abs(dx) > viewConfig.touchSlop * 2 || abs(dy) > viewConfig.touchSlop * 2)
-                                ) {
-                                    // directionOf parity: 2× slop start, 1.5× axis dominance
-                                    holdJob?.cancel()
-                                    val vertical = abs(dy) > abs(dx) * 1.5f
-                                    routed = when {
-                                        locked -> SWIPE_NONE
-                                        vertical && fullscreen && dy > 0 -> SWIPE_EXIT_FULLSCREEN
-                                        vertical && !fullscreen && dy < 0 && abs(dx) < size.width * 0.25f -> SWIPE_ENTER_FULLSCREEN
-                                        vertical && !fullscreen && dy > 0 && abs(dx) < size.width * 0.25f -> SWIPE_MINIMIZE
-                                        vertical && Settings.current.volBrightGestures && dx > 0 -> SWIPE_VOLUME
-                                        vertical && Settings.current.volBrightGestures -> SWIPE_BRIGHTNESS
-                                        !vertical && Settings.current.swipeSeek -> SWIPE_SEEK
-                                        else -> SWIPE_NONE
-                                    }
-                                    when (routed) {
-                                        SWIPE_SEEK -> {
-                                            scrubbing = false
-                                            seekHud = 0.0 to (state.positionMs / 1000.0)
+                                if (routed == "tap") {
+                                    if (holding2x) cancelHold()
+                                    if (abs(dx) > viewConfig.touchSlop * 2 || abs(dy) > viewConfig.touchSlop * 2) {
+                                        holdJob?.cancel()
+                                        val vertical = abs(dy) > abs(dx) * 1.5f
+                                        // spec zones: left 40% brightness · right 40% volume ·
+                                        // middle = one-finger zoom (edge-zone setting widens the strips)
+                                        val strip = size.width * (Settings.current.edgeZone / 100f).coerceIn(0.3f, 0.5f)
+                                        routed = when {
+                                            vertical && Settings.current.volBrightGestures && pos.x < strip -> "vert"
+                                            vertical && Settings.current.volBrightGestures && pos.x > size.width - strip -> "vert"
+                                            vertical -> "vert"
+                                            !vertical && Settings.current.swipeSeek -> "horiz"
+                                            else -> "idle"
                                         }
-                                        SWIPE_BRIGHTNESS -> levelHud = SWIPE_BRIGHTNESS to ((getSystemBrightness() * 100).roundToInt())
-                                        SWIPE_VOLUME -> levelHud = SWIPE_VOLUME to ((getMediaVolume() * 100).roundToInt())
+                                        if (routed == "vert") {
+                                            if (Settings.current.volBrightGestures && pos.x < size.width * 0.5f) {
+                                                vertKind = "brightness"
+                                                baseBright = runCatching { getSystemBrightness() }.getOrDefault(1f)
+                                                brightnessPct = baseBright
+                                                osd = Triple("brightness", baseBright, 0)
+                                            } else if (Settings.current.volBrightGestures) {
+                                                vertKind = "volume"
+                                                baseVol = runCatching { getMediaVolume() }.getOrDefault(1f)
+                                                osd = Triple("volume", baseVol, 1)
+                                            } else {
+                                                vertKind = "zoom"
+                                                baseZoom = zoomScale
+                                                flashChip("${(zoomScale * 10).roundToInt() / 10.0}x", 900L)
+                                            }
+                                        } else if (routed == "horiz") {
+                                            startMs = state.positionMs / 1000.0
+                                            targetMs = startMs
+                                            seekBubble = 0.0 to startMs
+                                        }
                                     }
                                 }
                                 when (routed) {
-                                    SWIPE_SEEK -> {
-                                        val rangeSec = Settings.current.seekRange.takeIf { it > 0 } ?: 300
-                                        val deltaSec = ((dx / size.width) * rangeSec).toDouble()
-                                        val target = ((state.positionMs / 1000.0) + deltaSec)
-                                            .coerceIn(0.0, if (state.durationMs > 0) state.durationMs / 1000.0 else 36000.0)
-                                        seekHud = deltaSec to target
+                                    "horiz" -> {
+                                        // full-width swipe maps the whole video (spec)
+                                        val durSec = if (state.durationMs > 0) state.durationMs / 1000.0 else 0.0
+                                        targetMs = (startMs + (dx / size.width) * durSec)
+                                            .coerceIn(0.0, if (durSec > 0) durSec else 36000.0)
+                                        seekBubble = (targetMs - startMs) to targetMs
                                     }
-                                    SWIPE_BRIGHTNESS -> {
-                                        val range = size.height * 0.75f
-                                        val pct = ((levelHud?.second ?: 0) + ((-dy / range) * 100).roundToInt()).coerceIn(1, 100)
-                                        setSystemBrightness(pct / 100f)
-                                        levelHud = SWIPE_BRIGHTNESS to pct
+                                    "vert" -> {
+                                        val dv = ((y0 - pos.y) / (size.height * VERT_RANGE)).coerceIn(-1f, 1f)
+                                        when (vertKind) {
+                                            "brightness" -> {
+                                                val b = (baseBright + dv).coerceIn(0.01f, 1f)
+                                                brightnessPct = b
+                                                runCatching { setSystemBrightness(b) }
+                                                osd = Triple("brightness", b, 0)
+                                            }
+                                            "volume" -> {
+                                                val v = (baseVol + dv).coerceIn(0f, 1f)
+                                                runCatching { setMediaVolume(v) }
+                                                osd = Triple("volume", v, 1)
+                                            }
+                                            else -> {
+                                                // middle vertical drag = one-finger zoom (spec)
+                                                val z = (baseZoom + dv * ZOOM_DRAG_GAIN).coerceIn(ZOOM_MIN, ZOOM_MAX)
+                                                zoomScale = z
+                                                if (z <= 1.01f) zoomPan = Offset.Zero
+                                                flashChip("${(z * 10).roundToInt() / 10.0}x", 900L)
+                                            }
+                                        }
                                     }
-                                    SWIPE_VOLUME -> {
-                                        val range = size.height * 0.75f
-                                        val pct = ((levelHud?.second ?: 0) + ((-dy / range) * 100).roundToInt()).coerceIn(0, 100)
-                                        setMediaVolume(pct / 100f)
-                                        levelHud = SWIPE_VOLUME to pct
-                                    }
-                                    SWIPE_MINIMIZE -> minimizedDy = dy
-                                    SWIPE_ENTER_FULLSCREEN -> fsDy = dy
-                                    SWIPE_EXIT_FULLSCREEN -> fsDy = dy
                                 }
                             }
                         }
@@ -766,1080 +847,443 @@ fun ArcanePlayer(
             // the video area; front controls (buttons, seek bar) consume first
         }
 
-        // ---------- controls overlay ----------
-        Box(Modifier.fillMaxSize().alpha(if (locked) 0f else 1f)) {
-            // scrims — mobile_player_top_scrim / bottom_scrim drawables
-            // ("remove dimming" setting turns both off — ytkace parity)
-            if (!Settings.current.removeDimming) {
-                Box(
-                    Modifier.fillMaxWidth().height(112.dp).align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color(0xA6000000), Color.Transparent))),
-                )
-                Box(
-                    Modifier.fillMaxWidth().height(128.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA6000000)))),
-                )
-            }
+        /* ================= CONTROLS + OVERLAYS (spec) ================= */
+        val controlsAlpha by animateFloatAsState(
+            targetValue = if (controlsVisible) 1f else 0f,
+            animationSpec = tween(if (controlsVisible) FADE_IN_MS else FADE_OUT_MS),
+            label = "controlsAlpha",
+        )
+        val landscape = fullscreen && rotatedFullscreen
 
-            /* ---- TOP BAR ---- */
-            // ytplayer reference: the landscape fullscreen shows title + channel
-            // on the LEFT and the SAME top cluster as the portrait player on
-            // the right — autoplay pill, cast, CC, gear. The portrait/inline
-            // layout shows ONLY the down arrow (opens the PiP floating window;
-            // inside fullscreen it collapses back) plus that same cluster — no
-            // title row, no headphones icon (reference portrait overlay).
-            if (fullscreen && rotatedFullscreen) {
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 63.dp, top = 8.dp, end = 62.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            host.title(),
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 17.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            host.episodeLabel(),
-                            color = YT_TEXT2,
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 1.dp),
-                        )
-                    }
-                    AutoplayPillButton(44.dp) {
-                        Settings.update { it.copy(autoplayNext = !Settings.current.autoplayNext) }
-                        toast.show(if (Settings.current.autoplayNext) "Autoplay is on" else "Autoplay is off")
-                    }
-                    PlayerIconButton("cast", "Cast", Modifier.size(44.dp)) { castOpen = true }
-                    PlayerIconButton("cc", "Captions", Modifier.size(44.dp)) { menu = "captions" }
-                    PlayerIconButton("settings", "Player settings", Modifier.size(44.dp)) { menu = "root" }
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = 8.dp, start = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Down arrow (reference IMG_6414): opens the PiP floating
-                    // window; inside the portrait fullscreen it collapses back.
-                    PlayerIconButton("chevron-down", if (fullscreen) "Exit fullscreen" else "Open Picture-in-Picture", Modifier.width(41.dp)) {
-                        if (fullscreen) exitFullscreen() else minimizeToMiniplayer()
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // top-right cluster per reference IMG_6440/IMG_6442:
-                    // autoplay pill (39x24 stadium), cast, CC, gear — 41dp targets
-                    AutoplayPillButton(42.dp) {
-                        Settings.update { it.copy(autoplayNext = !Settings.current.autoplayNext) }
-                        toast.show(if (Settings.current.autoplayNext) "Autoplay is on" else "Autoplay is off")
-                    }
-                    PlayerIconButton("cast", "Cast", Modifier.size(41.dp)) { castOpen = true }
-                    PlayerIconButton("cc", "Captions", Modifier.size(41.dp)) { menu = "captions" }
-                    PlayerIconButton("settings", "Player settings", Modifier.size(41.dp)) { menu = "root" }
-                }
-            }
-
-            /* ---- CENTER TRANSPORT: previous chapter / play-pause / next chapter ---- */
-            // ytplayer reference: 40dp side circles + 52dp center circle on
-            // rgba(0,0,0,0.5), 44dp apart, stepping CHAPTERS (not episodes).
-            // HIDDEN while the "Playing next in" countdown card is up: the
-            // reference shows ONLY the card in that state.
-            if (!locked && !upNext) {
-                val prevEnabled = !(currentChapter === playerChapters.firstOrNull() && posSecNow < (playerChapters.firstOrNull()?.startSec ?: 0.0) + 5.0)
-                Row(
-                    Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(44.dp),
-                ) {
-                    // Reference IMG_6440: prev dims (and no-ops) while the video
-                    // sits within the first seconds of the first chapter.
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(CENTER_BG)
-                            .clickable(enabled = prevEnabled) { stepChapter(-1) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WebIcon("previous", size = 26.dp, color = Color.White.copy(alpha = if (prevEnabled) 1f else 0.45f), filled = true)
-                    }
-                    Box(
-                        Modifier.size(52.dp).clip(CircleShape).background(CENTER_BG)
-                            .clickable { engine.togglePlayPause() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            state.buffering && state.playing -> CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(30.dp),
-                            )
-                            state.ended -> WebIcon("refresh", size = 30.dp, color = Color.White, filled = true)
-                            else -> WebIcon(
-                                if (state.playing) "pause" else "play",
-                                size = 34.dp, color = Color.White, filled = true,
-                            )
-                        }
-                    }
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(CENTER_BG)
-                            .clickable { stepChapter(1) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WebIcon("next", size = 26.dp, color = Color.White, filled = true)
-                    }
-                }
-            }
-
-            /* ---- BUFFERING / REPLAY ---- */
-            if (state.buffering && !state.ended) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier.align(Alignment.Center).size(46.dp),
-                )
-            }
-
-            /* ---- SKIP INTRO / OUTRO ---- */
-            if (showSkipIntro || showSkipOutro) {
-                Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 64.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (showSkipIntro) SkipPill("Skip intro") { introWin?.let { engine.seekTo(it.second * 1000) } }
-                    if (showSkipOutro) SkipPill("Skip ending") { outroWin.let { engine.seekTo(it.second * 1000) } }
-                }
-            }
-
-            /* ---- UP NEXT CARD ---- */
-            if (showUpNext) {
-                UpNextCard(
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
-                    secondsLeft = countdownSec,
-                    autoplay = Settings.current.autoplayNext,
-                    onToggleAutoplay = { Settings.update { it.copy(autoplayNext = !it.autoplayNext) } },
-                    onCancel = { upNext = false },
-                    onPlayNow = { upNext = false; host.onNextEpisode() },
-                    nextLabel = "EP ${(host.epNumber() + 1).coerceAtMost(if (host.totalEps() > 0) host.totalEps() else host.epNumber() + 1)}",
-                )
-            }
-
-            /* ---- PLAYER TIME BAR — ytplayer reference Seekbar ----
-               Red played line + thumb ONLY while the controls are on (or a
-               scrub is live); hidden state = a thin two-tone PROGRESS line —
-               watched portion white, rest dimmed — with chapter gaps in both
-               states. Pinned to the very bottom edge of the player. */
-            PlayerTimeBar(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                bufferedMs = state.bufferedMs,
-                shown = (controlsVisible && !locked) || scrubbing,
-                chapterStarts = playerChapters.drop(1).map { (it.startSec / maxOf(1.0, state.durationMs / 1000.0)).toFloat().coerceIn(0f, 1f) },
-                scrubbing = scrubbing,
-                scrubFrac = scrubFrac,
-                markers = if (Settings.current.sponsorBlock && Settings.current.sbMarkers) {
-                    sbSegments.mapNotNull { seg ->
-                        if (state.durationMs <= 0L) return@mapNotNull null
-                        Triple(
-                            (seg.startSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
-                            (seg.endSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
-                            Color(SponsorBlockApi.categoryColor(seg.category)),
-                        )
-                    }
-                } else emptyList(),
-                onScrubStart = { scrubbing = true; controlsVisible = true },
-                onScrub = { scrubFrac = it },
-                onScrubEnd = {
-                    scrubbing = false
-                    if (state.durationMs > 0) engine.seekTo((it * state.durationMs).toLong())
-                },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            )
-
-            /* ---- BOTTOM ROWS — ytplayer reference geometry ---- */
-            if (controlsVisible && !locked) {
-                if (fullscreen && rotatedFullscreen) {
-                    // LANDSCAPE FULLSCREEN (reference IMG_6443/IMG_6450):
-                    // pill row raised at bottom 77 with the exit circle, and the
-                    // action pill at bottom 12 + the "More videos" chip.
-                    Row(
-                        Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                            .padding(start = 70.dp, end = 68.dp, bottom = 77.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TimePill(state.positionMs, state.durationMs)
-                        ChapterPill(chapterName) { toast.show("Chapters — $chapterName") }
-                        Spacer(Modifier.weight(1f))
-                        // Exit-fullscreen circle at the row's right end: dark
-                        // 29dp circle, white arrows (reference IMG_6443/6450).
-                        Box(
-                            Modifier.size(48.dp).clickable { exitFullscreen() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                WebIcon("full-screen-exit", size = 16.dp, color = Color.White, filled = true)
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                            .padding(start = 74.dp, end = 70.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Bottom action pill: like · dislike · comment · save ·
-                        // share · clip · more inside ONE rounded pill (40dp tall).
-                        Row(
-                            Modifier.clip(RoundedCornerShape(20.dp))
-                                .background(Color(0x80000000))
-                                .padding(horizontal = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PlayerActionIcon("thumbs-up", host.likedState() == "liked") { host.onLikeToggle() }
-                            PlayerActionIcon("thumbs-down", host.likedState() == "disliked") { host.onDislikeToggle() }
-                            PlayerActionIcon("message-square-text", false) { host.onCommentsClick() }
-                            PlayerActionIcon("bookmark", false) { host.onSaveToList() }
-                            PlayerActionIcon("share-2", false) { host.onShareClick() }
-                            PlayerActionIcon("clip", false) { toast.show("Clip is not available yet") }
-                            PlayerActionIcon("more-vertical", false) { menu = "root" }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        // "More videos" chip (reference bottom-right): translucent
-                        // stadium — opens the next episode.
-                        Box(
-                            Modifier.clip(RoundedCornerShape(100.dp))
-                                .background(Color(0x80000000))
-                                .clickable { host.onNextEpisode() }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("More videos", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                } else {
-                    // PORTRAIT / INLINE (reference IMG_6480): the pill row hugs
-                    // the thin progress line at the very bottom edge; TWO
-                    // fullscreen entries — expand = portrait fullscreen,
-                    // corners = landscape fullscreen, always the LAST icon.
-                    Row(
-                        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TimePill(state.positionMs, state.durationMs)
-                        ChapterPill(chapterName) { toast.show("Chapters — $chapterName") }
-                        Spacer(Modifier.weight(1f))
-                        // Portrait fullscreen entry: expand arrows inside the
-                        // dark 29dp circle (48dp touch target like the
-                        // reference IconBtn); inside the portrait fullscreen
-                        // it collapses back.
-                        Box(
-                            Modifier.size(48.dp).clickable {
-                                if (fullscreen && !rotatedFullscreen) exitFullscreen() else enterFullscreenPortrait()
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                WebIcon(
-                                    if (fullscreen && !rotatedFullscreen) "full-screen-exit" else "full-screen-expand",
-                                    size = 17.dp, color = Color.White, filled = true,
-                                )
-                            }
-                        }
-                        // Landscape fullscreen entry (corners) — always LAST.
-                        // Hidden inside the portrait fullscreen of a vertical
-                        // episode (it would be a no-op there).
-                        if (!(fullscreen && !rotatedFullscreen && mediaPortrait)) {
-                            Box(
-                                Modifier.size(48.dp).clickable {
-                                    if (fullscreen && rotatedFullscreen) exitFullscreen() else enterFullscreenLandscape()
-                                },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    WebIcon("full-screen", size = 17.dp, color = Color.White, filled = true)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            /* ---- CAPTION OVERLAY (both engines feed engine.activeCues) ---- */
-            // ytplayer reference offsets: caption box bottom sits ~46pt above
-            // the player bottom in the portrait player (~40dp), ~60dp in the
-            // portrait fullscreen and ~115dp in the landscape fullscreen.
-            if (activeCues.isNotEmpty()) {
-                val captionBottom = when {
-                    fullscreen && rotatedFullscreen -> 115.dp
-                    fullscreen -> 60.dp
-                    else -> 40.dp
-                }
-                Column(
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(start = 24.dp, end = 24.dp, bottom = captionBottom),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    activeCues.forEach { cue ->
-                        Text(
-                            cue.text,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            lineHeight = 20.sp,
-                            textAlign = TextAlign.Center,
-                            style = androidx.compose.ui.text.TextStyle(
-                                shadow = androidx.compose.ui.graphics.Shadow(
-                                    color = Color.Black.copy(alpha = 0.9f),
-                                    offset = Offset(1f, 1f),
-                                    blurRadius = 3f,
-                                ),
-                            ),
-                            modifier = Modifier.padding(vertical = 1.dp),
-                        )
-                    }
-                }
-            }
-
-            /* ---- DTAP RIPPLES (YouTubeOverlay parity) ---- */
-            ripples.forEach { ripple ->
-                val age = com.arcane.core.store.nowMs() - ripple.at
-                if (age < 700) {
-                    DtapRippleView(
-                        forward = ripple.forward,
-                        seconds = ripple.sec,
-                        appearAtFraction = if (ripple.forward) 0.72f else 0.28f,
-                        alpha = (1f - age / 700f).coerceIn(0f, 1f),
-                        modifier = Modifier.align(Alignment.CenterStart).fillMaxSize(),
-                    )
-                }
-            }
-            LaunchedEffect(ripples.size) {
-                if (ripples.isNotEmpty()) {
-                    delay(750)
-                    ripples = ripples.drop(1)
-                }
-            }
-
-            /* ---- HOLD 2x PILL ---- */
-            if (holding2x) {
-                GlassPillLabel("2x", Modifier.align(Alignment.TopCenter).padding(top = 56.dp))
-            }
-
-            /* ---- LEVEL PILL (brightness / volume) ---- */
-            levelHud?.let { (kind, pct) ->
-                Row(
-                    Modifier.align(Alignment.Center).clip(RoundedCornerShape(100.dp))
-                        .background(Color(0xB3000000))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    WebIcon(
-                        if (kind == SWIPE_BRIGHTNESS) "sun" else if (pct == 0) "volume-x" else "volume-2",
-                        size = 18.dp, color = Color.White,
-                    )
-                    Text("$pct%", color = Color.White, fontSize = 13.sp)
-                }
-            }
-
-            /* ---- MANUAL SPONSOR-SKIP PILL (SponsorBlock manual mode) ---- */
-            if (sbManualPill != null && !locked) {
-                val seg = sbManualPill!!
-                Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 64.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SkipPill("Skip ${SponsorBlockApi.categoryLabel(seg.category)}") {
-                        engine.seekTo((seg.endSec * 1000).toLong())
-                        if (Settings.current.sbSkipNotice) toast.show("Skipped ${SponsorBlockApi.categoryLabel(seg.category)}")
-                        if (Settings.current.sbSkipSound) com.arcane.player.playSkipSound()
-                    }
-                }
-            }
-
-            /* ---- SLEEP TIMER PILL ---- */
-            if (SleepTimer.active || SleepTimer.waitingForEpisodeEnd) {
-                GlassPillLabel(
-                    if (SleepTimer.waitingForEpisodeEnd) "Sleeping at episode end"
-                    else "Sleeping in ${SleepTimer.remainingLabel()}",
-                    Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
-                )
-            }
-
-            /* ---- SEEK HUD (horizontal swipe) ---- */
-            seekHud?.let { (deltaSec, targetSec) ->
-                GlassPillLabel(
-                    "${if (deltaSec >= 0) "+" else ""}${deltaSec.roundToInt()}s · ${formatTime((targetSec * 1000).toLong())}",
-                    Modifier.align(Alignment.TopCenter).padding(top = 56.dp),
-                )
-            }
-
-            /* ---- LOCK OVERLAY ---- */
-            if (locked) {
-                Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart)
-                            .padding(start = 12.dp, bottom = 90.dp)
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(Color(0xB3000000))
-                            .clickable {
-                                locked = false
-                                controlsVisible = true
-                                toast.show("Screen unlocked")
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WebIcon("lock-open", size = 16.dp, color = Color.White)
-                            Text("Unlock", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            }
-        }
-
-        /* ---------------- player settings panel (ytplayer reference) ---------------- */
-        // The settings panel shows in the MIDDLE of the screen (landscape:
-        // above the bottom edge; portrait fullscreen: centered) and closes on
-        // an outside press — same in normal mode (reference spec).
-        if (menu != null) {
-            val activeServer = host.servers().firstOrNull { it.id == host.serverId() }
-            val laneLabel = when (activeServer?.audio) {
-                "dub" -> "Dub"
-                "hardsub" -> "Hardsub"
-                "sub" -> "Sub"
-                else -> when (host.audioLang()) {
-                    "dub" -> "Dub"
-                    "hardsub" -> "Hardsub"
-                    else -> "Sub"
-                }
-            }
-            val resList = state.qualities.filter { it != "auto" }
-                .sortedByDescending { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
-            val qualityMax = resList.firstOrNull()?.filter { c -> c.isDigit() }?.toIntOrNull()
-            val qualityValue = if (state.quality == "auto") {
-                if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto"
-            } else state.quality
-            val epN = host.epNumber()
-            val totalE = host.totalEps()
-            val pipSupported = isPipSupported()
-            PlayerSettingsPanel(
-                centered = !(fullscreen && rotatedFullscreen),
-                raiseAboveBottom = fullscreen && rotatedFullscreen,
-                onDismiss = { menu = null },
+        /* ---- caption overlay (both engines feed activeCues) ---- */
+        if (activeCues.isNotEmpty() && !state.ended) {
+            val fs = when (Settings.current.captionSize) {
+                "small" -> 12; "large" -> 17; else -> 14
+            }.sp
+            Column(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(start = 24.dp, end = 24.dp, bottom = if (landscape) 88.dp else 64.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                when (menu) {
-                    "servers" -> {
-                        SheetTitle("Servers", onClose = { menu = "root" })
-                        SheetCheckRow("Auto (best available)", host.serverId().isEmpty()) {
-                            host.onPickServer(""); menu = null
-                        }
-                        host.servers().forEach { s ->
-                            SheetCheckRow("${s.group} · ${s.label}", host.serverId() == s.id) {
-                                host.onPickServer(s.id); menu = null
-                            }
-                        }
-                        if (host.serversLoading()) {
-                            Text("Resolving more servers…", color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-                        }
-                    }
-                    "audio" -> {
-                        SheetTitle("Audio track", onClose = { menu = "root" })
-                        val anySub = host.servers().any { it.audio == "sub" }
-                        val anyHard = host.servers().any { it.audio == "hardsub" }
-                        val anyDub = host.servers().any { it.audio == "dub" }
-                        SheetCheckRow("Sub (Japanese)", laneLabel == "Sub", enabled = anySub) {
-                            host.onAudioPick("sub"); menu = null
-                        }
-                        SheetCheckRow(
-                            "Hardsub (Japanese)", laneLabel == "Hardsub", enabled = anyHard,
-                            note = if (anyHard) null else "Not found for this episode",
-                        ) { host.onAudioPick("hardsub"); menu = null }
-                        SheetCheckRow(
-                            "Dub (English)", laneLabel == "Dub", enabled = anyDub,
-                            note = if (anyDub) null else "Not found for this episode",
-                        ) { host.onAudioPick("dub"); menu = null }
-                        Text(
-                            "Switching moves to a server that carries the chosen audio and keeps your position.",
-                            color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
-                    }
-                    "queue" -> {
-                        SheetTitle("Play queue", onClose = { menu = "root" })
-                        val cur = PlayQueue.current.value
-                        if (cur != null) {
-                            Text(
-                                "Now playing — ${cur.title} · ${cur.epLabel}",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            )
-                        }
-                        // queue actions — shuffle / loop / clear (ytkace parity)
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            QueueChip("shuffle", "Shuffle", PlayQueue.shuffled.value) {
-                                PlayQueue.toggleShuffle()
-                                toast.show(if (PlayQueue.shuffled.value) "Queue shuffled" else "Queue in order")
-                            }
-                            QueueChip("rotate-cw", "Loop", PlayQueue.loopMode.value != "off") {
-                                val next = when (PlayQueue.loopMode.value) { "off" -> "all"; "all" -> "one"; else -> "off" }
-                                PlayQueue.setLoop(next)
-                                toast.show(
-                                    when (next) { "all" -> "Loop queue"; "one" -> "Loop this episode"; else -> "Loop off" },
-                                )
-                            }
-                            QueueChip("trash-2", "Clear", false) {
-                                PlayQueue.clear()
-                                toast.show("Queue cleared")
-                            }
-                        }
-                        val queued = PlayQueue.effectiveOrder()
-                        if (queued.isEmpty()) {
-                            Text(
-                                "Queue is empty — use Play next / Play last from any episode.",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        }
-                        queued.forEachIndexed { i, item ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable {
-                                    PlayQueue.playById(item.id)
-                                    host.onPlayFromQueue(item.mediaId, item.episode)
-                                    menu = null
-                                }.padding(horizontal = 20.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                WebIcon("play", size = 14.dp, color = LocalArcaneColors.current.text2)
-                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                    Text(item.title, color = LocalArcaneColors.current.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.epLabel, color = LocalArcaneColors.current.text2, fontSize = 11.sp)
-                                }
-                                Box(Modifier.size(34.dp).clickable { PlayQueue.move(item.id, i - 1) }, contentAlignment = Alignment.Center) {
-                                    WebIcon("chevron-up", size = 16.dp, color = LocalArcaneColors.current.text2)
-                                }
-                                Box(Modifier.size(34.dp).clickable { PlayQueue.move(item.id, i + 1) }, contentAlignment = Alignment.Center) {
-                                    WebIcon("chevron-down", size = 16.dp, color = LocalArcaneColors.current.text2)
-                                }
-                                Box(Modifier.size(34.dp).clickable { PlayQueue.remove(item.id) }, contentAlignment = Alignment.Center) {
-                                    WebIcon("x", size = 16.dp, color = LocalArcaneColors.current.text2)
-                                }
-                            }
-                        }
-                        // next episodes of the playing series (existing behavior)
-                        if (totalE > 0 && epN in 1 until totalE) {
-                            Text(
-                                "More from this series",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                            ((epN + 1)..minOf(totalE, epN + 10)).forEach { n ->
-                                SheetCheckRow("Episode $n", false) { host.onGoEp(n); menu = null }
-                            }
-                        }
-                    }
-                    "sleep" -> {
-                        SheetTitle("Sleep timer", onClose = { menu = "root" })
-                        listOf(5, 10, 15, 30, 45, 60).forEach { m ->
-                            val armed = SleepTimer.active && !SleepTimer.waitingForEpisodeEnd && Settings.current.sleepTimerMin == m
-                            SheetCheckRow("$m minutes", armed) {
-                                Settings.update { it.copy(sleepTimerMin = m, sleepAtEpisodeEnd = false) }
-                                SleepTimer.start(m, false) {
-                                    engine.pause()
-                                    toast.show("Sleep timer — playback paused")
-                                }
-                                menu = null
-                                toast.show("Sleep timer set — $m minutes")
-                            }
-                        }
-                        SheetToggleRow("clock", "Sleep at the end of this episode", Settings.current.sleepAtEpisodeEnd || SleepTimer.waitingForEpisodeEnd) {
-                            val on = !Settings.current.sleepAtEpisodeEnd
-                            Settings.update { it.copy(sleepAtEpisodeEnd = on) }
-                            if (on) {
-                                SleepTimer.start(0, true) {
-                                    engine.pause()
-                                    toast.show("Sleep timer — playback paused")
-                                }
-                                toast.show("Will pause at the end of this episode")
-                            } else {
-                                SleepTimer.cancel()
-                                toast.show("Sleep timer canceled")
-                            }
-                        }
-                        if (SleepTimer.active || SleepTimer.waitingForEpisodeEnd) {
-                            SheetCheckRow("Turn off sleep timer", false) {
-                                SleepTimer.cancel()
-                                toast.show("Sleep timer off")
-                                menu = null
-                            }
-                        }
-                    }
-                    "stopat" -> {
-                        SheetTitle("Playback end time", onClose = { menu = "root" })
-                        SheetCheckRow(
-                            "Off",
-                            Settings.current.stopAtSec <= 0.0,
-                        ) {
-                            Settings.update { it.copy(stopAtSec = -1.0) }
-                            toast.show("Playback end time off")
-                            menu = null
-                        }
-                        if (state.durationMs > 0) {
-                            SheetCheckRow(
-                                "Stop at ${formatTime(state.positionMs)} (current position)",
-                                abs(Settings.current.stopAtSec - state.positionMs / 1000.0) < 0.5,
-                            ) {
-                                Settings.update { it.copy(stopAtSec = state.positionMs / 1000.0) }
-                                toast.show("Playback will stop at ${formatTime(state.positionMs)}")
-                                menu = null
-                            }
-                        }
-                        Text(
-                            "Playback pauses here every time — handy for falling asleep to an episode.",
-                            color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
-                    }
-                    "sponsorblock" -> {
-                        SheetTitle("SponsorBlock", onClose = { menu = "root" })
-                        if (host.videoId().isEmpty()) {
-                            Text(
-                                "This content has no community segments. The provider's intro/outro windows still auto-skip under the same rules.",
-                                color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            )
-                        } else {
-                            Text(
-                                "${sbSegments.size} community segment(s) for this video.",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                            )
-                        }
-                        SheetToggleRow("fast-forward", "Skip segments automatically", Settings.current.sbAutoSkip) {
-                            Settings.update { it.copy(sbAutoSkip = !it.sbAutoSkip) }
-                        }
-                        SheetToggleRow("sparkles", "Show skip notices", Settings.current.sbSkipNotice) {
-                            Settings.update { it.copy(sbSkipNotice = !it.sbSkipNotice) }
-                        }
-                        SheetToggleRow("volume-2", "Skip sound", Settings.current.sbSkipSound) {
-                            Settings.update { it.copy(sbSkipSound = !it.sbSkipSound) }
-                        }
-                        SheetToggleRow("eye", "Progress markers", Settings.current.sbMarkers) {
-                            Settings.update { it.copy(sbMarkers = !it.sbMarkers) }
-                        }
-                        Text(
-                            "Categories",
-                            color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                        )
-                        SponsorBlockApi.CATEGORIES.take(8).forEach { c ->
-                            val on = c.key in Settings.current.sbCategories
-                            SheetCheckRow(SponsorBlockApi.categoryLabel(c.key), on) {
-                                val cur = Settings.current.sbCategories
-                                Settings.update {
-                                    it.copy(sbCategories = if (on) cur - c.key else cur + c.key)
-                                }
-                                sponsor.bind(if (Settings.current.sponsorBlock) host.videoId() else "", Settings.current.sbCategories)
-                            }
-                        }
-                        if (host.videoId().isNotEmpty()) {
-                            if (reportStartSec == null) {
-                                SheetRow("plus", "Report a segment", "Start here (${formatTime(state.positionMs)})") {
-                                    reportStartSec = state.positionMs / 1000.0
-                                    toast.show("Start set — seek to the segment end and pick a category")
-                                }
-                            } else {
-                                Text(
-                                    "Segment starts at ${formatTime((reportStartSec!! * 1000).toLong())} — pick the category that ends here (${formatTime(state.positionMs)}):",
-                                    color = LocalArcaneColors.current.text, fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                                )
-                                SponsorBlockApi.CATEGORIES.take(8).forEach { c ->
-                                    SheetCheckRow(c.label, false) {
-                                        val s = reportStartSec ?: return@SheetCheckRow
-                                        val e = state.positionMs / 1000.0
-                                        scope.launch {
-                                            SponsorBlockApi.submit(host.videoId(), c.key, s, e)
-                                            toast.show("Segment submitted to SponsorBlock")
-                                        }
-                                        reportStartSec = null
-                                        menu = null
-                                    }
-                                }
-                                SheetRow("x", "Cancel report", "") {
-                                    reportStartSec = null
-                                }
-                            }
-                        }
-                    }
-                    "transcript" -> {
-                        SheetTitle("Transcript", onClose = { menu = "captions" })
-                        val trackUrl = host.subtitleUrlFor(state.selectedSubtitle)
-                        LaunchedEffect(state.selectedSubtitle) {
-                            if (trackUrl == null) {
-                                transcript = null
-                                return@LaunchedEffect
-                            }
-                            transcriptLoading = true
-                            transcript = Transcripts.load(trackUrl)
-                            transcriptLoading = false
-                        }
-                        if (state.selectedSubtitle == "off" || trackUrl == null) {
-                            Text(
-                                "Turn captions on to load the transcript.",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        } else if (transcriptLoading) {
-                            Text(
-                                "Loading transcript…",
-                                color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        } else {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                PillSmall("Copy all") {
-                                    transcript?.let {
-                                        com.arcane.player.copyToClipboard("Transcript", Transcripts.asText(it))
-                                        toast.show("Transcript copied")
-                                    }
-                                }
-                                PillSmall("Share") {
-                                    transcript?.let {
-                                        com.arcane.player.shareText(
-                                            host.title(),
-                                            "Transcript — ${host.title()}\n" + Transcripts.asText(it),
-                                        )
-                                    }
-                                }
-                            }
-                            val lines = transcript.orEmpty()
-                            if (lines.isEmpty()) {
-                                Text(
-                                    "No transcript lines found for this track.",
-                                    color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                )
-                            }
-                            lines.forEach { line ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        engine.seekTo((line.startSec * 1000).toLong())
-                                        menu = null
-                                    }.padding(horizontal = 20.dp, vertical = 6.dp),
-                                ) {
-                                    Text(
-                                        Transcripts.formatStamp(line.startSec),
-                                        color = LocalArcaneColors.current.brand,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.width(52.dp),
-                                    )
-                                    Text(
-                                        line.text,
-                                        color = LocalArcaneColors.current.text,
-                                        fontSize = 13.sp, lineHeight = 17.sp,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    "speed" -> {
-                        SheetTitle("Playback speed", onClose = { menu = "root" })
-                        listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
-                            SheetCheckRow(speedLabel(s), abs(state.speed - s) < 0.01f) {
-                                engine.setSpeed(s); Settings.update { it.copy(defaultSpeed = s) }
-                            }
-                        }
-                        // fine slider — meTube addFineSpeed (0.25–4, 0.01 steps, −/+ steppers)
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("−", color = LocalArcaneColors.current.text, fontSize = 20.sp, modifier = Modifier
-                                .clickable { engine.setSpeed((state.speed - 0.01f).coerceIn(0.25f, 4f)) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp))
-                            Slider(
-                                value = state.speed.coerceIn(0.25f, 4f),
-                                onValueChange = { engine.setSpeed((it).coerceIn(0.25f, 4f)) },
-                                valueRange = 0.25f..4f,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text("+", color = LocalArcaneColors.current.text, fontSize = 20.sp, modifier = Modifier
-                                .clickable { engine.setSpeed((state.speed + 0.01f).coerceIn(0.25f, 4f)) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp))
-                        }
-                        Text(
-                            "Fine speed ${speedLabel(state.speed)}",
-                            color = LocalArcaneColors.current.text2, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                        )
-                    }
-                    "quality" -> {
-                        SheetTitle("Quality for current video", onClose = { menu = "root" })
-                        SheetQualityRow(
-                            title = "Auto (recommended)",
-                            note = "Adjusts to give you the best experience for your conditions",
-                            selected = state.quality == "auto",
-                        ) { engine.setQuality("auto"); menu = null }
-                        SheetQualityRow(
-                            title = "Higher picture quality",
-                            note = "Uses more data",
-                            selected = state.quality == resList.firstOrNull(),
-                        ) { resList.firstOrNull()?.let { engine.setQuality(it) }; menu = null }
-                        SheetQualityRow(
-                            title = "Data saver",
-                            note = "Lower picture quality",
-                            selected = state.quality == resList.lastOrNull(),
-                        ) { resList.lastOrNull()?.let { engine.setQuality(it) }; menu = null }
-                        resList.forEach { q ->
-                            SheetCheckRow(q, state.quality == q) { engine.setQuality(q); menu = null }
-                        }
-                        Text(
-                            "This selection only applies to the current video. For all videos, go to You → Settings → Player.",
-                            color = LocalArcaneColors.current.text2.copy(alpha = 0.7f), fontSize = 11.sp, lineHeight = 14.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
-                    }
-                    "captions" -> {
-                        SheetTitle("Captions", onClose = { menu = "root" })
-                        val tracks = state.subtitleTracks.filter { it != "off" }
-                        if (tracks.isEmpty()) {
-                            Text(
-                                "No subtitle tracks on this server — switch servers to get subs.",
-                                color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                            )
-                        }
-                        SheetCheckRow("Off", state.selectedSubtitle == "off") { engine.selectSubtitle("off"); menu = null }
-                        tracks.forEach { t ->
-                            SheetCheckRow(t, state.selectedSubtitle == t) { engine.selectSubtitle(t); menu = null }
-                        }
-                        if (Settings.current.transcriptEnabled && state.selectedSubtitle != "off") {
-                            SheetRow("file-json", "Transcript", "Copy or share the caption text") {
-                                menu = "transcript"
-                            }
-                        }
-                        SheetRow("settings", "Style", "Size, font, outline") {
-                            host.onOpenSubtitleStyle()
-                            menu = null
-                        }
-                    }
-                    else -> {
-                        // meTube gear sheet (openPlayerMenu): quality / audio / subtitles / speed /
-                        // server / autoplay / loop / zoom / pip / ambient / lock / download / queue
-                        if (host.servers().isNotEmpty()) {
-                            SheetRow("antenna", "Server", activeServer?.label?.takeIf { it.isNotBlank() } ?: "Auto") { menu = "servers" }
-                        }
-                        SheetRow("settings", "Quality", qualityValue) { menu = "quality" }
-                        SheetRow("languages", "Audio track", laneLabel) { menu = "audio" }
-                        val subsAvailable = state.subtitleTracks.any { it != "off" }
-                        SheetRow(
-                            "subtitles", "Captions",
-                            if (subsAvailable) (if (state.selectedSubtitle != "off") "On" else "Off") else "None on this server",
-                        ) { menu = "captions" }
-                        // Playback speed / Quality rows — always present like the
-                        // reference root menu (Servers, Audio, Subs, Speed, Quality,
-                        // Queue, Loop)
-                        SheetRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
-                        if (Settings.current.sleepRow) {
-                            SheetRow(
-                                "clock", "Sleep timer",
-                                when {
-                                    SleepTimer.waitingForEpisodeEnd -> "At episode end"
-                                    SleepTimer.active -> "In ${SleepTimer.remainingLabel()}"
-                                    else -> "Off"
-                                },
-                            ) { menu = "sleep" }
-                        }
-                        SheetRow(
-                            "clock", "Playback end time",
-                            if (Settings.current.stopAtSec > 0.0) formatTime((Settings.current.stopAtSec * 1000).toLong()) else "Off",
-                        ) { menu = "stopat" }
-                        SheetRow(
-                            "shield", "SponsorBlock",
-                            if (!Settings.current.sponsorBlock) "Off"
-                            else "${sbSegments.size} segments",
-                        ) { menu = "sponsorblock" }
-                        SheetRow("list-video", "Episodes", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
-                        SheetToggleRow("sparkles", "Autoplay next episode", Settings.current.autoplayNext) {
-                            Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
-                            toast.show(if (Settings.current.autoplayNext) "Autoplay on" else "Autoplay off")
-                        }
-                        if (Settings.current.loopRow) {
-                            SheetToggleRow("rotate-cw", "Loop episode", state.loop) { engine.setLoop(!state.loop) }
-                        }
-                        SheetToggleRow("sun", "Ambient", Settings.current.ambientMode) {
-                            Settings.update { it.copy(ambientMode = !it.ambientMode) }
-                            toast.show(if (Settings.current.ambientMode) "Ambient on" else "Ambient off")
-                        }
-                        SheetToggleRow("eye", "Keep controls visible", Settings.current.keepControlsVisible) {
-                            Settings.update { it.copy(keepControlsVisible = !it.keepControlsVisible) }
-                            if (Settings.current.keepControlsVisible) controlsVisible = true
-                        }
-                        SheetToggleRow("eye-off", "Remove dimming", Settings.current.removeDimming) {
-                            Settings.update { it.copy(removeDimming = !it.removeDimming) }
-                        }
-                        if (pipSupported && Settings.current.pipRow) {
-                            SheetRow("pip", "Pop-up player (PiP)", "Watch in a small window") {
-                                menu = null
-                                val ok = tryEnterPip()
-                                if (ok) host.onPipEntered()
-                            }
-                        }
-                        SheetRow("lock", "Lock screen", if (locked) "On" else "Off") {
-                            menu = null
-                            locked = true
-                            controlsVisible = false
-                            toast.show("Screen locked — drag the unlock pill")
-                        }
-                        SheetRow("download", "Download", host.episodeLabel()) {
-                            menu = null
-                            host.onDownloadClick()
-                        }
-                        Text(
-                            "More from the video page — likes, share, save, comments.",
-                            color = LocalArcaneColors.current.text2.copy(alpha = 0.6f),
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        )
-                    }
+                activeCues.forEach { cue ->
+                    Text(
+                        cue.text,
+                        color = Color.White,
+                        fontSize = fs,
+                        lineHeight = (fs.value * 1.55f).sp,
+                        fontWeight = FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        style = androidx.compose.ui.text.TextStyle(
+                            background = Color(0xFF080808).copy(alpha = Settings.current.captionOpacity / 100f),
+                        ),
+                        modifier = Modifier.padding(vertical = 1.dp),
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
             }
         }
 
-        /* ---- Cast device picker (reference cast button) ---- */
+        /* ---- portrait / inline overlay (top bar · center triple · bottom row) ---- */
+        Box(Modifier.fillMaxSize().alpha(controlsAlpha)) {
+            if (controlsVisible || controlsAlpha > 0.05f) {
+                if (landscape) {
+                    LandscapeOverlay(
+                        host = host,
+                        state = state,
+                        chapterName = chapterName,
+                        playing = state.playing,
+                        captionsOn = state.selectedSubtitle != "off",
+                        autoplay = Settings.current.autoplayNext,
+                        onExit = { exitFullscreen() },
+                        onPlayPause = { engine.togglePlayPause() },
+                        onCaptions = {
+                            val tracks = state.subtitleTracks.filter { it != "off" }
+                            if (state.selectedSubtitle != "off") {
+                                lastCaptionTrack = state.selectedSubtitle
+                                engine.selectSubtitle("off")
+                            } else {
+                                engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
+                            }
+                        },
+                        onSettings = { openSettings(if (page == null) PlayerSettingsPage.MAIN else page!!) },
+                        onMore = { openSettings(PlayerSettingsPage.MORE) },
+                        onAutoplay = {
+                            Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
+                        },
+                        onPip = { minimizeToMiniplayer() },
+                    )
+                } else {
+                    PortraitOverlay(
+                        state = state,
+                        fullscreen = fullscreen,
+                        chapterName = chapterName,
+                        captionsOn = state.selectedSubtitle != "off",
+                        autoplay = Settings.current.autoplayNext,
+                        countdownUp = showCountdown && countdownSec > 0,
+                        onChevron = {
+                            if (fullscreen) exitFullscreen() else minimizeToMiniplayer()
+                        },
+                        onAutoplay = { Settings.update { it.copy(autoplayNext = !it.autoplayNext) } },
+                        onCast = { castOpen = true },
+                        onCaptions = {
+                            val tracks = state.subtitleTracks.filter { it != "off" }
+                            if (state.selectedSubtitle != "off") {
+                                lastCaptionTrack = state.selectedSubtitle
+                                engine.selectSubtitle("off")
+                            } else {
+                                engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
+                            }
+                        },
+                        onSettings = { openSettings(if (page == null) PlayerSettingsPage.MAIN else page!!) },
+                        onPrevChapter = { stepChapter(-1) },
+                        onNextChapter = { stepChapter(1) },
+                        onPlayPause = { engine.togglePlayPause() },
+                        onReplay = {
+                            engine.seekTo(0)
+                            engine.play()
+                        },
+                        onFullscreen = {
+                            if (fullscreen) exitFullscreen() else enterFullscreen()
+                        },
+                    )
+                    // bottom row: time pill · chapter pill · fullscreen circle
+                    // (spec geometry — pinned above the seekbar at bottom 26dp)
+                    PortraitBottomRow(
+                        state = state,
+                        chapterName = chapterName,
+                        fullscreen = fullscreen,
+                        onFullscreen = {
+                            if (fullscreen) exitFullscreen() else enterFullscreen()
+                        },
+                    )
+                }
+            }
+        }
+
+        /* ---- SEEKBAR — always present; two states (spec + approved fix #1):
+                controls on = red played line + thumb + ticks + drag bubble;
+                controls off = the thin YouTube watched-fraction progress line. */
+        PlayerTimeBar(
+            positionMs = state.positionMs,
+            durationMs = state.durationMs,
+            bufferedMs = state.bufferedMs,
+            shown = (controlsVisible && !locked && page == null) || seekBubble != null,
+            chapterStarts = playerChapters.drop(1).map {
+                (it.startSec / maxOf(1.0, state.durationMs / 1000.0)).toFloat().coerceIn(0f, 1f)
+            },
+            enabled = !locked && page == null,
+            onSeek = { frac ->
+                if (state.durationMs > 0) engine.seekTo((frac * state.durationMs).toLong())
+                showControls()
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+        )
+
+        /* ---- gesture feedback (spec overlays) ---- */
+        osd?.let { (kind, value, side) ->
+            GestureOsd(kind, value, side == 0, Modifier.align(if (side == 0) Alignment.CenterStart else Alignment.CenterEnd))
+        }
+        ripples.forEach { ripple ->
+            val age = com.arcane.core.store.nowMs() - ripple.at
+            if (age < 700) {
+                DtapRippleView(ripple.forward, ripple.sec, alpha = 1f - age / 700f)
+            }
+        }
+        LaunchedEffect(ripples.size) {
+            if (ripples.isNotEmpty()) {
+                delay(750)
+                ripples = ripples.drop(1)
+            }
+        }
+        zoomChip?.let { CenterChip(it) }
+        speedChip?.let { CenterChip(it) }
+        seekBubble?.let { (deltaSec, targetSec) ->
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PILL_BG)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    formatTime((targetSec * 1000).toLong()),
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "  (${if (deltaSec >= 0) "+" else "-"}${formatTime((abs(deltaSec) * 1000).toLong())})",
+                    color = YT_TEXT2,
+                    fontSize = 12.5.sp,
+                )
+            }
+        }
+
+        /* ---- autoplay countdown card (autoplay ON · spec CountdownCard) ---- */
+        if (showCountdown && countdownSec > 0) {
+            CountdownCard(
+                nextLabel = "EP ${(host.epNumber() + 1).coerceAtMost(if (host.totalEps() > 0) host.totalEps() else host.epNumber() + 1)}",
+                seconds = countdownSec,
+                onCancel = { upNext = false },
+                onPlayNow = { upNext = false; host.onNextEpisode() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 34.dp),
+            )
+        }
+
+        /* ---- ended with autoplay OFF · spec UpNextCard ---- */
+        if (state.ended && !upNext && !Settings.current.autoplayNext && host.hasNext() && !upNextDismissed) {
+            UpNextCard(
+                nextLabel = "EP ${(host.epNumber() + 1)}",
+                onPlay = { upNextDismissed = true; host.onNextEpisode() },
+                onDismiss = { upNextDismissed = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 34.dp),
+            )
+        }
+
+        /* ---- lock overlay (spec) ---- */
+        if (locked) {
+            LockOverlay(onUnlock = {
+                locked = false
+                showControls()
+            })
+        }
+
+        /* ---- player toast (spec light pill) ---- */
+        playerToast?.let { t ->
+            Text(
+                t,
+                color = Color(0xFF111111),
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (landscape) 76.dp else 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TOAST_BG)
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+            )
+        }
+
+        /* ---- landscape settings panel — right-anchored dropdown (spec) ---- */
+        if (landscape && page != null) {
+            // scrim: taps outside the panel close it (rows inside consume first)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .detectTapGesturesCompat { page = null },
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 56.dp, end = 12.dp)
+                    .width(300.dp)
+                    .heightIn(max = 420.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SHEET_BG)
+                    .detectTapGesturesCompat { }
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                SettingsPages(
+                    page = page!!,
+                    landscape = true,
+                    engine = engine,
+                    host = host,
+                    state = state,
+                    onBack = { openSettings(PlayerSettingsPage.MAIN) },
+                    onClose = { page = null },
+                    onPage = { openSettings(it) },
+                    onAction = { action ->
+                        when (action) {
+                            "lock" -> { page = null; locked = true }
+                            "pip" -> { page = null; minimizeToMiniplayer() }
+                            "screenshot" -> {
+                                page = null
+                                val ok = runCatching { capturePlayerScreenshot(engine) }.getOrDefault(false)
+                                showToast(if (ok) "Screenshot saved" else "Couldn't capture screenshot")
+                            }
+                            "otg" -> { page = null; otgActive = true }
+                        }
+                    },
+                    onToast = { showToast(it) },
+                    sleepRemainingSec = sleepRemainingSec,
+                )
+            }
+        }
+
+        /* ---- cast panel (kept — cast button per spec) ---- */
         if (castOpen) {
             CastPanel(
                 centered = fullscreen,
-                onToast = { toast.show(it) },
+                onToast = { showToast(it) },
                 onClose = { castOpen = false },
+            )
+        }
+
+        /* ---- portrait settings sheet — bottom sheet with drag handle (spec) ---- */
+        if (!landscape && page != null) {
+            Dialog(
+                onDismissRequest = { page = null },
+                properties = DialogProperties(dismissOnClickOutside = true, usePlatformDefaultWidth = false),
+            ) {
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier.fillMaxSize().background(Color(0x52000000))
+                        .detectTapGesturesCompat { page = null },
+                ) {
+                    // spec: the sheet caps at 72% of the screen height
+                    val sheetMaxHeight = maxHeight * 0.72f
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .heightIn(max = sheetMaxHeight)
+                            .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                            .background(SHEET_BG)
+                            .detectTapGesturesCompat { }
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        // drag handle (spec 32x4)
+                        Box(
+                            Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 2.dp)
+                                .width(32.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                                .background(Color(0x73FFFFFF)),
+                        )
+                        SettingsPages(
+                            page = page!!,
+                            landscape = false,
+                            engine = engine,
+                            host = host,
+                            state = state,
+                            onBack = { openSettings(PlayerSettingsPage.MAIN) },
+                            onClose = { page = null },
+                            onPage = { openSettings(it) },
+                            onAction = { action ->
+                                when (action) {
+                                    "lock" -> { page = null; locked = true }
+                                    "pip" -> { page = null; minimizeToMiniplayer() }
+                                    "screenshot" -> {
+                                        page = null
+                                        val ok = runCatching { capturePlayerScreenshot(engine) }.getOrDefault(false)
+                                        showToast(if (ok) "Screenshot saved" else "Couldn't capture screenshot")
+                                    }
+                                    "otg" -> { page = null; otgActive = true }
+                                }
+                            },
+                            onToast = { showToast(it) },
+                            sleepRemainingSec = sleepRemainingSec,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        /* ---- on-the-go (spec full-screen, audio keeps playing) ---- */
+        if (otgActive) {
+            OnTheGoDialog(
+                title = host.title(),
+                epLabel = host.episodeLabel(),
+                playing = state.playing,
+                buffering = state.buffering && state.playing,
+                posMs = state.positionMs,
+                durMs = state.durationMs,
+                chapters = playerChapters,
+                speed = state.speed,
+                onTogglePlay = { engine.togglePlayPause() },
+                onSeekBy = { engine.seekBy(it) },
+                onSeek = { engine.seekTo(it) },
+                onChapter = { stepChapter(it) },
+                onSpeed = { engine.setSpeed(it) },
+                onExit = { otgActive = false; showControls() },
             )
         }
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Pieces                                                               */
-/* ------------------------------------------------------------------ */
+/* ================================================================== */
+/* Pieces — 1:1 ports of the created player's components                */
+/* ================================================================== */
 
-/** 48dp icon button — mobile_player_icon_button, 12dp glyph padding. */
+/** 40dp icon button (spec IconBtn). */
 @Composable
-private fun PlayerIconButton(icon: String, desc: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun IconBtn(
+    icon: String,
+    desc: String,
+    filled: Boolean = false,
+    alpha: Float = 1f,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier.size(48.dp).then(modifier).clickable(onClick = onClick),
+        Modifier.size(40.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        WebIcon(icon, size = 24.dp, color = Color.White)
+        WebIcon(icon, size = 22.dp, color = Color.White.copy(alpha = alpha), filled = filled)
     }
 }
 
-/** Time pill (reference IMG_6481): small 12sp digits on a dark stadium —
- *  position white, duration #bbb. */
+/** Center circle button (spec CircleBtn: 48dp sides, 60dp center). */
 @Composable
-private fun TimePill(positionMs: Long, durationMs: Long) {
-    Row(
-        Modifier.clip(RoundedCornerShape(10.dp))
-            .background(PILL_BG)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun CircleBtn(big: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(if (big) 60.dp else 48.dp)
+            .clip(CircleShape)
+            .background(CENTER_BG)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            if (durationMs > 0) " / ${formatTime(durationMs)}" else "",
-            color = YT_TEXT2,
-            fontSize = 12.sp,
-        )
+        content()
     }
 }
 
-/** Chapter pill: » glyph + current chapter title + small chevron
- *  (reference IMG_6440/IMG_6444). */
 @Composable
-private fun ChapterPill(title: String?, onClick: () -> Unit) {
-    if (title.isNullOrBlank()) return
-    Row(
-        Modifier.clip(RoundedCornerShape(10.dp))
-            .background(PILL_BG)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // double-chevron glyph (reference DoubleChevronGlyph, filled)
-        Canvas(Modifier.size(12.dp)) {
-            val s = size.width / 24f
-            fun chevron(x: Float) {
-                val p = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(x * s, 6f * s)
-                    lineTo((x - 1.41f) * s, 7.41f * s)
-                    lineTo((x + 3.17f) * s, 12f * s)
-                    lineTo((x - 1.41f) * s, 16.59f * s)
-                    lineTo(x * s, 18f * s)
-                    lineTo((x + 6f) * s, 12f * s)
-                    close()
-                }
-                drawPath(p, Color.White)
+private fun Spinner(sizeDp: Int = 30) {
+    CircularProgressIndicator(
+        color = Color.White,
+        strokeWidth = 2.5.dp,
+        modifier = Modifier.size(sizeDp.dp),
+    )
+}
+
+/** Replay glyph — circular arrow (spec ReplayGlyph). */
+@Composable
+private fun ReplayGlyph() {
+    WebIcon("refresh", size = 28.dp, color = Color.White, filled = true)
+}
+
+/** Double-chevron glyph (spec DoubleChevronGlyph) for the chapter pill. */
+@Composable
+private fun DoubleChevronGlyph() {
+    Canvas(Modifier.size(12.dp)) {
+        val s = size.width / 24f
+        fun chevron(x: Float) {
+            val p = Path().apply {
+                moveTo(x * s, 6f * s)
+                lineTo((x - 1.41f) * s, 7.41f * s)
+                lineTo((x + 3.17f) * s, 12f * s)
+                lineTo((x - 1.41f) * s, 16.59f * s)
+                lineTo(x * s, 18f * s)
+                lineTo((x + 6f) * s, 12f * s)
+                close()
             }
-            chevron(5.5f)
-            chevron(12.5f)
+            drawPath(p, Color.White)
         }
-        Text(
-            title,
-            color = Color.White,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 150.dp),
-        )
-        WebIcon("chevron-right", size = 12.dp, color = Color.White.copy(alpha = 0.8f))
+        chevron(5.5f)
+        chevron(12.5f)
     }
 }
 
-/** Autoplay pill button (reference IcAutoplayPill): the 39x24 stadium with
- *  the toggle knob — ON: light knob + dark play triangle on the right;
- *  OFF: dark knob + white pause bars on the left. */
+/** Autoplay pill (39x24 stadium; spec IcAutoplayPill). */
 @Composable
-private fun AutoplayPillButton(targetSize: Dp, onClick: () -> Unit) {
-    val on = Settings.current.autoplayNext
-    Box(Modifier.size(targetSize).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+private fun AutoplayPillButton(on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(39.dp, 24.dp)) {
             val s = size.width / 39f
             val h = 24f * s
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.30f),
+                color = if (on) Color.White else Color.White.copy(alpha = 0.35f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f),
             )
             if (on) {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.55f),
-                    radius = 9.6f * s,
-                    center = Offset(27.2f * s, 12f * s),
-                )
-                val tri = androidx.compose.ui.graphics.Path().apply {
+                val tri = Path().apply {
                     moveTo(25.4f * s, 7.9f * s)
                     lineTo(25.4f * s, 16.1f * s)
                     lineTo(32f * s, 12f * s)
@@ -1852,85 +1296,1127 @@ private fun AutoplayPillButton(targetSize: Dp, onClick: () -> Unit) {
                     radius = 9.6f * s,
                     center = Offset(11.8f * s, 12f * s),
                 )
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(8.6f * s, 8.1f * s),
-                    size = androidx.compose.ui.geometry.Size(2.5f * s, 7.8f * s),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * s, 1f * s),
-                )
-                drawRoundRect(
-                    color = Color.White,
-                    topLeft = Offset(12.5f * s, 8.1f * s),
-                    size = androidx.compose.ui.geometry.Size(2.5f * s, 7.8f * s),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * s, 1f * s),
-                )
             }
         }
     }
 }
 
-/**
- * Player settings panel — the ytplayer reference panel opens in the MIDDLE
- * of the screen (landscape: above the bottom edge) and closes on an outside
- * press — same in normal mode. Dark rgba(28,28,28,0.95), 240dp column.
- */
+/** Time pill — "0:00 / 4:22" on the dark stadium (spec). */
 @Composable
-private fun PlayerSettingsPanel(
-    centered: Boolean,
-    raiseAboveBottom: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
-) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-        ),
+private fun TimePill(positionMs: Long, durationMs: Long) {
+    Row(
+        Modifier.clip(RoundedCornerShape(6.dp))
+            .background(PILL_BG)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color(0x66000000))
-                .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
+        Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (durationMs > 0) " / ${formatTime(durationMs)}" else "",
+            color = YT_TEXT2,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+/** Chapter pill — » glyph + chapter title (spec, display-only). */
+@Composable
+private fun ChapterPill(title: String?) {
+    if (title.isNullOrBlank()) return
+    Row(
+        Modifier.clip(RoundedCornerShape(6.dp))
+            .background(PILL_BG)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        DoubleChevronGlyph()
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp),
+        )
+    }
+}
+
+/** PORTRAIT / INLINE overlay — spec portrait layout:
+ *  top: chevron · spacer · autoplay pill, cast, CC, gear
+ *  center: prev-chapter / play / next-chapter triple
+ *  ended: replay circle (hidden while the countdown card is up).
+ *  (The bottom row is composed separately — PortraitBottomRow.) */
+@Composable
+private fun PortraitOverlay(
+    state: PlayerState,
+    fullscreen: Boolean,
+    chapterName: String?,
+    captionsOn: Boolean,
+    autoplay: Boolean,
+    countdownUp: Boolean,
+    onChevron: () -> Unit,
+    onAutoplay: () -> Unit,
+    onCast: () -> Unit,
+    onCaptions: () -> Unit,
+    onSettings: () -> Unit,
+    onPrevChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onPlayPause: () -> Unit,
+    onReplay: () -> Unit,
+    onFullscreen: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+    /* top row */
+    Row(
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 2.dp, top = 2.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBtn("chevron-down", if (fullscreen) "Exit fullscreen" else "Collapse to mini player") { onChevron() }
+        Spacer(Modifier.weight(1f))
+        AutoplayPillButton(autoplay, onAutoplay)
+        IconBtn("cast", "Cast") { onCast() }
+        IconBtn("cc", "Captions", alpha = if (captionsOn) 1f else 0.45f) { onCaptions() }
+        IconBtn("settings", "Settings") { onSettings() }
+    }
+
+    /* center triple (hidden while the countdown card is up — the reference
+       shows ONLY the card in that state) */
+    if (!state.ended && !countdownUp) {
+        Row(
+            Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(30.dp),
         ) {
-            // the panel sits on video — always the dark palette so sheet rows
-            // keep white text in the light theme too
-            androidx.compose.runtime.CompositionLocalProvider(
-                com.arcane.core.theme.LocalArcaneColors provides com.arcane.core.theme.playerPanelColors(),
-            ) {
-            Column(
-                Modifier
-                    .align(if (centered) Alignment.Center else Alignment.BottomCenter)
-                    .padding(bottom = if (!centered && raiseAboveBottom) 84.dp else 0.dp)
-                    .widthIn(max = 280.dp)
-                    .heightIn(max = 430.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xF21C1C1C))
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .verticalScroll(rememberScrollState()),
-                content = content,
+            CircleBtn(big = false, onClick = onPrevChapter) {
+                WebIcon("previous", size = 24.dp, color = Color.White, filled = true)
+            }
+            CircleBtn(big = true, onClick = onPlayPause) {
+                when {
+                    state.buffering && state.playing -> Spinner(30)
+                    else -> WebIcon(
+                        if (state.playing) "pause" else "play",
+                        size = 28.dp, color = Color.White, filled = true,
+                    )
+                }
+            }
+            CircleBtn(big = false, onClick = onNextChapter) {
+                WebIcon("next", size = 24.dp, color = Color.White, filled = true)
+            }
+        }
+    }
+
+    /* replay when ended — the countdown card replaces it (spec) */
+    if (state.ended && !countdownUp) {
+        CircleBtn(big = true, onClick = onReplay) { ReplayGlyph() }
+    }
+    }
+}
+
+/** Bottom row of the portrait overlay — composed separately so the seekbar
+ *  sits at the very bottom edge beneath it (spec geometry: row bottom 26dp). */
+@Composable
+internal fun PortraitBottomRow(
+    state: PlayerState,
+    chapterName: String?,
+    fullscreen: Boolean,
+    onFullscreen: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 26.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TimePill(state.positionMs, state.durationMs)
+        ChapterPill(chapterName)
+        Spacer(Modifier.weight(1f))
+        // fullscreen in a 36dp circle (spec)
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(CENTER_BG)
+                .clickable(onClick = onFullscreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon(
+                if (fullscreen) "full-screen-exit" else "full-screen",
+                size = 20.dp,
+                color = Color.White,
+                filled = true,
             )
+        }
+    }
+}
+
+/** LANDSCAPE overlay — spec landscape layout:
+ *  top: back · title + "chapter · X left" · CC · gear · more
+ *  center: big play/pause while paused/buffering
+ *  bottom: play/pause · time text · spacer · autoplay pill · PiP · exit circle. */
+@Composable
+private fun LandscapeOverlay(
+    host: PlayerHost,
+    state: PlayerState,
+    chapterName: String?,
+    playing: Boolean,
+    captionsOn: Boolean,
+    autoplay: Boolean,
+    onExit: () -> Unit,
+    onPlayPause: () -> Unit,
+    onCaptions: () -> Unit,
+    onSettings: () -> Unit,
+    onMore: () -> Unit,
+    onAutoplay: () -> Unit,
+    onPip: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+    /* top row */
+    Row(
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 10.dp, top = 8.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconBtn("arrow-left", "Exit fullscreen") { onExit() }
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Text(
+                host.title(),
+                color = Color.White,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val left = if (state.durationMs > 0) formatTime(state.durationMs - state.positionMs) else ""
+            Text(
+                "${chapterName.orEmpty()} · $left left",
+                color = YT_TEXT2,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconBtn("cc", "Captions", alpha = if (captionsOn) 1f else 0.45f) { onCaptions() }
+        IconBtn("settings", "Settings") { onSettings() }
+        IconBtn("dots-menu", "More") { onMore() }
+    }
+
+    /* center big play/pause while not actively playing (spec) */
+    if (state.ended || !playing || state.buffering) {
+        Box(Modifier.align(Alignment.Center)) {
+            CircleBtn(big = true, onClick = onPlayPause) {
+                when {
+                    state.buffering && playing -> Spinner(30)
+                    state.ended -> ReplayGlyph()
+                    else -> WebIcon("play", size = 30.dp, color = Color.White, filled = true)
+                }
+            }
+        }
+    }
+
+    /* bottom row */
+    Row(
+        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 26.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        IconBtn(if (playing) "pause" else "play", "Play/Pause") { onPlayPause() }
+        Text(
+            formatTime(state.positionMs) +
+                if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
+            color = Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.weight(1f))
+        AutoplayPillButton(autoplay, onAutoplay)
+        IconBtn("pip", "Picture in picture") { onPip() }
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(CENTER_BG)
+                .clickable(onClick = onExit),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon("full-screen-exit", size = 20.dp, color = Color.White, filled = true)
+        }
+    }
+    }
+}
+
+/** Gesture OSD — brightness/volume bar on the tapped side (spec Osd). */
+@Composable
+private fun GestureOsd(kind: String, value: Float, left: Boolean, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .width(72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        WebIcon(
+            if (kind == "brightness") "sun" else if (value <= 0.01f) "volume-x" else "volume-2",
+            size = 24.dp,
+            color = Color.White,
+        )
+        Box(
+            Modifier.padding(top = 10.dp)
+                .width(6.dp).height(120.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0x73000000)),
+        ) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(value.coerceIn(0f, 1f))
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White),
+            )
+        }
+        Text(
+            "${(value * 100).roundToInt().coerceIn(0, 100)}%",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+/** Double-tap ripple — 104dp circle + ±10 glyph + "10 seconds" (spec). */
+@Composable
+private fun DtapRippleView(forward: Boolean, seconds: Int, alpha: Float) {
+    Box(
+        Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .offset(x = if (forward) (18).dp else (-18).dp)
+                .alpha(alpha)
+                .size(104.dp)
+                .clip(CircleShape)
+                .background(Color(0x8C000000)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Seek10Glyph(forward, 34)
+            Text("10 seconds", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/** ±10 glyph — circular arrow with the number (spec IcSeek10). */
+@Composable
+private fun Seek10Glyph(forward: Boolean, sizeDp: Int) {
+    Box(Modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = this.size.minDimension / 24f
+            val stroke = 2.4f * s
+            val arcColor = Color.White
+            if (forward) {
+                drawArc(
+                    arcColor, startAngle = 130f, sweepAngle = 290f, useCenter = false,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    topLeft = Offset(3f * s, 3f * s), size = androidx.compose.ui.geometry.Size(18f * s, 18f * s),
+                )
+                val tri = Path().apply {
+                    moveTo(17.5f * s, 1.6f * s)
+                    lineTo(22.6f * s, 6.4f * s)
+                    lineTo(16f * s, 8.4f * s)
+                    close()
+                }
+                drawPath(tri, arcColor)
+            } else {
+                drawArc(
+                    arcColor, startAngle = 320f, sweepAngle = -290f, useCenter = false,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    topLeft = Offset(3f * s, 3f * s), size = androidx.compose.ui.geometry.Size(18f * s, 18f * s),
+                )
+                val tri = Path().apply {
+                    moveTo(6.5f * s, 1.6f * s)
+                    lineTo(1.4f * s, 6.4f * s)
+                    lineTo(8f * s, 8.4f * s)
+                    close()
+                }
+                drawPath(tri, arcColor)
+            }
+        }
+        Text(
+            "10",
+            color = Color.White,
+            fontSize = (sizeDp * 0.30f).sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+/** Center chip — zoom / speed pill at 18% height (spec CenterChip). */
+@Composable
+private fun CenterChip(text: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Text(
+            text,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .offset(y = (42).dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xB8000000))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+    }
+}
+
+/** Lock overlay — spec: dark 55%, lock center, unlock circle bottom. */
+@Composable
+private fun LockOverlay(onUnlock: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0x8C000000))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        if (ev.changes.all { !it.pressed }) break
+                        ev.changes.forEach { it.consume() }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        WebIcon("lock", size = 44.dp, color = Color.White.copy(alpha = 0.85f))
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+                .size(56.dp).clip(CircleShape).background(Color(0x38FFFFFF))
+                .clickable(onClick = onUnlock),
+            contentAlignment = Alignment.Center,
+        ) {
+            WebIcon("lock-open", size = 24.dp, color = Color.White)
+        }
+    }
+}
+
+/** Autoplay countdown card (spec CountdownCard). */
+@Composable
+private fun CountdownCard(
+    nextLabel: String,
+    seconds: Int,
+    onCancel: () -> Unit,
+    onPlayNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .width(250.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xE6000000))
+            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(6.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3A2F28), Color(0xFF181818)))),
+            )
+            Column {
+                Text(nextLabel, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("Playing next in ${seconds}s", color = YT_RED, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        Row(
+            Modifier.padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF323232)).clickable(onClick = onCancel),
+                contentAlignment = Alignment.Center,
+            ) { Text("Cancel", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold) }
+            Box(
+                Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(16.dp))
+                    .background(Color.White).clickable(onClick = onPlayNow),
+                contentAlignment = Alignment.Center,
+            ) { Text("Play now", color = Color(0xFF0F0F0F), fontSize = 12.5.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** Up-next card, autoplay OFF ended (spec UpNextCard). */
+@Composable
+private fun UpNextCard(
+    nextLabel: String,
+    onPlay: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .width(250.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xE6000000))
+            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(12.dp))
+            .clickable(onClick = onPlay)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Up next", color = YT_ROW_VALUE, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Box(Modifier.size(24.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
+                WebIcon("x", size = 14.dp, color = Color.White)
+            }
+        }
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(6.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF2F3A3A), Color(0xFF181818)))),
+            )
+            Text(nextLabel, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The settings pages — spec structure exactly:
+ *  MAIN: Quality / Playback speed / Captions / Audio Track / Lock screen /
+ *        On-the-go / More
+ *  Sub pages: quality (red dots) · speed · captions (+ size/opacity) ·
+ *             audio · sleep (+ footnote) · more · on-the-go. */
+@Composable
+private fun SettingsPages(
+    page: PlayerSettingsPage,
+    landscape: Boolean,
+    engine: PlayerEngine,
+    host: PlayerHost,
+    state: PlayerState,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onPage: (PlayerSettingsPage) -> Unit,
+    onAction: (String) -> Unit,
+    onToast: (String) -> Unit,
+    sleepRemainingSec: Long,
+) {
+    val dark = com.arcane.core.theme.playerPanelColors()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.arcane.core.theme.LocalArcaneColors provides dark,
+    ) {
+        when (page) {
+            PlayerSettingsPage.MAIN -> {
+                val laneLabel = when (host.servers().firstOrNull { it.id == host.serverId() }?.audio ?: host.audioLang()) {
+                    "dub" -> "Dub"; "hardsub" -> "Hardsub"; else -> "Sub"
+                }
+                val resList = state.qualities.filter { it != "auto" }
+                    .sortedByDescending { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+                val qualityMax = resList.firstOrNull()?.filter { c -> c.isDigit() }?.toIntOrNull()
+                val qualityValue = if (state.quality == "auto") {
+                    if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto"
+                } else state.quality
+                val subsAvailable = state.subtitleTracks.any { it != "off" }
+                // spec: the MAIN page has no header — just the rows (portrait
+                // keeps the close X, the drag handle sits above them)
+                if (!landscape) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.size(40.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                            WebIcon("x", size = 18.dp, color = Color.White)
+                        }
+                    }
+                }
+                SheetRow("sliders-horizontal", "Quality", qualityValue) { onPage(PlayerSettingsPage.QUALITY) }
+                SheetRow("play-2", "Playback speed", speedLabel(state.speed)) { onPage(PlayerSettingsPage.SPEED) }
+                SheetRow(
+                    "cc", "Captions",
+                    if (subsAvailable) (if (state.selectedSubtitle != "off") state.selectedSubtitle else "Off") else "Off",
+                ) { onPage(PlayerSettingsPage.CAPTIONS) }
+                SheetRow("audio", "Audio Track", laneLabel) { onPage(PlayerSettingsPage.AUDIO) }
+                SheetRow("lock", "Lock screen", null) { onAction("lock") }
+                SheetRow("headphones", "On-the-go", null) { onPage(PlayerSettingsPage.ONTHEGO) }
+                SheetRow("settings", "More", null) { onPage(PlayerSettingsPage.MORE) }
+            }
+
+            PlayerSettingsPage.QUALITY -> {
+                SubPageHeader("Quality", landscape, onBack, onClose)
+                val resList = state.qualities.filter { it != "auto" }
+                    .sortedByDescending { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
+                val qualityMax = resList.firstOrNull()?.filter { c -> c.isDigit() }?.toIntOrNull()
+                DotRow("Auto (${qualityMax ?: "720"}p)", state.quality == "auto") {
+                    engine.setQuality("auto")
+                    Settings.update { it.copy(defaultQuality = "auto") }
+                    onPage(PlayerSettingsPage.MAIN)
+                }
+                resList.forEach { q ->
+                    DotRow(q, state.quality == q) {
+                        engine.setQuality(q)
+                        onPage(PlayerSettingsPage.MAIN)
+                    }
+                }
+            }
+
+            PlayerSettingsPage.SPEED -> {
+                SubPageHeader("Playback speed", landscape, onBack, onClose)
+                listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                    DotRow(speedLabel(s), abs(state.speed - s) < 0.01f) {
+                        engine.setSpeed(s)
+                        Settings.update { it.copy(defaultSpeed = s) }
+                    }
+                }
+            }
+
+            PlayerSettingsPage.CAPTIONS -> {
+                SubPageHeader("Captions", landscape, onBack, onClose)
+                val tracks = state.subtitleTracks.filter { it != "off" }
+                DotRow("Off", state.selectedSubtitle == "off") { engine.selectSubtitle("off") }
+                tracks.forEach { t ->
+                    DotRow(t, state.selectedSubtitle == t) { engine.selectSubtitle(t) }
+                }
+                if (tracks.isEmpty()) {
+                    SheetNote("No subtitle tracks on this stream.")
+                }
+                // caption size / opacity cyclers (spec CaptionSizeRow + CaptionOpacityRow)
+                val sizes = listOf("small", "normal", "large")
+                val sizeLabels = mapOf("small" to "Small", "normal" to "Normal", "large" to "Large")
+                SheetValueRow("Caption size", sizeLabels[Settings.current.captionSize] ?: "Normal") {
+                    val i = sizes.indexOf(Settings.current.captionSize).coerceAtLeast(0)
+                    Settings.update { it.copy(captionSize = sizes[(i + 1) % sizes.size]) }
+                }
+                val opacities = listOf(25, 50, 75, 100)
+                SheetValueRow(
+                    "Caption background opacity",
+                    "${Settings.current.captionOpacity}%",
+                ) {
+                    val i = opacities.indexOf(Settings.current.captionOpacity).coerceAtLeast(0)
+                    Settings.update { it.copy(captionOpacity = opacities[(i + 1) % opacities.size]) }
+                }
+            }
+
+            PlayerSettingsPage.AUDIO -> {
+                SubPageHeader("Audio Track", landscape, onBack, onClose)
+                val anySub = host.servers().any { it.audio == "sub" }
+                val anyHard = host.servers().any { it.audio == "hardsub" }
+                val anyDub = host.servers().any { it.audio == "dub" }
+                val current = host.servers().firstOrNull { it.id == host.serverId() }?.audio ?: host.audioLang()
+                DotRow("Sub (Japanese)", current == "sub", enabled = anySub) {
+                    host.onAudioPick("sub"); onPage(PlayerSettingsPage.MAIN)
+                }
+                DotRow("Hardsub (Japanese)", current == "hardsub", enabled = anyHard) {
+                    host.onAudioPick("hardsub"); onPage(PlayerSettingsPage.MAIN)
+                }
+                DotRow("Dub (English)", current == "dub", enabled = anyDub) {
+                    host.onAudioPick("dub"); onPage(PlayerSettingsPage.MAIN)
+                }
+                if (!anyHard || !anyDub) SheetNote("Audio not found for this episode switches to a server that carries it and keeps your position.")
+            }
+
+            PlayerSettingsPage.SLEEP -> {
+                SubPageHeader("Sleep timer", landscape, onBack, onClose)
+                listOf(0, 5, 10, 15, 30, 60).forEach { m ->
+                    val armed = SleepTimer.active && !SleepTimer.waitingForEpisodeEnd &&
+                        Settings.current.sleepTimerMin == m
+                    DotRow(if (m == 0) "Off" else "$m min", armed) {
+                        Settings.update { it.copy(sleepTimerMin = m) }
+                        if (m == 0) {
+                            SleepTimer.cancel()
+                            onToast("Sleep timer off")
+                        } else {
+                            SleepTimer.start(m, false) { onToast("Sleep timer: playback stopped") }
+                            onToast("Sleep timer set — $m minutes")
+                        }
+                    }
+                }
+                SheetNote("Playback stops automatically when the timer ends.")
+            }
+
+            PlayerSettingsPage.MORE -> {
+                SubPageHeader("More", landscape, onBack, onClose)
+                SwitchRow(null, "Autoplay", Settings.current.autoplayNext) {
+                    Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
+                }
+                SwitchRow(null, "On-the-go after 60s of motion", Settings.current.otgAuto) {
+                    Settings.update { it.copy(otgAuto = !it.otgAuto) }
+                }
+                SwitchRow("repeat", "Loop", state.loop) { engine.setLoop(!state.loop) }
+                SwitchRow("moon", "Ambient mode", Settings.current.ambientMode) {
+                    Settings.update { it.copy(ambientMode = !it.ambientMode) }
+                }
+                SheetRow(
+                    "clock", "Sleep timer",
+                    when {
+                        SleepTimer.waitingForEpisodeEnd -> "At episode end"
+                        SleepTimer.active && sleepRemainingSec > 0 -> "Active · ${formatTime(sleepRemainingSec * 1000)}"
+                        else -> if (Settings.current.sleepTimerMin > 0) "${Settings.current.sleepTimerMin} min" else "Off"
+                    },
+                ) { onPage(PlayerSettingsPage.SLEEP) }
+                SheetRow("pip", "Picture-in-picture", null) { onAction("pip") }
+                SheetRow("camera", "Capture screenshot", null) { onAction("screenshot") }
+            }
+
+            PlayerSettingsPage.ONTHEGO -> {
+                SubPageHeader("On-the-go", landscape, onBack, onClose)
+                SheetRow("headphones", "Switch to on-the-go now", null) { onAction("otg") }
+                SwitchRow(null, "Activate after 60s of motion", Settings.current.otgAuto) {
+                    Settings.update { it.copy(otgAuto = !it.otgAuto) }
+                }
+                SheetNote("Audio-first playback with big controls — it keeps playing while you move.")
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+/** Sub-page header — back arrow + title (+ close X in the portrait sheet). */
+@Composable
+private fun SubPageHeader(
+    title: String?,
+    landscape: Boolean,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!landscape) {
+            Box(Modifier.size(40.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                WebIcon("chevron-left", size = 22.dp, color = Color.White)
+            }
+        }
+        if (title != null) {
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).padding(start = if (!landscape) 4.dp else 0.dp),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        if (!landscape) {
+            Box(Modifier.size(40.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                WebIcon("x", size = 18.dp, color = Color.White)
             }
         }
     }
 }
 
-/** Cast device picker (reference IMG_6447): "Select a device" + spinner and
- *  the AirPlay & Bluetooth / nearby / add / learn-more rows. The floating
- *  sheet variant in portrait, centered panel in fullscreen. */
+/** Root / sub-page row — icon + title + value + chevron (spec Row). */
+@Composable
+private fun SheetRow(icon: String?, title: String, value: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                WebIcon(icon, size = 22.dp, color = Color.White)
+            }
+            Spacer(Modifier.width(18.dp))
+        }
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (value != null) {
+            Text(value, color = YT_ROW_VALUE, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        WebIcon("chevron-right", size = 20.dp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** Sub-page choice row with the red dot (spec Row dot). */
+@Composable
+private fun DotRow(title: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+            fontSize = 15.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Box(Modifier.size(9.dp).clip(CircleShape).background(YT_RED))
+        }
+    }
+}
+
+/** Toggle row with the YouTube switch (34x20, red when on). */
+@Composable
+private fun SwitchRow(icon: String?, title: String, on: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+                WebIcon(icon, size = 22.dp, color = Color.White)
+            }
+            Spacer(Modifier.width(18.dp))
+        }
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.width(34.dp).height(20.dp).clip(RoundedCornerShape(10.dp))
+                .background(if (on) YT_RED else Color.White.copy(alpha = 0.28f))
+                .padding(2.dp),
+            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            Box(Modifier.size(16.dp).clip(CircleShape).background(Color.White))
+        }
+    }
+}
+
+/** Value-cycler row (caption size / opacity — spec chevron rows). */
+@Composable
+private fun SheetValueRow(title: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(value, color = YT_ROW_VALUE, fontSize = 13.sp)
+        WebIcon("chevron-right", size = 20.dp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun SheetNote(text: String) {
+    Text(
+        text,
+        color = Color(0xFF8A8A8A),
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+    )
+}
+
+/** THE SEEKBAR — pinned to the very bottom edge (approved fix #1 + spec):
+ *  · shown (controls on / scrub live) — 20% track, 42% buffered range, RED
+ *    played line + red thumb (12dp, 16dp while dragging), chapter ticks,
+ *    drag time bubble;
+ *  · hidden — the thin YouTube PROGRESS line: watched portion white 80%,
+ *    rest 20%, chapter gaps, no thumb, no red. */
+@Composable
+private fun PlayerTimeBar(
+    positionMs: Long,
+    durationMs: Long,
+    bufferedMs: Long,
+    shown: Boolean,
+    chapterStarts: List<Float>,
+    enabled: Boolean,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val bufFrac = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var barWidthPx by remember { mutableIntStateOf(0) }
+    var dragFrac by remember { mutableStateOf<Float?>(null) }
+    val GAP = 0.0062f
+    val segs = remember(chapterStarts) {
+        val b = chapterStarts.map { it.coerceIn(0f, 1f) }.sorted()
+        val out = mutableListOf<Pair<Float, Float>>()
+        for (i in 0..b.size) {
+            val a = if (i == 0) 0f else (b[i - 1] + GAP / 2f)
+            val e = if (i == b.size) 1f else (b[i] - GAP / 2f)
+            if (e > a) out.add(a to e)
+        }
+        out.toList()
+    }
+    val scrubbing = dragFrac != null
+    val shownFrac = dragFrac ?: frac
+
+    Box(modifier.heightIn(min = 26.dp).onSizeChanged { barWidthPx = it.width }) {
+        if (shown) {
+            // ---- spec seekbar: 26dp strip, ticks at bottom 10, 3dp line at bottom 12
+            if (enabled) {
+                Box(
+                    Modifier.fillMaxWidth().height(26.dp)
+                        .pointerInput(durationMs) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                dragFrac = (down.position.x / w).coerceIn(0f, 1f)
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val pressed = e.changes.firstOrNull { it.pressed } ?: break
+                                    dragFrac = (pressed.position.x / w).coerceIn(0f, 1f)
+                                    e.changes.forEach { it.consume() }
+                                }
+                                val f = dragFrac
+                                dragFrac = null
+                                f?.let(onSeek)
+                            }
+                        },
+                )
+            }
+            // chapter ticks
+            segs.drop(1).forEach { (a, _) ->
+                Box(
+                    Modifier.offset(x = with(density) { (barWidthPx * a).toDp() } - 1.dp)
+                        .align(Alignment.BottomStart).padding(bottom = 10.dp)
+                        .width(2.dp).height(6.dp)
+                        .background(Color(0x99FFFFFF)),
+                )
+            }
+            Canvas(
+                Modifier.fillMaxWidth().height(3.dp)
+                    .align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            ) {
+                val y = size.height / 2f
+                segs.forEach { (a, b) ->
+                    drawLine(YT_TRACK, Offset(size.width * a, y), Offset(size.width * b, y), size.height)
+                    val w = minOf(b, bufFrac) - a
+                    if (w > 0f) drawLine(YT_BUFFER_TRACK, Offset(size.width * a, y), Offset(size.width * (a + w), y), size.height)
+                    val p = minOf(b, shownFrac) - a
+                    if (p > 0f) drawLine(YT_RED, Offset(size.width * a, y), Offset(size.width * (a + p), y), size.height)
+                }
+            }
+            // thumb
+            Box(
+                Modifier.offset(
+                    x = with(density) { ((barWidthPx * shownFrac) - (if (scrubbing) 8 else 6).dp.toPx()).toDp() },
+                    y = with(density) { (-(if (scrubbing) 13.5 else 15.5).dp.toPx()).toDp() },
+                ).align(Alignment.BottomStart)
+                    .size((if (scrubbing) 16 else 12).dp)
+                    .clip(CircleShape)
+                    .background(YT_RED),
+            )
+            // drag bubble
+            if (scrubbing && durationMs > 0) {
+                val barWidthDp = with(density) { barWidthPx.toFloat().toDp() }
+                Text(
+                    formatTime((shownFrac * durationMs).toLong()),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(x = (barWidthDp - 104.dp) * (shownFrac - 0.5f), y = (-26).dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(PILL_BG)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        } else {
+            // ---- hidden state: the thin watched-fraction line (fix #1)
+            Canvas(
+                Modifier.fillMaxWidth().height(2.dp)
+                    .align(Alignment.BottomCenter).padding(bottom = 1.dp),
+            ) {
+                val y = size.height / 2f
+                segs.forEach { (a, b) ->
+                    val watchedEnd = minOf(b, frac)
+                    val restStart = maxOf(a, frac)
+                    if (watchedEnd > a) drawLine(
+                        YT_WATCHED, Offset(size.width * a, y), Offset(size.width * watchedEnd, y), size.height,
+                    )
+                    if (restStart < b) drawLine(
+                        YT_IDLE_TRACK, Offset(size.width * restStart, y), Offset(size.width * b, y), size.height,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** ON-THE-GO — the spec full-screen audio-first player. The engine keeps
+ *  playing; this dialog replaces the whole screen while it does. */
+@Composable
+private fun OnTheGoDialog(
+    title: String,
+    epLabel: String,
+    playing: Boolean,
+    buffering: Boolean,
+    posMs: Long,
+    durMs: Long,
+    chapters: List<PlayerChapter>,
+    speed: Float,
+    onTogglePlay: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onSeek: (Long) -> Unit,
+    onChapter: (Int) -> Unit,
+    onSpeed: (Float) -> Unit,
+    onExit: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onExit,
+        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+    ) {
+        val chapter = chapters.lastOrNull { it.startSec <= posMs / 1000.0 } ?: chapters.firstOrNull()
+        val pct = if (durMs > 0) ((posMs.toFloat() / durMs).coerceIn(0f, 1f)) else 0f
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0F0F0F))
+                .detectTapGesturesCompat { }
+                .padding(horizontal = 18.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Spacer(Modifier.height(48.dp))
+            /* header */
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        WebIcon("headphones", size = 15.dp, color = Color(0xFF888888))
+                        Text("On the go", color = Color(0xFF888888), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        title,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF212121))
+                        .clickable(onClick = onExit),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WebIcon("full-screen-exit", size = 20.dp, color = Color.White, filled = true)
+                }
+            }
+
+            /* chapter navigation */
+            Row(
+                Modifier.padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable { onChapter(-1) },
+                    contentAlignment = Alignment.Center,
+                ) { WebIcon("previous", size = 20.dp, color = Color.White, filled = true) }
+                Box(
+                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp))
+                        .background(Color(0xFF212121)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        chapter?.title ?: epLabel,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable { onChapter(1) },
+                    contentAlignment = Alignment.Center,
+                ) { WebIcon("next", size = 20.dp, color = Color.White, filled = true) }
+            }
+
+            /* chapter strip */
+            if (chapters.size > 1) {
+                Row(
+                    Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    chapters.forEach { c ->
+                        val active = c.title == chapter?.title
+                        Text(
+                            "${formatTime((c.startSec * 1000).toLong())} · ${c.title}",
+                            color = if (active) Color(0xFF0F0F0F) else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) Color.White else Color(0xFF212121))
+                                .clickable { onSeek((c.startSec * 1000).toLong()) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
+            /* big transport */
+            Row(
+                Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 26.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(26.dp),
+            ) {
+                Box(
+                    Modifier.size(92.dp).clip(CircleShape).clickable { onSeekBy(-10_000L) },
+                    contentAlignment = Alignment.Center,
+                ) { Seek10Glyph(false, 62) }
+                Box(
+                    Modifier.size(104.dp).clip(CircleShape).clickable(onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        buffering -> Spinner(46)
+                        else -> WebIcon(
+                            if (playing) "pause" else "play",
+                            size = 64.dp, color = Color.White, filled = true,
+                        )
+                    }
+                }
+                Box(
+                    Modifier.size(92.dp).clip(CircleShape).clickable { onSeekBy(10_000L) },
+                    contentAlignment = Alignment.Center,
+                ) { Seek10Glyph(true, 62) }
+            }
+
+            /* speed pills */
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { s ->
+                    val active = abs(speed - s) < 0.001f
+                    Text(
+                        "${s}x",
+                        color = if (active) Color(0xFF0F0F0F) else Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (active) Color.White else Color(0xFF212121))
+                            .clickable { onSpeed(s) }
+                            .padding(horizontal = 18.dp, vertical = 9.dp),
+                    )
+                }
+            }
+
+            /* seek row */
+            Row(
+                Modifier.padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(formatTime(posMs), color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(42.dp))
+                Box(
+                    Modifier.weight(1f).height(24.dp).clickable {
+                        onSeek(if (durMs > 0) (pct * durMs).toLong() else 0)
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(1.5.dp)).background(YT_TRACK))
+                    Box(Modifier.fillMaxWidth(pct).height(3.dp).clip(RoundedCornerShape(1.5.dp)).background(YT_RED))
+                }
+                Text(
+                    if (durMs > 0) "-${formatTime(durMs - posMs)}" else "-0:00",
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(42.dp),
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/** Cast panel (kept from the app — the cast button is in the spec top bar). */
 @Composable
 private fun CastPanel(centered: Boolean, onToast: (String) -> Unit, onClose: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
+    Dialog(
         onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-        ),
+        properties = DialogProperties(dismissOnClickOutside = true, usePlatformDefaultWidth = false),
     ) {
         Box(
             Modifier.fillMaxSize()
                 .background(Color(0x66000000))
-                .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
+                .detectTapGesturesCompat { onClose() },
         ) {
             Column(
                 Modifier
@@ -1940,12 +2426,8 @@ private fun CastPanel(centered: Boolean, onToast: (String) -> Unit, onClose: () 
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xF21C1C1C))
-                    .pointerInput(Unit) { detectTapGestures { } },
+                    .detectTapGesturesCompat { },
             ) {
-                // always-dark palette (panel sits on video)
-                androidx.compose.runtime.CompositionLocalProvider(
-                    com.arcane.core.theme.LocalArcaneColors provides com.arcane.core.theme.playerPanelColors(),
-                ) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1962,7 +2444,6 @@ private fun CastPanel(centered: Boolean, onToast: (String) -> Unit, onClose: () 
                 CastRow("plus", "Add a device", null) { onToast("Pairing is not available yet") }
                 CastRow("info", "Learn More", null) { onToast("Opens casting help") }
                 Spacer(Modifier.height(10.dp))
-                }
             }
         }
     }
@@ -1980,446 +2461,6 @@ private fun CastRow(icon: String, title: String, sub: String?, onClick: () -> Un
             if (sub != null) {
                 Text(sub, color = YT_TEXT2, fontSize = 11.5.sp, lineHeight = 14.sp)
             }
-        }
-    }
-}
-
-/** Fullscreen actions-pill icon — MobilePlayerAction style (38dp, 10dp glyph). */
-@Composable
-private fun PlayerActionIcon(icon: String, active: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(38.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        WebIcon(icon, size = 18.dp, color = if (active) LocalArcaneColors.current.brand else Color.White)
-    }
-}
-
-/** Glass pill — bg_mobile_player_pill (#B3000000, radius 100dp). */
-@Composable
-private fun GlassPill(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 12.sp,
-        modifier = Modifier
-            .padding(end = 6.dp)
-            .clip(RoundedCornerShape(100.dp))
-            .background(Color(0xB3000000))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
-private fun GlassPillLabel(label: String, modifier: Modifier = Modifier) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        textAlign = TextAlign.Center,
-        modifier = modifier
-            .clip(RoundedCornerShape(100.dp))
-            .background(Color(0xB3000000))
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
-}
-
-@Composable
-private fun SkipPill(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = Color.White,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xB3000000))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    )
-}
-
-/** YouTubeOverlay ripple: circle + "N seconds" rolling pill at the tap side. */
-@Composable
-private fun DtapRippleView(forward: Boolean, seconds: Int, appearAtFraction: Float, alpha: Float, modifier: Modifier = Modifier) {
-    Box(modifier) {
-        Row(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth(appearAtFraction)
-                .height(56.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!forward) {
-                WebIcon("chevron-left", size = 22.dp, color = Color.White.copy(alpha = alpha))
-            }
-            Text(
-                "$seconds seconds",
-                color = Color.White.copy(alpha = alpha),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-            if (forward) {
-                WebIcon("chevron-right", size = 22.dp, color = Color.White.copy(alpha = alpha))
-            }
-        }
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = if (forward) (appearAtFraction * 340).dp else 40.dp)
-                .size(88.dp)
-                .alpha(alpha)
-                .clip(CircleShape)
-                .background(Color(0x66FFFFFF)),
-        )
-    }
-}
-
-@Composable
-private fun UpNextCard(
-    modifier: Modifier = Modifier,
-    secondsLeft: Int,
-    autoplay: Boolean,
-    nextLabel: String,
-    onToggleAutoplay: () -> Unit,
-    onCancel: () -> Unit,
-    onPlayNow: () -> Unit,
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xE6000000))
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Up next in ${secondsLeft}s", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text(nextLabel, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "Cancel",
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(Color(0x33FFFFFF))
-                    .clickable(onClick = onCancel)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            Text(
-                "Play now",
-                color = Color.Black,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(Color.White)
-                    .clickable(onClick = onPlayNow)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        Row(
-            Modifier.clickable(onClick = onToggleAutoplay).padding(top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                Modifier.size(14.dp).clip(CircleShape)
-                    .background(if (autoplay) LocalArcaneColors.current.brand else Color(0x55FFFFFF)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (autoplay) WebIcon("check", size = 9.dp, color = Color.White)
-            }
-            Text("Autoplay is ${if (autoplay) "on" else "off"}", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-        }
-    }
-}
-
-/**
- * PlayerTimeBar — 1:1 port of the ytplayer reference Seekbar, pinned to the
- * very bottom edge of the player:
- *  · shown state (controls on OR a scrub is live) — translucent 25% track,
- *    buffered 45% range, RED played line (#FF0000) + red thumb; only a live
- *    drag grows the line slightly;
- *  · hidden state — a real PROGRESS line: watched portion white (80%), rest
- *    dimmed (20%), no thumb, no red (reference IMG_6512 / recording
- *    12-17-24: "the red line and the thumb appear only when the user presses");
- *  · both states render chapter boundaries as small gaps in the line and the
- *    SponsorBlock markers stay visible (ytkace parity).
- * A 28dp touch strip above the line scrubs; the time bubble rides the thumb.
- */
-@Composable
-private fun PlayerTimeBar(
-    positionMs: Long,
-    durationMs: Long,
-    bufferedMs: Long,
-    shown: Boolean,
-    chapterStarts: List<Float> = emptyList(),
-    scrubbing: Boolean,
-    scrubFrac: Float,
-    markers: List<Triple<Float, Float, Color>> = emptyList(),
-    onScrubStart: () -> Unit,
-    onScrub: (Float) -> Unit,
-    onScrubEnd: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val bufFrac = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val shownFrac = if (scrubbing) scrubFrac else frac
-    val interactive = shown && !scrubbing
-    val dragging = scrubbing
-    val lineH = if (dragging) 4.dp else 2.dp
-    val thumbR = if (dragging) 7.dp else 5.dp
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var barWidthPx by remember { mutableIntStateOf(0) }
-    // chapter gaps measure ~0.62% of the bar width (reference IMG_6512)
-    val GAP = 0.0062f
-    // segments between chapter boundaries — the same list serves both states
-    val segs = remember(chapterStarts) {
-        val b = chapterStarts.map { it.coerceIn(0f, 1f) }.sorted()
-        val out = mutableListOf<Pair<Float, Float>>()
-        for (i in 0..b.size) {
-            val a = if (i == 0) 0f else (b[i - 1] + GAP / 2f)
-            val e = if (i == b.size) 1f else (b[i] - GAP / 2f)
-            if (e > a) out.add(a to e)
-        }
-        out.toList()
-    }
-
-    // latest values for the long-lived gesture block (no stale captures)
-    val currentScrubFrac by rememberUpdatedState(shownFrac)
-    val currentOnScrubStart by rememberUpdatedState(onScrubStart)
-    val currentOnScrub by rememberUpdatedState(onScrub)
-    val currentOnScrubEnd by rememberUpdatedState(onScrubEnd)
-
-    Box(modifier.heightIn(min = 28.dp).onSizeChanged { barWidthPx = it.width }) {
-        // scrub band — the full-width touch strip above the line
-        Box(
-            Modifier.fillMaxWidth().height(28.dp)
-                .pointerInput(interactive) {
-                    if (!interactive) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        currentOnScrubStart()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnScrub((down.position.x / w).coerceIn(0f, 1f))
-                        while (true) {
-                            val e = awaitPointerEvent()
-                            val pressed = e.changes.firstOrNull { it.pressed } ?: break
-                            currentOnScrub((pressed.position.x / w).coerceIn(0f, 1f))
-                        }
-                        currentOnScrubEnd(currentScrubFrac)
-                    }
-                },
-        )
-        // the line itself — pinned to the bottom edge (lineOffset 1dp)
-        Canvas(
-            Modifier.fillMaxWidth().height(lineH).align(Alignment.BottomCenter).padding(bottom = 1.dp),
-        ) {
-            val trackW = size.width
-            val y = size.height / 2f
-            val playedPct = shownFrac
-            // track segments (gap at every chapter boundary)
-            segs.forEach { (a, b) ->
-                if (shown) {
-                    drawLine(
-                        color = YT_TRACK,
-                        start = Offset(trackW * a, y), end = Offset(trackW * b, y),
-                        strokeWidth = size.height,
-                    )
-                } else {
-                    // hidden state — a real PROGRESS line per segment
-                    val watchedEnd = minOf(b, playedPct)
-                    val restStart = maxOf(a, playedPct)
-                    if (watchedEnd > a) drawLine(
-                        color = YT_WATCHED,
-                        start = Offset(trackW * a, y), end = Offset(trackW * watchedEnd, y),
-                        strokeWidth = size.height,
-                    )
-                    if (restStart < b) drawLine(
-                        color = YT_IDLE_TRACK,
-                        start = Offset(trackW * restStart, y), end = Offset(trackW * b, y),
-                        strokeWidth = size.height,
-                    )
-                }
-            }
-            // buffered range — only in the shown state
-            if (shown) {
-                segs.forEach { (a, b) ->
-                    val w = minOf(b, bufFrac) - a
-                    if (w > 0f) drawLine(
-                        color = YT_BUFFER_TRACK,
-                        start = Offset(trackW * a, y), end = Offset(trackW * (a + w), y),
-                        strokeWidth = size.height,
-                    )
-                }
-            }
-            // played range: red, thin — ONLY while pressed / controls on
-            if (shown) {
-                segs.forEach { (a, b) ->
-                    val w = minOf(b, playedPct) - a
-                    if (w > 0f) drawLine(
-                        color = YT_RED,
-                        start = Offset(trackW * a, y), end = Offset(trackW * (a + w), y),
-                        strokeWidth = size.height,
-                    )
-                }
-            }
-            // SponsorBlock category markers (ytkace parity)
-            markers.forEach { (m0, m1, c) ->
-                drawLine(
-                    color = c.copy(alpha = 0.85f),
-                    start = Offset(trackW * m0, y), end = Offset(trackW * m1.coerceAtLeast(m0 + 0.002f), y),
-                    strokeWidth = size.height,
-                )
-            }
-            // thumb: red dot sitting ON the line — shown state only
-            if (shown) {
-                drawCircle(color = YT_RED, radius = thumbR.toPx(), center = Offset(trackW * playedPct, y))
-            }
-        }
-        // scrub time bubble riding the thumb
-        if (scrubbing && durationMs > 0) {
-            val barWidthDp = with(density) { barWidthPx.toFloat().toDp() }
-            Text(
-                formatTime((shownFrac * durationMs).toLong()),
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(x = (barWidthDp - 104.dp) * (shownFrac - 0.5f))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(PILL_BG)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-        }
-    }
-}
-
-/* ---------------- sheet pieces — sheet_mobile_quality.xml anatomy ---------------- */
-
-/** 16sp title + hairline divider (sheet scaffold). */
-@Composable
-private fun SheetTitle(title: String, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = LocalArcaneColors.current.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Box(Modifier.size(32.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            WebIcon("chevron-down", size = 18.dp, color = LocalArcaneColors.current.text2)
-        }
-    }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(LocalArcaneColors.current.line))
-}
-
-/** One choice row — item_mobile_quality_row: check gutter + label, 20dp padding. */
-@Composable
-private fun SheetCheckRow(label: String, checked: Boolean, enabled: Boolean = true, note: String? = null, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            if (checked) WebIcon("check", size = 18.dp, color = LocalArcaneColors.current.text)
-        }
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(
-                label,
-                color = if (enabled) LocalArcaneColors.current.text else LocalArcaneColors.current.text2.copy(alpha = 0.6f),
-                fontSize = 15.sp,
-            )
-            note?.let {
-                Text(it, color = LocalArcaneColors.current.text2, fontSize = 11.sp, lineHeight = 14.sp)
-            }
-        }
-    }
-}
-
-/** Root-menu row: icon + label + right value + chevron. */
-@Composable
-private fun SheetRow(icon: String, label: String, value: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WebIcon(icon, size = 20.dp, color = LocalArcaneColors.current.text)
-        Text(label, color = LocalArcaneColors.current.text, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp))
-        Spacer(Modifier.weight(1f))
-        Text(value, color = LocalArcaneColors.current.text2, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 170.dp))
-        WebIcon("chevron-right", size = 16.dp, color = LocalArcaneColors.current.text2, modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-/** Toggle row (Autoplay / Loop) — check on the right like YouTube's toggles. */
-@Composable
-private fun SheetToggleRow(icon: String, label: String, on: Boolean, onToggle: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WebIcon(icon, size = 20.dp, color = LocalArcaneColors.current.text)
-        Text(label, color = LocalArcaneColors.current.text, fontSize = 15.sp, modifier = Modifier.padding(start = 14.dp))
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier.width(38.dp).height(22.dp).clip(RoundedCornerShape(100.dp))
-                .background(if (on) LocalArcaneColors.current.brand else LocalArcaneColors.current.text.copy(alpha = 0.25f))
-                .padding(2.dp),
-            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Box(Modifier.size(18.dp).clip(CircleShape).background(Color.White))
-        }
-    }
-}
-
-/** Queue sheet action chip (shuffle / loop / clear). */
-@Composable
-private fun QueueChip(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.clip(RoundedCornerShape(100.dp))
-            .background(
-                if (active) LocalArcaneColors.current.brand.copy(alpha = 0.22f)
-                else LocalArcaneColors.current.line.copy(alpha = 0.6f),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        WebIcon(icon, size = 15.dp, color = if (active) LocalArcaneColors.current.brand else LocalArcaneColors.current.text)
-        Text(label, color = LocalArcaneColors.current.text, fontSize = 12.sp)
-    }
-}
-
-/** Small pill action (transcript copy/share). */
-@Composable
-private fun PillSmall(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        color = LocalArcaneColors.current.text,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
-            .clip(RoundedCornerShape(100.dp))
-            .background(LocalArcaneColors.current.line.copy(alpha = 0.6f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
-}
-
-/** Quality rung row — two-line (title + note) with the check gutter. */
-@Composable
-private fun SheetQualityRow(title: String, note: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            if (selected) WebIcon("check", size = 18.dp, color = LocalArcaneColors.current.text)
-        }
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(title, color = LocalArcaneColors.current.text, fontSize = 15.sp)
-            Text(note, color = LocalArcaneColors.current.text2, fontSize = 12.sp, lineHeight = 15.sp)
         }
     }
 }
