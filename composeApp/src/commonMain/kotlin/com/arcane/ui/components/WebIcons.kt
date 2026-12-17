@@ -219,6 +219,54 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
             path({ moveTo(3f, 14f); lineTo(3f, 18f); cubicTo(3f, 19.1f, 3.9f, 20f, 5f, 20f); lineTo(6f, 20f); cubicTo(7.1f, 20f, 8f, 19.1f, 8f, 18f); lineTo(8f, 15f); cubicTo(8f, 13.9f, 7.1f, 13f, 6f, 13f); lineTo(3f, 13f); close() })
             path({ moveTo(21f, 14f); lineTo(21f, 18f); cubicTo(21f, 19.1f, 20.1f, 20f, 19f, 20f); lineTo(18f, 20f); cubicTo(16.9f, 20f, 16f, 19.1f, 16f, 18f); lineTo(16f, 15f); cubicTo(16f, 13.9f, 16.9f, 13f, 18f, 13f); lineTo(21f, 13f); close() })
         }
+        // ---- ytplayer reference player glyphs (exact SVG geometry from the
+        //      preview's icons.tsx — stroke 2, round caps/joins) ----
+        "cast" -> {
+            // IcCast: rounded screen + cast dot + two wave arcs bottom-left
+            path({
+                moveTo(4.6f, 4.6f)
+                lineTo(19.4f, 4.6f)
+                quadraticBezierTo(21.4f, 4.6f, 21.4f, 6.6f)
+                lineTo(21.4f, 17.4f)
+                quadraticBezierTo(21.4f, 19.4f, 19.4f, 19.4f)
+                lineTo(4.6f, 19.4f)
+                quadraticBezierTo(2.6f, 19.4f, 2.6f, 17.4f)
+                lineTo(2.6f, 6.6f)
+                quadraticBezierTo(2.6f, 4.6f, 4.6f, 4.6f)
+                close()
+            })
+            circle(4.9f, 18.6f, 1.15f, fill = true)
+            arc(3.5f, 18.6f, 3.7f, 270f, 90f)
+            arc(3.5f, 18.6f, 7.2f, 270f, 90f)
+        }
+        "full-screen-expand" -> {
+            // IcFullscreen: two diagonal arrows pointing OUT on the
+            // top-left / bottom-right diagonal
+            line(10.5f, 10.5f, 4f, 4f)
+            line(4f, 9f, 4f, 4f); line(4f, 4f, 9f, 4f)
+            line(13.5f, 13.5f, 20f, 20f)
+            line(20f, 15f, 20f, 20f); line(20f, 20f, 15f, 20f)
+        }
+        "full-screen-exit" -> {
+            // IcFullscreenExit: two diagonal arrows pointing INWARDS on the
+            // same diagonal (YouTube fullscreen-exit)
+            line(4f, 4f, 10.5f, 10.5f)
+            line(10.5f, 5.5f, 10.5f, 10.5f); line(10.5f, 10.5f, 5.5f, 10.5f)
+            line(20f, 20f, 13.5f, 13.5f)
+            line(13.5f, 18.5f, 13.5f, 13.5f); line(13.5f, 13.5f, 18.5f, 13.5f)
+        }
+        "clip" -> {
+            // IcClip: four-point sparkle (always filled like the reference)
+            val sparkle = androidx.compose.ui.graphics.Path().apply {
+                moveTo(12f, 2.6f)
+                cubicTo(12.7f, 7.5f, 14.5f, 9.3f, 19.4f, 10f)
+                cubicTo(14.5f, 10.7f, 12.7f, 12.5f, 12f, 17.4f)
+                cubicTo(11.3f, 12.5f, 9.5f, 10.7f, 4.6f, 10f)
+                cubicTo(9.5f, 9.3f, 11.3f, 7.5f, 12f, 2.6f)
+                close()
+            }
+            drawPath(sparkle, color)
+        }
         "arrow-up-down" -> {
             // lucide arrow-up-down
             path({ moveTo(21f, 3f); lineTo(21f, 9f); lineTo(15f, 9f) })

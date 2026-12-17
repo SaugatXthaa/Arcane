@@ -215,6 +215,27 @@ data class ArcaneColors(
     val tooltip: Color = WebTooltipDark,
 )
 
+/** Always-dark palette for surfaces that sit on video (player panels,
+ *  cast picker) — sheet rows keep white text in the light theme too. */
+fun playerPanelColors(): ArcaneColors = ArcaneColors(
+    chipBg = WebChipDark,
+    chipSelectedBg = Color(0xFFF1F1F1),
+    chipText = Color(0xFF0F0F0F),
+    secondaryText = WebText2Dark,
+    link = YTBlue,
+    navBg = WebBgDark,
+    isDark = true,
+    bg = WebBgDark,
+    surface = WebSurfaceDark,
+    surface2 = WebSurface2Dark,
+    text = WebTextDark,
+    text2 = WebText2Dark,
+    line = WebLineDark,
+    brand = YTWhite,
+    brandText = Color.Black,
+    tooltip = WebTooltipDark,
+)
+
 val LocalArcaneColors = staticCompositionLocalOf {
     ArcaneColors(YTChip, YTChipSelected, Color(0xFF0F0F0F), YTTextSecondary, YTBlue, YTBg, true)
 }

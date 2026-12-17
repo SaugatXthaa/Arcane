@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +43,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,11 +101,56 @@ private const val SWIPE_ENTER_FULLSCREEN = 5
 private const val SWIPE_EXIT_FULLSCREEN = 6
 private const val SWIPE_PINCH = 7
 
-private const val AUTO_HIDE_MS = 3_500L          // meetube MobilePlaybackActivity.AUTO_HIDE_MS
+private const val AUTO_HIDE_MS = 3_000L          // ytplayer spec: auto-hide 3000ms while playing only
 private const val HOLD_SPEED_DEFAULT = 2f        // meetube beginHoldSpeed HOLD_SPEED
 private const val PINCH_TRIGGER_RATIO = 1.15f    // meetube PinchZoomLayout.PINCH_TRIGGER_RATIO
 private const val MAX_ZOOM = 8f                  // meetube PinchZoomLayout.MAX_ZOOM
 private const val LEVEL_ZONE = 3f / 8f           // meetube LEVEL_ZONE (outer 3/8 each side)
+
+/* ---------------- ytplayer preview tokens (1:1 spec) ---------------- */
+private val YT_RED = Color(0xFFFF0000)               // yt_accent #FF0000 — progress line + sliders
+private val PILL_BG = Color(0xB3000000)              // yt_pill_bg rgba(0,0,0,0.70) — time/chapter pills
+private val CENTER_BG = Color(0x80000000)            // rgba(0,0,0,0.50) — center circles + fs circles
+private val YT_TRACK = Color(0x40FFFFFF)             // rgba(255,255,255,0.25) — controls-state track
+private val YT_BUFFER_TRACK = Color(0x73FFFFFF)      // rgba(255,255,255,0.45) — buffered range
+private val YT_IDLE_TRACK = Color(0x33FFFFFF)        // rgba(255,255,255,0.20) — hidden-state unwatched
+private val YT_WATCHED = Color(0xCCFFFFFF)           // rgba(255,255,255,0.80) — hidden-state watched
+private val YT_TEXT2 = Color(0xFFBBBBBB)             // #bbb — secondary text inside pills
+
+/** One chapter segment — built from the episode's Intro/Outro windows so the
+ *  player chrome (center transport, chapter pill, progress gaps) behaves
+ *  exactly like the ytplayer reference with its CHAPTERS list. */
+private data class PlayerChapter(val startSec: Double, val endSec: Double, val title: String)
+
+private fun buildPlayerChapters(
+    introWin: Pair<Long, Long>?,
+    outroWin: Pair<Long, Long>,
+    durationMs: Long,
+    episodeTitle: String,
+): List<PlayerChapter> {
+    val durSec = durationMs / 1000.0
+    if (durSec <= 0.0) return emptyList()
+    val intro = introWin?.takeIf { it.second > it.first && it.first / 1000.0 < durSec }
+    val outro = outroWin.takeIf { it.second > it.first && it.first / 1000.0 < durSec && (intro == null || it.first != intro.first) }
+    val introEnd = intro?.second?.div(1000.0)
+    val outroStart = outro?.first?.div(1000.0)
+    return when {
+        introEnd != null && outroStart != null && outroStart > introEnd -> listOf(
+            PlayerChapter(0.0, introEnd, "Intro"),
+            PlayerChapter(introEnd, outroStart, episodeTitle),
+            PlayerChapter(outroStart, durSec, "Outro"),
+        )
+        introEnd != null -> listOf(
+            PlayerChapter(0.0, introEnd, "Intro"),
+            PlayerChapter(introEnd, durSec, episodeTitle),
+        )
+        outroStart != null -> listOf(
+            PlayerChapter(0.0, outroStart, episodeTitle),
+            PlayerChapter(outroStart, durSec, "Outro"),
+        )
+        else -> listOf(PlayerChapter(0.0, durSec, episodeTitle))
+    }
+}
 
 @Composable
 fun ArcanePlayer(
@@ -153,6 +202,12 @@ fun ArcanePlayer(
     // fullscreen rule from the shared KMP player
     val mediaPortrait = state.videoW > 0 && state.videoH > 0 && state.videoH > state.videoW
     var rotatedFullscreen by remember { mutableStateOf(false) }
+    // ytplayer reference: the bottom row carries TWO fullscreen entries — the
+    // expand icon opens the PORTRAIT fullscreen (phone upright, letterboxed,
+    // immersive) and the corners icon (always LAST) opens the LANDSCAPE
+    // fullscreen (sensor-landscape rotate). rotatedFullscreen == the phone
+    // actually rotated; fullscreen && !rotatedFullscreen == portrait fullscreen.
+    var castOpen by remember { mutableStateOf(false) }
 
     // ---- v3.41 ytkace-parity feature state ----
     val settings2 = Settings.current
@@ -179,16 +234,18 @@ fun ArcanePlayer(
     val posSecNow = state.positionMs / 1000.0
     val introWin = host.introWindow()
     val outroWin = host.outroWindow()
-    val chapterName = when {
-        introWin != null && introWin.second > introWin.first && posSecNow >= introWin.first && posSecNow < introWin.second -> "Intro"
-        outroWin.second > outroWin.first && posSecNow >= outroWin.first && posSecNow < outroWin.second -> "Outro"
-        else -> null
+    // ytplayer chapter model — the Intro/Outro windows become real chapters:
+    // [0 → intro end) "Intro" · (intro end → outro start) episode title ·
+    // [outro start → end) "Outro". With no windows the whole episode is one
+    // chapter named after the episode, exactly like the single-chapter case.
+    val playerChapters = buildPlayerChapters(introWin, outroWin, state.durationMs, host.title())
+    val currentChapter = run {
+        var found: PlayerChapter? = null
+        for (c in playerChapters) if (c.startSec <= posSecNow) found = c
+        found ?: playerChapters.firstOrNull()
     }
-    val chapterStartSec = when (chapterName) {
-        "Intro" -> introWin?.first
-        "Outro" -> if (outroWin.second > outroWin.first) outroWin.first else null
-        else -> null
-    }
+    val chapterName = currentChapter?.title
+    val chapterStartSec = currentChapter?.startSec?.times(1000)?.toLong()
 
     // auto-hide controls — 3.5s while playing (meTube AUTO_HIDE_MS); the
     // "keep controls visible" setting pins them on (ytkace parity)
@@ -385,6 +442,31 @@ fun ArcanePlayer(
         playerHaptic()
     }
 
+    // ytplayer reference stepChapter: back lands on the current chapter start
+    // (or the previous one inside the first 3s), forward jumps to the next
+    // chapter boundary; past the last chapter it ends at the tail.
+    fun stepChapter(dir: Int) {
+        val pos = state.positionMs / 1000.0
+        if (dir < 0) {
+            var idx = 0
+            for (i in playerChapters.indices.reversed()) {
+                if (playerChapters[i].startSec <= pos) { idx = i; break }
+            }
+            val cur = playerChapters.getOrNull(idx) ?: return
+            val prev = playerChapters.getOrNull(maxOf(0, idx - 1))
+            val target = if (pos - cur.startSec > 3.0 || idx == 0) cur.startSec else (prev?.startSec ?: 0.0)
+            engine.seekTo((target * 1000).toLong())
+        } else {
+            val next = playerChapters.firstOrNull { it.startSec > pos + 0.5 }
+            if (next != null) {
+                engine.seekTo((next.startSec * 1000).toLong())
+            } else if (state.durationMs > 0) {
+                engine.seekTo(state.durationMs - 250)
+                engine.pause()
+            }
+        }
+    }
+
     fun enterFullscreen() {
         setFullscreen(true)
         // the page reflows FIRST (player -> fillMaxSize over everything), then
@@ -397,6 +479,29 @@ fun ArcanePlayer(
             rotatedFullscreen = true
             enterImmersiveFullscreen()
         }
+    }
+
+    /** Portrait fullscreen (reference expand icon): the phone stays upright,
+     *  the video letterboxes, the system chrome hides — no rotation. */
+    fun enterFullscreenPortrait() {
+        setFullscreen(true)
+        host.onFullscreenChanged(true)
+        rotatedFullscreen = false
+        enterImmersiveFullscreen()
+    }
+
+    /** Landscape fullscreen (reference corners icon, always the last entry):
+     *  the phone rotates to sensor-landscape. Vertical media opens the
+     *  portrait fullscreen instead (reference rule). */
+    fun enterFullscreenLandscape() {
+        if (mediaPortrait) {
+            enterFullscreenPortrait()
+            return
+        }
+        setFullscreen(true)
+        host.onFullscreenChanged(true)
+        rotatedFullscreen = true
+        enterImmersiveFullscreen()
     }
 
     fun exitFullscreen() {
@@ -677,94 +782,114 @@ fun ArcanePlayer(
             }
 
             /* ---- TOP BAR ---- */
-            if (fullscreen) {
-                // centered title on the top row (meTube placeTitle landscape/vertical-fs)
+            // ytplayer reference: the landscape fullscreen shows title + channel
+            // on the LEFT and the SAME top cluster as the portrait player on
+            // the right — autoplay pill, cast, CC, gear. The portrait/inline
+            // layout shows ONLY the down arrow (opens the PiP floating window;
+            // inside fullscreen it collapses back) plus that same cluster — no
+            // title row, no headphones icon (reference portrait overlay).
+            if (fullscreen && rotatedFullscreen) {
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 12.dp, top = 10.dp, end = 108.dp),
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 63.dp, top = 8.dp, end = 62.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        host.title(),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        host.episodeLabel(),
-                        color = Color(0xCCFFFFFF),
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = 10.dp, start = 4.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PlayerIconButton("chevron-down", "Minimize", Modifier.padding(start = 0.dp)) {
-                        minimizeToMiniplayer()
-                    }
-                    // audio-only headphones — mobile_player_audio
-                    PlayerIconButton("headphones", "Audio only", Modifier.padding(start = 0.dp)) {
-                        minimizeToMiniplayer()
-                        toast.show("Audio only — keeps playing in the miniplayer")
-                    }
-                    Column(Modifier.weight(1f).padding(start = 8.dp, end = 4.dp)) {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             host.title(),
                             color = Color.White,
-                            fontSize = 15.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
-                            lineHeight = 19.sp,
+                            lineHeight = 17.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             host.episodeLabel(),
-                            color = Color(0xCCFFFFFF),
-                            fontSize = 13.sp,
+                            color = YT_TEXT2,
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 1.dp),
                         )
                     }
-                    // top-right trio (cast omitted — no cast backend): CC + gear
-                    PlayerIconButton("subtitles", "Captions") { menu = "captions" }
-                    PlayerIconButton("settings", "Player settings") { menu = "root" }
+                    AutoplayPillButton(44.dp) {
+                        Settings.update { it.copy(autoplayNext = !Settings.current.autoplayNext) }
+                        toast.show(if (Settings.current.autoplayNext) "Autoplay is on" else "Autoplay is off")
+                    }
+                    PlayerIconButton("cast", "Cast", Modifier.size(44.dp)) { castOpen = true }
+                    PlayerIconButton("cc", "Captions", Modifier.size(44.dp)) { menu = "captions" }
+                    PlayerIconButton("settings", "Player settings", Modifier.size(44.dp)) { menu = "root" }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = 8.dp, start = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Down arrow (reference IMG_6414): opens the PiP floating
+                    // window; inside the portrait fullscreen it collapses back.
+                    PlayerIconButton("chevron-down", if (fullscreen) "Exit fullscreen" else "Open Picture-in-Picture", Modifier.width(41.dp)) {
+                        if (fullscreen) exitFullscreen() else minimizeToMiniplayer()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // top-right cluster per reference IMG_6440/IMG_6442:
+                    // autoplay pill (39x24 stadium), cast, CC, gear — 41dp targets
+                    AutoplayPillButton(42.dp) {
+                        Settings.update { it.copy(autoplayNext = !Settings.current.autoplayNext) }
+                        toast.show(if (Settings.current.autoplayNext) "Autoplay is on" else "Autoplay is off")
+                    }
+                    PlayerIconButton("cast", "Cast", Modifier.size(41.dp)) { castOpen = true }
+                    PlayerIconButton("cc", "Captions", Modifier.size(41.dp)) { menu = "captions" }
+                    PlayerIconButton("settings", "Player settings", Modifier.size(41.dp)) { menu = "root" }
                 }
             }
 
-            /* ---- CENTER TRANSPORT: previous / play-pause / next ---- */
-            if (!locked) {
+            /* ---- CENTER TRANSPORT: previous chapter / play-pause / next chapter ---- */
+            // ytplayer reference: 40dp side circles + 52dp center circle on
+            // rgba(0,0,0,0.5), 44dp apart, stepping CHAPTERS (not episodes).
+            // HIDDEN while the "Playing next in" countdown card is up: the
+            // reference shows ONLY the card in that state.
+            if (!locked && !upNext) {
+                val prevEnabled = !(currentChapter === playerChapters.firstOrNull() && posSecNow < (playerChapters.firstOrNull()?.startSec ?: 0.0) + 5.0)
                 Row(
                     Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(44.dp),
                 ) {
-                    Box(Modifier.size(48.dp).clickable(enabled = host.hasPrev()) { host.onPrevEpisode() }, contentAlignment = Alignment.Center) {
-                        WebIcon(
-                            "skip-back", size = 26.dp,
-                            color = if (host.hasPrev()) Color.White else Color.White.copy(alpha = 0.35f),
-                        )
+                    // Reference IMG_6440: prev dims (and no-ops) while the video
+                    // sits within the first seconds of the first chapter.
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(CENTER_BG)
+                            .clickable(enabled = prevEnabled) { stepChapter(-1) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon("previous", size = 26.dp, color = Color.White.copy(alpha = if (prevEnabled) 1f else 0.45f), filled = true)
                     }
-                    Box(Modifier.size(64.dp).clickable { engine.togglePlayPause() }, contentAlignment = Alignment.Center) {
-                        WebIcon(
-                            when {
-                                state.ended -> "refresh"
-                                state.playing -> "pause"
-                                else -> "play"
-                            },
-                            size = 40.dp, color = Color.White, filled = true,
-                        )
+                    Box(
+                        Modifier.size(52.dp).clip(CircleShape).background(CENTER_BG)
+                            .clickable { engine.togglePlayPause() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            state.buffering && state.playing -> CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            state.ended -> WebIcon("refresh", size = 30.dp, color = Color.White, filled = true)
+                            else -> WebIcon(
+                                if (state.playing) "pause" else "play",
+                                size = 34.dp, color = Color.White, filled = true,
+                            )
+                        }
                     }
-                    Box(Modifier.size(48.dp).clickable(enabled = host.hasNext()) { host.onNextEpisode() }, contentAlignment = Alignment.Center) {
-                        WebIcon(
-                            "skip-forward", size = 26.dp,
-                            color = if (host.hasNext()) Color.White else Color.White.copy(alpha = 0.35f),
-                        )
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(CENTER_BG)
+                            .clickable { stepChapter(1) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WebIcon("next", size = 26.dp, color = Color.White, filled = true)
                     }
                 }
             }
@@ -802,84 +927,170 @@ fun ArcanePlayer(
                 )
             }
 
-            /* ---- FULLSCREEN ACTIONS PILL (like/dislike/comments/share/download/save) ---- */
-            if (fullscreen && controlsVisible) {
-                Row(
-                    Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 26.dp)
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(Color(0xB3000000))
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    PlayerActionIcon("thumbs-up", host.likedState() == "liked") { host.onLikeToggle() }
-                    PlayerActionIcon("thumbs-down", host.likedState() == "disliked") { host.onDislikeToggle() }
-                    PlayerActionIcon("message-square-text", false) { host.onCommentsClick() }
-                    PlayerActionIcon("share-2", false) { host.onShareClick() }
-                    PlayerActionIcon("download", false) { host.onDownloadClick() }
-                    PlayerActionIcon("bookmark", false) { host.onSaveToList() }
-                }
-            }
-
-            /* ---- BOTTOM ROW: time pill · chapter · speed · quality · fullscreen ---- */
-            if (controlsVisible && !locked) {
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.BottomCenter)
-                        .padding(start = 8.dp, end = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // time on one glass pill (mobile_player_time)
-                    Row(
-                        Modifier.clip(RoundedCornerShape(100.dp))
-                            .background(Color(0xB3000000))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(formatTime(state.positionMs), color = Color.White, fontSize = 12.sp)
-                        Text(
-                            if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 12.sp,
+            /* ---- PLAYER TIME BAR — ytplayer reference Seekbar ----
+               Red played line + thumb ONLY while the controls are on (or a
+               scrub is live); hidden state = a thin two-tone PROGRESS line —
+               watched portion white, rest dimmed — with chapter gaps in both
+               states. Pinned to the very bottom edge of the player. */
+            PlayerTimeBar(
+                positionMs = state.positionMs,
+                durationMs = state.durationMs,
+                bufferedMs = state.bufferedMs,
+                shown = (controlsVisible && !locked) || scrubbing,
+                chapterStarts = playerChapters.drop(1).map { (it.startSec / maxOf(1.0, state.durationMs / 1000.0)).toFloat().coerceIn(0f, 1f) },
+                scrubbing = scrubbing,
+                scrubFrac = scrubFrac,
+                markers = if (Settings.current.sponsorBlock && Settings.current.sbMarkers) {
+                    sbSegments.mapNotNull { seg ->
+                        if (state.durationMs <= 0L) return@mapNotNull null
+                        Triple(
+                            (seg.startSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
+                            (seg.endSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
+                            Color(SponsorBlockApi.categoryColor(seg.category)),
                         )
                     }
-                    if (chapterName != null) {
-                        Row(
-                            Modifier.padding(start = 8.dp)
-                                .clip(RoundedCornerShape(100.dp))
-                                .background(Color(0xB3000000))
-                                .clickable { toast.show("Chapters — $chapterName") }
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                } else emptyList(),
+                onScrubStart = { scrubbing = true; controlsVisible = true },
+                onScrub = { scrubFrac = it },
+                onScrubEnd = {
+                    scrubbing = false
+                    if (state.durationMs > 0) engine.seekTo((it * state.durationMs).toLong())
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            )
+
+            /* ---- BOTTOM ROWS — ytplayer reference geometry ---- */
+            if (controlsVisible && !locked) {
+                if (fullscreen && rotatedFullscreen) {
+                    // LANDSCAPE FULLSCREEN (reference IMG_6443/IMG_6450):
+                    // pill row raised at bottom 77 with the exit circle, and the
+                    // action pill at bottom 12 + the "More videos" chip.
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                            .padding(start = 70.dp, end = 68.dp, bottom = 77.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TimePill(state.positionMs, state.durationMs)
+                        ChapterPill(chapterName) { toast.show("Chapters — $chapterName") }
+                        Spacer(Modifier.weight(1f))
+                        // Exit-fullscreen circle at the row's right end: dark
+                        // 29dp circle, white arrows (reference IMG_6443/6450).
+                        Box(
+                            Modifier.size(48.dp).clickable { exitFullscreen() },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                "· $chapterName",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                            )
-                            WebIcon("chevron-right", size = 13.dp, color = Color.White.copy(alpha = 0.8f))
+                            Box(
+                                Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                WebIcon("full-screen-exit", size = 16.dp, color = Color.White, filled = true)
+                            }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (Settings.current.speedPill && abs(state.speed - 1f) > 0.01f) {
-                        GlassPill(speedLabel(state.speed)) { menu = "speed" }
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.BottomCenter)
+                            .padding(start = 74.dp, end = 70.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Bottom action pill: like · dislike · comment · save ·
+                        // share · clip · more inside ONE rounded pill (40dp tall).
+                        Row(
+                            Modifier.clip(RoundedCornerShape(20.dp))
+                                .background(Color(0x80000000))
+                                .padding(horizontal = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PlayerActionIcon("thumbs-up", host.likedState() == "liked") { host.onLikeToggle() }
+                            PlayerActionIcon("thumbs-down", host.likedState() == "disliked") { host.onDislikeToggle() }
+                            PlayerActionIcon("message-square-text", false) { host.onCommentsClick() }
+                            PlayerActionIcon("bookmark", false) { host.onSaveToList() }
+                            PlayerActionIcon("share-2", false) { host.onShareClick() }
+                            PlayerActionIcon("clip", false) { toast.show("Clip is not available yet") }
+                            PlayerActionIcon("more-vertical", false) { menu = "root" }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // "More videos" chip (reference bottom-right): translucent
+                        // stadium — opens the next episode.
+                        Box(
+                            Modifier.clip(RoundedCornerShape(100.dp))
+                                .background(Color(0x80000000))
+                                .clickable { host.onNextEpisode() }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("More videos", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
-                    if (Settings.current.qualityPill && state.quality != "auto") {
-                        GlassPill(state.quality) { menu = "quality" }
-                    }
-                    if (fullscreen) {
-                        PlayerIconButton("minimize", "Exit fullscreen") { exitFullscreen() }
-                    } else {
-                        PlayerIconButton("maximize", "Fullscreen") { enterFullscreen() }
+                } else {
+                    // PORTRAIT / INLINE (reference IMG_6480): the pill row hugs
+                    // the thin progress line at the very bottom edge; TWO
+                    // fullscreen entries — expand = portrait fullscreen,
+                    // corners = landscape fullscreen, always the LAST icon.
+                    Row(
+                        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TimePill(state.positionMs, state.durationMs)
+                        ChapterPill(chapterName) { toast.show("Chapters — $chapterName") }
+                        Spacer(Modifier.weight(1f))
+                        // Portrait fullscreen entry: expand arrows inside the
+                        // dark 29dp circle (48dp touch target like the
+                        // reference IconBtn); inside the portrait fullscreen
+                        // it collapses back.
+                        Box(
+                            Modifier.size(48.dp).clickable {
+                                if (fullscreen && !rotatedFullscreen) exitFullscreen() else enterFullscreenPortrait()
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                WebIcon(
+                                    if (fullscreen && !rotatedFullscreen) "full-screen-exit" else "full-screen-expand",
+                                    size = 17.dp, color = Color.White, filled = true,
+                                )
+                            }
+                        }
+                        // Landscape fullscreen entry (corners) — always LAST.
+                        // Hidden inside the portrait fullscreen of a vertical
+                        // episode (it would be a no-op there).
+                        if (!(fullscreen && !rotatedFullscreen && mediaPortrait)) {
+                            Box(
+                                Modifier.size(48.dp).clickable {
+                                    if (fullscreen && rotatedFullscreen) exitFullscreen() else enterFullscreenLandscape()
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier.size(29.dp).clip(CircleShape).background(CENTER_BG),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    WebIcon("full-screen", size = 17.dp, color = Color.White, filled = true)
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             /* ---- CAPTION OVERLAY (both engines feed engine.activeCues) ---- */
+            // ytplayer reference offsets: caption box bottom sits ~46pt above
+            // the player bottom in the portrait player (~40dp), ~60dp in the
+            // portrait fullscreen and ~115dp in the landscape fullscreen.
             if (activeCues.isNotEmpty()) {
+                val captionBottom = when {
+                    fullscreen && rotatedFullscreen -> 115.dp
+                    fullscreen -> 60.dp
+                    else -> 40.dp
+                }
                 Column(
                     Modifier.align(Alignment.BottomCenter)
-                        .padding(start = 24.dp, end = 24.dp, bottom = if (controlsVisible && !locked) 96.dp else 22.dp),
+                        .padding(start = 24.dp, end = 24.dp, bottom = captionBottom),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     activeCues.forEach { cue ->
@@ -902,36 +1113,6 @@ fun ArcanePlayer(
                     }
                 }
             }
-
-            /* ---- PLAYER TIME BAR (YouTube three states: idle watched-white
-               thin line · buffered brighter · pressed red with dot) ---- */
-            PlayerTimeBar(
-                positionMs = state.positionMs,
-                durationMs = state.durationMs,
-                bufferedMs = state.bufferedMs,
-                controlsVisible = controlsVisible,
-                locked = locked,
-                fullscreen = fullscreen,
-                scrubbing = scrubbing,
-                scrubFrac = scrubFrac,
-                markers = if (Settings.current.sponsorBlock && Settings.current.sbMarkers) {
-                    sbSegments.mapNotNull { seg ->
-                        if (state.durationMs <= 0L) return@mapNotNull null
-                        Triple(
-                            (seg.startSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
-                            (seg.endSec * 1000 / state.durationMs).toFloat().coerceIn(0f, 1f),
-                            Color(SponsorBlockApi.categoryColor(seg.category)),
-                        )
-                    }
-                } else emptyList(),
-                onScrubStart = { scrubbing = true },
-                onScrub = { scrubFrac = it },
-                onScrubEnd = {
-                    scrubbing = false
-                    if (state.durationMs > 0) engine.seekTo((it * state.durationMs).toLong())
-                },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-            )
 
             /* ---- DTAP RIPPLES (YouTubeOverlay parity) ---- */
             ripples.forEach { ripple ->
@@ -1032,7 +1213,10 @@ fun ArcanePlayer(
             }
         }
 
-        /* ---------------- sheets (meTube sheet_mobile_* design) ---------------- */
+        /* ---------------- player settings panel (ytplayer reference) ---------------- */
+        // The settings panel shows in the MIDDLE of the screen (landscape:
+        // above the bottom edge; portrait fullscreen: centered) and closes on
+        // an outside press — same in normal mode (reference spec).
         if (menu != null) {
             val activeServer = host.servers().firstOrNull { it.id == host.serverId() }
             val laneLabel = when (activeServer?.audio) {
@@ -1054,7 +1238,11 @@ fun ArcanePlayer(
             val epN = host.epNumber()
             val totalE = host.totalEps()
             val pipSupported = isPipSupported()
-            WebBottomSheet(visible = true, onDismiss = { menu = null }) {
+            PlayerSettingsPanel(
+                centered = !(fullscreen && rotatedFullscreen),
+                raiseAboveBottom = fullscreen && rotatedFullscreen,
+                onDismiss = { menu = null },
+            ) {
                 when (menu) {
                     "servers" -> {
                         SheetTitle("Servers", onClose = { menu = "root" })
@@ -1472,9 +1660,10 @@ fun ArcanePlayer(
                             "subtitles", "Captions",
                             if (subsAvailable) (if (state.selectedSubtitle != "off") "On" else "Off") else "None on this server",
                         ) { menu = "captions" }
-                        if (Settings.current.speedPill) {
-                            SheetRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
-                        }
+                        // Playback speed / Quality rows — always present like the
+                        // reference root menu (Servers, Audio, Subs, Speed, Quality,
+                        // Queue, Loop)
+                        SheetRow("gauge", "Playback speed", speedLabel(state.speed)) { menu = "speed" }
                         if (Settings.current.sleepRow) {
                             SheetRow(
                                 "clock", "Sleep timer",
@@ -1494,9 +1683,7 @@ fun ArcanePlayer(
                             if (!Settings.current.sponsorBlock) "Off"
                             else "${sbSegments.size} segments",
                         ) { menu = "sponsorblock" }
-                        if (Settings.current.qualityPill) {
-                            SheetRow("list-video", "Episodes", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
-                        }
+                        SheetRow("list-video", "Episodes", "EP $epN" + if (totalE > 0 && epN in 1 until totalE) "–${minOf(totalE, epN + 9)}" else "") { menu = "queue" }
                         SheetToggleRow("sparkles", "Autoplay next episode", Settings.current.autoplayNext) {
                             Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
                             toast.show(if (Settings.current.autoplayNext) "Autoplay on" else "Autoplay off")
@@ -1543,6 +1730,15 @@ fun ArcanePlayer(
                 Spacer(Modifier.height(8.dp))
             }
         }
+
+        /* ---- Cast device picker (reference cast button) ---- */
+        if (castOpen) {
+            CastPanel(
+                centered = fullscreen,
+                onToast = { toast.show(it) },
+                onClose = { castOpen = false },
+            )
+        }
     }
 }
 
@@ -1558,6 +1754,233 @@ private fun PlayerIconButton(icon: String, desc: String, modifier: Modifier = Mo
         contentAlignment = Alignment.Center,
     ) {
         WebIcon(icon, size = 24.dp, color = Color.White)
+    }
+}
+
+/** Time pill (reference IMG_6481): small 12sp digits on a dark stadium —
+ *  position white, duration #bbb. */
+@Composable
+private fun TimePill(positionMs: Long, durationMs: Long) {
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(PILL_BG)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (durationMs > 0) " / ${formatTime(durationMs)}" else "",
+            color = YT_TEXT2,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+/** Chapter pill: » glyph + current chapter title + small chevron
+ *  (reference IMG_6440/IMG_6444). */
+@Composable
+private fun ChapterPill(title: String?, onClick: () -> Unit) {
+    if (title.isNullOrBlank()) return
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(PILL_BG)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // double-chevron glyph (reference DoubleChevronGlyph, filled)
+        Canvas(Modifier.size(12.dp)) {
+            val s = size.width / 24f
+            fun chevron(x: Float) {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x * s, 6f * s)
+                    lineTo((x - 1.41f) * s, 7.41f * s)
+                    lineTo((x + 3.17f) * s, 12f * s)
+                    lineTo((x - 1.41f) * s, 16.59f * s)
+                    lineTo(x * s, 18f * s)
+                    lineTo((x + 6f) * s, 12f * s)
+                    close()
+                }
+                drawPath(p, Color.White)
+            }
+            chevron(5.5f)
+            chevron(12.5f)
+        }
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp),
+        )
+        WebIcon("chevron-right", size = 12.dp, color = Color.White.copy(alpha = 0.8f))
+    }
+}
+
+/** Autoplay pill button (reference IcAutoplayPill): the 39x24 stadium with
+ *  the toggle knob — ON: light knob + dark play triangle on the right;
+ *  OFF: dark knob + white pause bars on the left. */
+@Composable
+private fun AutoplayPillButton(targetSize: Dp, onClick: () -> Unit) {
+    val on = Settings.current.autoplayNext
+    Box(Modifier.size(targetSize).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(39.dp, 24.dp)) {
+            val s = size.width / 39f
+            val h = 24f * s
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.30f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f),
+            )
+            if (on) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.55f),
+                    radius = 9.6f * s,
+                    center = Offset(27.2f * s, 12f * s),
+                )
+                val tri = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(25.4f * s, 7.9f * s)
+                    lineTo(25.4f * s, 16.1f * s)
+                    lineTo(32f * s, 12f * s)
+                    close()
+                }
+                drawPath(tri, Color(0xFF0F0F0F))
+            } else {
+                drawCircle(
+                    color = Color(0x8C000000),
+                    radius = 9.6f * s,
+                    center = Offset(11.8f * s, 12f * s),
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(8.6f * s, 8.1f * s),
+                    size = androidx.compose.ui.geometry.Size(2.5f * s, 7.8f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * s, 1f * s),
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(12.5f * s, 8.1f * s),
+                    size = androidx.compose.ui.geometry.Size(2.5f * s, 7.8f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1f * s, 1f * s),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Player settings panel — the ytplayer reference panel opens in the MIDDLE
+ * of the screen (landscape: above the bottom edge) and closes on an outside
+ * press — same in normal mode. Dark rgba(28,28,28,0.95), 240dp column.
+ */
+@Composable
+private fun PlayerSettingsPanel(
+    centered: Boolean,
+    raiseAboveBottom: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color(0x66000000))
+                .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
+        ) {
+            // the panel sits on video — always the dark palette so sheet rows
+            // keep white text in the light theme too
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.arcane.core.theme.LocalArcaneColors provides com.arcane.core.theme.playerPanelColors(),
+            ) {
+            Column(
+                Modifier
+                    .align(if (centered) Alignment.Center else Alignment.BottomCenter)
+                    .padding(bottom = if (!centered && raiseAboveBottom) 84.dp else 0.dp)
+                    .widthIn(max = 280.dp)
+                    .heightIn(max = 430.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xF21C1C1C))
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .verticalScroll(rememberScrollState()),
+                content = content,
+            )
+            }
+        }
+    }
+}
+
+/** Cast device picker (reference IMG_6447): "Select a device" + spinner and
+ *  the AirPlay & Bluetooth / nearby / add / learn-more rows. The floating
+ *  sheet variant in portrait, centered panel in fullscreen. */
+@Composable
+private fun CastPanel(centered: Boolean, onToast: (String) -> Unit, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color(0x66000000))
+                .pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) },
+        ) {
+            Column(
+                Modifier
+                    .align(if (centered) Alignment.Center else Alignment.BottomCenter)
+                    .padding(bottom = if (!centered) 16.dp else 0.dp)
+                    .padding(horizontal = 12.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xF21C1C1C))
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                // always-dark palette (panel sits on video)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.arcane.core.theme.LocalArcaneColors provides com.arcane.core.theme.playerPanelColors(),
+                ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Select a device", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                CastRow("cast", "AirPlay & Bluetooth devices", null) { onToast("No AirPlay or Bluetooth device found") }
+                CastRow("cast", "Find nearby devices automatically", "Allow local network access in Settings") { onToast("Searching for nearby devices…") }
+                CastRow("plus", "Add a device", null) { onToast("Pairing is not available yet") }
+                CastRow("info", "Learn More", null) { onToast("Opens casting help") }
+                Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastRow(icon: String, title: String, sub: String?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WebIcon(icon, size = 24.dp, color = Color.White)
+        Column(Modifier.padding(start = 22.dp)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            if (sub != null) {
+                Text(sub, color = YT_TEXT2, fontSize = 11.5.sp, lineHeight = 14.sp)
+            }
+        }
     }
 }
 
@@ -1713,22 +2136,25 @@ private fun UpNextCard(
 }
 
 /**
- * PlayerTimeBar — the YouTube three-state progress line pinned to the bottom
- * edge of the player:
- *  · idle / controls hidden — thin line, WATCHED portion WHITE, buffered
- *    brighter white, rest dim white (never a full-white bar);
- *  · touched (scrubbing) — the whole played portion turns RED with the red
- *    thumb dot and a time pill riding above the finger;
- *  · fullscreen — 4dp, dot + pills visible with the controls.
+ * PlayerTimeBar — 1:1 port of the ytplayer reference Seekbar, pinned to the
+ * very bottom edge of the player:
+ *  · shown state (controls on OR a scrub is live) — translucent 25% track,
+ *    buffered 45% range, RED played line (#FF0000) + red thumb; only a live
+ *    drag grows the line slightly;
+ *  · hidden state — a real PROGRESS line: watched portion white (80%), rest
+ *    dimmed (20%), no thumb, no red (reference IMG_6512 / recording
+ *    12-17-24: "the red line and the thumb appear only when the user presses");
+ *  · both states render chapter boundaries as small gaps in the line and the
+ *    SponsorBlock markers stay visible (ytkace parity).
+ * A 28dp touch strip above the line scrubs; the time bubble rides the thumb.
  */
 @Composable
 private fun PlayerTimeBar(
     positionMs: Long,
     durationMs: Long,
     bufferedMs: Long,
-    controlsVisible: Boolean,
-    locked: Boolean,
-    fullscreen: Boolean,
+    shown: Boolean,
+    chapterStarts: List<Float> = emptyList(),
     scrubbing: Boolean,
     scrubFrac: Float,
     markers: List<Triple<Float, Float, Color>> = emptyList(),
@@ -1737,12 +2163,28 @@ private fun PlayerTimeBar(
     onScrubEnd: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val arcane = LocalArcaneColors.current
     val frac = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val bufFrac = if (durationMs > 0) (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val shownFrac = if (scrubbing) scrubFrac else frac
-    val interactive = controlsVisible && !locked
-    val barHeight = if (fullscreen || scrubbing) 4.dp else 3.dp
+    val interactive = shown && !scrubbing
+    val dragging = scrubbing
+    val lineH = if (dragging) 4.dp else 2.dp
+    val thumbR = if (dragging) 7.dp else 5.dp
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var barWidthPx by remember { mutableIntStateOf(0) }
+    // chapter gaps measure ~0.62% of the bar width (reference IMG_6512)
+    val GAP = 0.0062f
+    // segments between chapter boundaries — the same list serves both states
+    val segs = remember(chapterStarts) {
+        val b = chapterStarts.map { it.coerceIn(0f, 1f) }.sorted()
+        val out = mutableListOf<Pair<Float, Float>>()
+        for (i in 0..b.size) {
+            val a = if (i == 0) 0f else (b[i - 1] + GAP / 2f)
+            val e = if (i == b.size) 1f else (b[i] - GAP / 2f)
+            if (e > a) out.add(a to e)
+        }
+        out.toList()
+    }
 
     // latest values for the long-lived gesture block (no stale captures)
     val currentScrubFrac by rememberUpdatedState(shownFrac)
@@ -1750,7 +2192,7 @@ private fun PlayerTimeBar(
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentOnScrubEnd by rememberUpdatedState(onScrubEnd)
 
-    Box(modifier.heightIn(min = 28.dp)) {
+    Box(modifier.heightIn(min = 28.dp).onSizeChanged { barWidthPx = it.width }) {
         // scrub band — the full-width touch strip above the line
         Box(
             Modifier.fillMaxWidth().height(28.dp)
@@ -1770,65 +2212,86 @@ private fun PlayerTimeBar(
                     }
                 },
         )
-        // the line itself
-        Canvas(Modifier.fillMaxWidth().height(barHeight).align(Alignment.BottomCenter)) {
+        // the line itself — pinned to the bottom edge (lineOffset 1dp)
+        Canvas(
+            Modifier.fillMaxWidth().height(lineH).align(Alignment.BottomCenter).padding(bottom = 1.dp),
+        ) {
             val trackW = size.width
             val y = size.height / 2f
-            if (scrubbing) {
-                // PRESSED — red played + dim rest (YouTube touch state)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.25f),
-                    start = Offset(0f, y), end = Offset(trackW, y),
-                    strokeWidth = size.height,
-                )
-                drawLine(
-                    color = arcane.brand,
-                    start = Offset(0f, y), end = Offset(trackW * shownFrac, y),
-                    strokeWidth = size.height,
-                )
-                drawCircle(color = arcane.brand, radius = 7.dp.toPx(), center = Offset(trackW * shownFrac, y))
-                drawCircle(color = Color.White, radius = 3.dp.toPx(), center = Offset(trackW * shownFrac, y))
-            } else {
-                // IDLE / watching — white watched portion on a dim track,
-                // buffered slightly brighter (YouTube's always-on progress line)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.20f),
-                    start = Offset(0f, y), end = Offset(trackW, y),
-                    strokeWidth = size.height,
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.38f),
-                    start = Offset(0f, y), end = Offset(trackW * bufFrac, y),
-                    strokeWidth = size.height,
-                )
-                drawLine(
-                    color = Color.White,
-                    start = Offset(0f, y), end = Offset(trackW * shownFrac, y),
-                    strokeWidth = size.height,
-                )
-                // SponsorBlock category markers (ytkace parity)
-                markers.forEach { (m0, m1, c) ->
+            val playedPct = shownFrac
+            // track segments (gap at every chapter boundary)
+            segs.forEach { (a, b) ->
+                if (shown) {
                     drawLine(
-                        color = c.copy(alpha = 0.85f),
-                        start = Offset(trackW * m0, y), end = Offset(trackW * m1.coerceAtLeast(m0 + 0.002f), y),
-                        strokeWidth = size.height * 1.35f,
+                        color = YT_TRACK,
+                        start = Offset(trackW * a, y), end = Offset(trackW * b, y),
+                        strokeWidth = size.height,
+                    )
+                } else {
+                    // hidden state — a real PROGRESS line per segment
+                    val watchedEnd = minOf(b, playedPct)
+                    val restStart = maxOf(a, playedPct)
+                    if (watchedEnd > a) drawLine(
+                        color = YT_WATCHED,
+                        start = Offset(trackW * a, y), end = Offset(trackW * watchedEnd, y),
+                        strokeWidth = size.height,
+                    )
+                    if (restStart < b) drawLine(
+                        color = YT_IDLE_TRACK,
+                        start = Offset(trackW * restStart, y), end = Offset(trackW * b, y),
+                        strokeWidth = size.height,
                     )
                 }
             }
+            // buffered range — only in the shown state
+            if (shown) {
+                segs.forEach { (a, b) ->
+                    val w = minOf(b, bufFrac) - a
+                    if (w > 0f) drawLine(
+                        color = YT_BUFFER_TRACK,
+                        start = Offset(trackW * a, y), end = Offset(trackW * (a + w), y),
+                        strokeWidth = size.height,
+                    )
+                }
+            }
+            // played range: red, thin — ONLY while pressed / controls on
+            if (shown) {
+                segs.forEach { (a, b) ->
+                    val w = minOf(b, playedPct) - a
+                    if (w > 0f) drawLine(
+                        color = YT_RED,
+                        start = Offset(trackW * a, y), end = Offset(trackW * (a + w), y),
+                        strokeWidth = size.height,
+                    )
+                }
+            }
+            // SponsorBlock category markers (ytkace parity)
+            markers.forEach { (m0, m1, c) ->
+                drawLine(
+                    color = c.copy(alpha = 0.85f),
+                    start = Offset(trackW * m0, y), end = Offset(trackW * m1.coerceAtLeast(m0 + 0.002f), y),
+                    strokeWidth = size.height,
+                )
+            }
+            // thumb: red dot sitting ON the line — shown state only
+            if (shown) {
+                drawCircle(color = YT_RED, radius = thumbR.toPx(), center = Offset(trackW * playedPct, y))
+            }
         }
-        // scrub time pill
+        // scrub time bubble riding the thumb
         if (scrubbing && durationMs > 0) {
+            val barWidthDp = with(density) { barWidthPx.toFloat().toDp() }
             Text(
                 formatTime((shownFrac * durationMs).toLong()),
                 color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(x = 260.dp * (shownFrac - 0.5f))
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(Color(0xB3000000))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .offset(x = (barWidthDp - 104.dp) * (shownFrac - 0.5f))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PILL_BG)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
     }
