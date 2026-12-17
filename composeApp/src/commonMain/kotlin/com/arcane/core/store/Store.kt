@@ -274,7 +274,6 @@ data class AppSettings(
     val hideSpoilers: Boolean = false,              // hide episode titles/thumbs until 80% watched
     val adultEcchi: Boolean = false,                // show ecchi content
     // playback — web /settings/player
-    val playerEngine: String = "default",           // default|desuka
     val audioLang: String = "sub",                  // sub|hardsub|dub
     val defaultServer: String = "auto",
     val autoplayNext: Boolean = true,
@@ -297,25 +296,6 @@ data class AppSettings(
     val autoPip: Boolean = true,
     // web: default subtitle language (player settings)
     val subLangDefault: String = "English",         // English|Japanese|None
-    // Desuka MPV — web ds* fields
-    val dsShaderMode: Int = 0,
-    val dsDeband: Boolean = false,
-    val dsThumbnail: Boolean = true,
-    val dsWatchLater: Boolean = true,
-    val dsCursorAutohide: Boolean = true,
-    val dsToast: Boolean = true,
-    val dsOsdDuration: Int = 1500,                  // 800|1500|2500|4000
-    val dsVolumeBar: String = "Vertical",           // Vertical|Horizontal
-    val dsUiLanguage: String = "English",           // English|Español
-    val dsCompactMode: Boolean = false,
-    val dsShowShaderButton: Boolean = false,
-    val dsShowSubEditButton: Boolean = false,
-    val dsShowInfoButton: Boolean = false,
-    val dsShowScreenshotButton: Boolean = false,
-    val dsVolumeInit: Int = 100,                    // 0|25|50|75|100
-    val dsAudioDelay: String = "0.0",               // -0.5|-0.2|0.0|0.2|0.5
-    val dsSubScale: Int = 100,                      // 50..200
-    val dsSubPos: Int = 90,                         // 10..100
     // downloads — web /settings/downloads
     val downloadOverWifiOnly: Boolean = false,
     val dlDefaultQuality: String = "1080p",         // web: 1080p|720p|480p

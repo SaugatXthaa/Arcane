@@ -546,7 +546,7 @@ private val SETTINGS_INDEX = listOf(
     SearchEntry("Check for Updates", "hub", listOf("update", "ota", "version", "upgrade")),
     SearchEntry("Content settings", "content", listOf("adult", "ecchi", "18+", "spoilers", "content")),
     SearchEntry("SponsorBlock", "sponsorblock", listOf("sponsor", "sponsorblock", "ad", "ads", "segments", "skip", "dislike", "return youtube dislike", "dearrow", "vote")),
-    SearchEntry("Playback settings", "player", listOf("player", "engine", "mpv", "desuka", "default player", "speed", "quality", "audio", "server", "autoplay", "sleep timer", "auto fullscreen", "volume boost", "end time", "keep controls", "dimming", "lock screen", "captions", "transcript")),
+    SearchEntry("Playback settings", "player", listOf("player", "default player", "speed", "quality", "audio", "server", "autoplay", "sleep timer", "auto fullscreen", "volume boost", "end time", "keep controls", "dimming", "lock screen", "captions", "transcript")),
     SearchEntry("Manga reader", "manga-reader", listOf("manga reader", "page curl", "page turn", "flip", "reading direction", "rtl", "tap zones", "volume paging", "e-ink", "auto turn")),
     SearchEntry("Notification settings", "notifications", listOf("notification", "new episodes", "announcements", "alerts")),
     SearchEntry("Subtitle settings", "subtitles", listOf("subtitle", "cc", "captions", "font", "size", "outline")),
@@ -983,18 +983,6 @@ private fun SettingsScaffold(
 
 /* ================= player ================= */
 
-private data class Anime4kMode(val v: Int, val label: String, val desc: String)
-
-private val ANIME4K_MODES = listOf(
-    Anime4kMode(0, "Off", "No shaders (fastest)"),
-    Anime4kMode(1, "Mode A (HQ)", "Restore_CNN_VL + Upscale_CNN_x2_VL + AutoDownscalePre + Upscale_CNN_x2_M"),
-    Anime4kMode(2, "Mode B (HQ)", "Restore_CNN_Soft_VL + Upscale_CNN_x2_VL + AutoDownscalePre + Upscale_CNN_x2_M"),
-    Anime4kMode(3, "Mode C (HQ)", "Upscale_Denoise_CNN_x2_VL + AutoDownscalePre + Upscale_CNN_x2_M"),
-    Anime4kMode(4, "Mode A+A (HQ)", "Mode A + extra Restore_CNN_M polish pass"),
-    Anime4kMode(5, "Mode B+B (HQ)", "Mode B + extra Restore_CNN_Soft_M polish pass"),
-    Anime4kMode(6, "Mode C+A (HQ)", "Mode C + extra Restore_CNN_M polish pass"),
-)
-
 @Composable
 private fun PlayerPage(onBack: () -> Unit) {
     val arcane = LocalArcaneColors.current
@@ -1003,198 +991,7 @@ private fun PlayerPage(onBack: () -> Unit) {
         Settings.update(t)
         s = Settings.current
     }
-    val desuka = s.playerEngine == "desuka"
-
     SettingsScaffold("Player settings", onBack) {
-        Caption("Player Engine")
-        Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))) {
-            RadioCard(
-                icon = "monitor-play",
-                title = "ARCANE Default",
-                desc = "Native player with gestures, double-tap skip, ambient glow and up-next autoplay.",
-                active = !desuka,
-                bigDesc = true,
-                onClick = { up { it.copy(playerEngine = "default") } },
-            )
-            RadioCard(
-                icon = "clapperboard",
-                title = "Desuka MPV",
-                desc = "mpv-style player from the mpv-desuka pack: ModernX UI, Anime4K real-time shaders, OSD, keyboard shortcuts, pan & scan, frame stepping and screenshots.",
-                active = desuka,
-                bigDesc = true,
-                onClick = { up { it.copy(playerEngine = "desuka") } },
-            )
-        }
-
-        if (desuka) {
-            Caption("Desuka MPV — Anime4K Shaders")
-            Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp))) {
-                ANIME4K_MODES.forEach { m ->
-                    val active = s.dsShaderMode == m.v
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { up { it.copy(dsShaderMode = m.v) } }
-                            .background(if (active) arcane.surface2 else arcane.surface)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .border(0.5.dp, arcane.line, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(m.v.toString(), color = arcane.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(m.label, color = arcane.text, fontSize = 15.sp)
-                            Spacer(Modifier.height(2.dp))
-                            Text(m.desc, color = arcane.text2, fontSize = 11.sp, lineHeight = 15.sp)
-                        }
-                        if (active) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("\u2713", color = arcane.brand, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-            Text(
-                "Real-time GPU upscale shaders from the Anime4K / mpv-desuka pack (keys 1-6 and 0 inside the player). Higher modes need a stronger GPU — start at Off on older devices.",
-                color = arcane.text2,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-            )
-
-            SettingsGroup {
-                ToggleSetting(
-                    "Deband + noise",
-                    "De-Ring/Deband pass with static noise hooks (player keybind: b)",
-                    s.dsDeband,
-                ) { v -> up { it.copy(dsDeband = v) } }
-                ToggleSetting(
-                    "Seek thumbnails",
-                    "Thumbfast-style video preview while scrubbing the seek bar",
-                    s.dsThumbnail,
-                ) { v -> up { it.copy(dsThumbnail = v) } }
-                ToggleSetting(
-                    "Watch later (resume)",
-                    "Reopen an episode exactly where you left it (mpv resume-playback)",
-                    s.dsWatchLater,
-                ) { v -> up { it.copy(dsWatchLater = v) } }
-                ToggleSetting(
-                    "Auto-hide cursor",
-                    "Hide the pointer after 1.5s while controls are idle (cursor-autohide)",
-                    s.dsCursorAutohide,
-                ) { v -> up { it.copy(dsCursorAutohide = v) } }
-                ToggleSetting(
-                    "Toast notifications",
-                    "ModernX-style on-screen toasts for shader modes, speed and volume",
-                    s.dsToast,
-                ) { v -> up { it.copy(dsToast = v) } }
-            }
-
-            Caption("Desuka MPV — Interface")
-            SettingsGroup {
-                SelectRow(
-                    label = "OSD duration",
-                    summary = "How long on-screen messages stay visible (mpv osd-duration)",
-                    options = listOf("800 ms", "1500 ms", "2500 ms", "4000 ms"),
-                    selected = "${s.dsOsdDuration} ms",
-                    onSelect = { label -> up { it.copy(dsOsdDuration = label.substringBefore(" ").toIntOrNull() ?: 1500) } },
-                )
-                SelectRow(
-                    label = "Volume bar orientation",
-                    summary = "modernx volume_bar_orientation",
-                    options = listOf("Vertical", "Horizontal"),
-                    selected = s.dsVolumeBar,
-                    onSelect = { label -> up { it.copy(dsVolumeBar = label) } },
-                )
-                SelectRow(
-                    label = "Interface language",
-                    summary = "modernx language (player labels)",
-                    options = listOf("English", "Español"),
-                    selected = s.dsUiLanguage,
-                    onSelect = { label -> up { it.copy(dsUiLanguage = label) } },
-                )
-                ToggleSetting(
-                    "Compact mode",
-                    "compact_mode — slimmer control bar",
-                    s.dsCompactMode,
-                ) { v -> up { it.copy(dsCompactMode = v) } }
-                ToggleSetting(
-                    "Shader button",
-                    "show_shader_button — quick Anime4K mode cycling in the control bar",
-                    s.dsShowShaderButton,
-                ) { v -> up { it.copy(dsShowShaderButton = v) } }
-                ToggleSetting(
-                    "Subtitle edit button",
-                    "show_subedit_button — quick subtitle delay, size and position editor",
-                    s.dsShowSubEditButton,
-                ) { v -> up { it.copy(dsShowSubEditButton = v) } }
-                ToggleSetting(
-                    "Info button",
-                    "info_button — video stats panel (resolution, decoder, drops)",
-                    s.dsShowInfoButton,
-                ) { v -> up { it.copy(dsShowInfoButton = v) } }
-                ToggleSetting(
-                    "Screenshot button",
-                    "screenshot_button — save the current frame as an image",
-                    s.dsShowScreenshotButton,
-                ) { v -> up { it.copy(dsShowScreenshotButton = v) } }
-            }
-
-            Caption("Desuka MPV — Playback")
-            SettingsGroup {
-                SelectRow(
-                    label = "Initial volume",
-                    summary = "mpv volume (0-100)",
-                    options = listOf("0%", "25%", "50%", "75%", "100%"),
-                    selected = "${s.dsVolumeInit}%",
-                    onSelect = { label -> up { it.copy(dsVolumeInit = label.removeSuffix("%").toIntOrNull() ?: 100) } },
-                )
-                val delayLabel = when {
-                    s.dsAudioDelay.startsWith("-") -> "${s.dsAudioDelay}s"
-                    s.dsAudioDelay == "0.0" || s.dsAudioDelay == "0" -> "0.0s"
-                    else -> "+${s.dsAudioDelay}s"
-                }
-                SelectRow(
-                    label = "Audio delay",
-                    summary = "audio-delay — shift audio relative to video",
-                    options = listOf("-0.5s", "-0.2s", "0.0s", "+0.2s", "+0.5s"),
-                    selected = delayLabel,
-                    onSelect = { label ->
-                        val v = label.removeSuffix("s").removePrefix("+")
-                        up { it.copy(dsAudioDelay = v) }
-                    },
-                )
-                SelectRow(
-                    label = "Subtitle scale",
-                    summary = "sub-scale percent",
-                    options = listOf("50%", "75%", "100%", "125%", "150%", "200%"),
-                    selected = "${s.dsSubScale}%",
-                    onSelect = { label -> up { it.copy(dsSubScale = label.removeSuffix("%").toIntOrNull() ?: 100) } },
-                )
-                SelectRow(
-                    label = "Subtitle position",
-                    summary = "sub-pos percent from top",
-                    options = listOf("10%", "30%", "50%", "70%", "90%", "100%"),
-                    selected = "${s.dsSubPos}%",
-                    onSelect = { label -> up { it.copy(dsSubPos = label.removeSuffix("%").toIntOrNull() ?: 90) } },
-                )
-            }
-            Text(
-                "Inside the player: Space play/pause · ←/→ seek 5s · ↑/↓ seek 60s · Ctrl+←/→ 5min · f fullscreen · m mute · s screenshot · j subtitles · a audio · z/Z subtitle delay · 1-6 Anime4K modes · 0 shaders off · b deband · , . frame step · +/- zoom.",
-                color = arcane.text2,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-            )
-        }
-
         Caption("Language & Server")
         SettingsGroup {
             val audioLabel = when (s.audioLang) {
