@@ -4,9 +4,10 @@ import com.arcane.data.providers.ResolvedServer
 
 /**
  * What the player needs from its page — the watch page and the offline
- * player both implement it. The player itself is the :ytplayer replica
- * (the bundled web player, rendered in the engine's WebView on both
- * platforms); this contract is the app glue around it.
+ * player both implement it. The player itself is the created YouTube-style
+ * player (native Media3/ExoPlayer video on Android, native AVPlayer on iOS,
+ * the shared Compose chrome in PlayerScreen.kt — no WebView anywhere); this
+ * contract is the app glue around it.
  */
 interface PlayerHost {
     fun onBack()

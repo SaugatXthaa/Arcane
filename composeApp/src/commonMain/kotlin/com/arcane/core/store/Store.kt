@@ -266,7 +266,6 @@ object SearchHistory {
 data class AppSettings(
     // appearance — web: theme dark|light|system (+ native oled kept for compat)
     val themeMode: String = "dark",                 // dark|light|oled|system
-    val dynamicColor: Boolean = false,
     val ambientMode: Boolean = false,               // web experimental: ambient glow
     val expVolumeBoost: Boolean = false,            // web experimental: volume boost
     val discordRpc: Boolean = false,                // web experimental
@@ -280,22 +279,12 @@ data class AppSettings(
     val defaultServer: String = "auto",
     val autoplayNext: Boolean = true,
     val autoSkipIntro: Boolean = false,
-    val autoSkipOutro: Boolean = false,
     val pauseHistory: Boolean = false,              // web: Pause watch history
     val defaultSpeed: Float = 1f,
-    val playerGestures: Boolean = true,
-    val swipeBrightness: Boolean = true,
-    val swipeVolume: Boolean = true,
-    val doubleTapSeek: Boolean = true,
-    val seekStepSec: Int = 10,
-    val backgroundPlayback: Boolean = true,
-    val pipEnabled: Boolean = true,
     val defaultQuality: String = "auto",
-    val hlsMode: Boolean = true,
     val volumeBoost: Float = 1f,
     // web gesture controls (player settings page)
     val volBrightGestures: Boolean = true,
-    val fullscreenSwipe: Boolean = true,
     val holdGesture: Boolean = true,
     val holdAction: String = "fast_forward",        // fast_forward|pause|seek
     val holdSpeedRate: Float = 2.0f,
@@ -303,10 +292,8 @@ data class AppSettings(
     val doubleTapSkip: Boolean = true,
     val doubleTapSeconds: Int = 10,
     val swipeSeek: Boolean = true,
-    val seekRange: Int = 90,                        // 30|60|90|180|300|0=whole video
     val twoFingerTap: Boolean = true,
     val edgeZone: Int = 30,                         // percent 10..50
-    val showSkipButton: Boolean = true,
     val autoPip: Boolean = true,
     // web: default subtitle language (player settings)
     val subLangDefault: String = "English",         // English|Japanese|None
@@ -331,23 +318,13 @@ data class AppSettings(
     val dsSubPos: Int = 90,                         // 10..100
     // downloads — web /settings/downloads
     val downloadOverWifiOnly: Boolean = false,
-    val downloadStorage: String = "internal",       // internal|sd
-    val downloadQuality: String = "ask",            // ask|best|2160p|1440p|1080p|720p|480p|360p
-    val downloadSubtitles: Boolean = true,
-    val smartOffline: Boolean = false,
     val dlDefaultQuality: String = "1080p",         // web: 1080p|720p|480p
-    val dlParallel: Int = 4,
     // notifications — web /settings/notifications
     val notifAnnouncements: Boolean = true,
     val notifNewEpisodes: Boolean = true,
     val notifAppUpdates: Boolean = true,
     // subtitles — web /settings/subtitles
-    val subLanguage: String = "en",
-    val subTranslate: Boolean = false,
     val subTranslateTo: String = "en",
-    val subSize: Float = 1f,
-    val subColor: String = "#FFFFFF",
-    val subBg: Boolean = true,
     val subFontFamily: String = "Default",          // Default|Trebuchet|Inter|Open Sans|Verdana|Georgia|Courier New
     val subFontWeight: String = "normal",           // normal|bold
     val subFontSize: Int = 100,                     // 50..200 (%)
@@ -360,7 +337,6 @@ data class AppSettings(
     // network — web /settings/network
     val antiBlockDns: Boolean = false,
     // search
-    val searchVisibility: Boolean = true,
     // manga — web /settings/manga + manga-reader
     val mangaPageTurn: String = "curl",             // curl|paged|scroll|webtoon
     val mangaReadingDirection: String = "rtl",      // rtl|ltr
@@ -369,8 +345,6 @@ data class AppSettings(
     val mangaTapZones: Boolean = true,
     val mangaEInk: Boolean = false,
     val mangaGap: Int = 8,
-    val mangaCrop: Int = 0,                         // 0..30 (%)
-    val mangaFit: String = "width",                 // width|screen|original
     val mangaDownloadParallel: Int = 3,             // 1|2|3|4|6
     val mangaDownloadQuality: String = "original",  // original|compressed
     val mangaIncognito: Boolean = false,
@@ -378,12 +352,6 @@ data class AppSettings(
     val mangaSourcesPinned: List<String> = emptyList(),
     val mangaSourcesDisabled: List<String> = emptyList(),
     val mangaSourcesInstalled: List<String> = emptyList(),
-    val readerMode: String = "rtl",                 // legacy: rtl|ltr|vertical
-    val readerFit: String = "fit",                  // legacy: fit|zoom|fill
-    val readerPageAnim: String = "3d",              // legacy: 3d|slide|none
-    val readerBrightness: Float = 1f,
-    val readerUseVolumeKeys: Boolean = true,
-    val readerSettingsInMenu: Boolean = true,
     // navigation — web /settings/navigation (ordered hrefs; empty = default)
     val navTabs: List<String> = emptyList(),
     // profile — web /profile
@@ -393,7 +361,6 @@ data class AppSettings(
     val haptics: Boolean = true,
     val incognito: Boolean = false,
     val language: String = "en",
-    val voiceSearch: Boolean = true,
     // backup — web /settings/backup
     val backupFrequency: String = "Never",          // Never|Daily|Weekly|Monthly
     val backupIncludeList: Boolean = true,
@@ -407,7 +374,6 @@ data class AppSettings(
     val anilistUserName: String = "",
     val malUserName: String = "",
     // providers
-    val phoenixServers: String = "",
     // appearance (meetube accents + themes)
     val accentPalette: String = "ember",
 
@@ -419,42 +385,28 @@ data class AppSettings(
     val sbAutoSkip: Boolean = true,                 // auto skip vs manual pill vs markers only
     val sbSkipNotice: Boolean = true,               // "Skipped sponsor" toast
     val sbSkipSound: Boolean = false,               // beep on skip
-    val sbMarkers: Boolean = true,                  // category-colored progress markers
     // Return YouTube Dislike + DeArrow (active for YouTube-keyed content)
     val rydCounts: Boolean = true,                  // dislike counts on the watch page
     val rydVote: Boolean = false,                   // submit this device's vote to RYD
     val deArrow: Boolean = false,                   // DeArrow titles/thumbnails replacement
     // playback
     val sleepTimerMin: Int = 0,                     // last used sleep timer preset (0 = off)
-    val sleepAtEpisodeEnd: Boolean = false,         // sleep at end of episode instead of minutes
     val autoFullscreen: Boolean = false,            // enter fullscreen when playback starts
     val keepControlsVisible: Boolean = false,       // never auto-hide player controls
-    val removeDimming: Boolean = false,             // no scrim gradients over the video
     val hideUpNextPrompt: Boolean = false,          // hide the autoplay countdown card
-    val stopAtSec: Double = -1.0,                   // playback end time (-1 = off)
     val keepPlayingMinimized: Boolean = true,       // Keep Playing — continue audio when minimized/PiP
     val lockScreenSkip: Boolean = true,             // lock-screen / media-notification skip controls
-    val speedPill: Boolean = true,                  // player speed pill/row visible
-    val qualityPill: Boolean = true,                // player quality pill/row visible
-    val loopRow: Boolean = true,                    // loop row in player settings
-    val pipRow: Boolean = true,                     // PiP row in player settings
-    val sleepRow: Boolean = true,                   // sleep-timer row in player settings
     // captions
     val captionsDefaultOn: Boolean = false,         // captions on when a track exists
-    val transcriptEnabled: Boolean = true,          // transcript row in the captions sheet
     // interface
     val enlargeAvatars: Boolean = false,            // larger avatars on the watch page
     val holdToCopy: Boolean = true,                 // hold-to-copy on description text
     // downloads
     val dlSortOrder: String = "recent",             // recent|title|size|progress
-    val dlAudioOnlyDefault: Boolean = false,        // default downloads to audio-only
-    val dlExportPref: String = "library",           // library|photos|share — export destination
     // player caption style + on-the-go (ytplayer spec prefs)
     val captionSize: String = "normal",             // small|normal|large
     val captionOpacity: Int = 75,                   // 25|50|75|100 (%) — caption backdrop
     val otgAuto: Boolean = true,                    // on-the-go after 60s of motion
-    // first launch
-    val quickSetupDone: Boolean = false,            // Quick Setup shown once
 )
 
 /** Generic key-value store — comments, likes, notification seen-state, misc. */

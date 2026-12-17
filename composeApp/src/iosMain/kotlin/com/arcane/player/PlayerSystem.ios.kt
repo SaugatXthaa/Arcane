@@ -23,6 +23,7 @@ import platform.Foundation.writeToFile
 import platform.UIKit.UIApplication
 import platform.UIKit.UIInterfaceOrientationMaskLandscape
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
+import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIWindowScene
 import platform.UIKit.UIWindowSceneGeometryPreferencesIOS
 import platform.UIKit.UIScreen
@@ -93,6 +94,17 @@ actual fun getMediaVolume(): Float =
 
 /* ------------------------------------------------------------------ */
 /* Fullscreen — real geometry change (YouTube full display parity)      */
+/*                                                                      */
+/* v3.45 fix — fullscreen used to silently do nothing on iOS: the old   */
+/* scene lookup went through UIApplication.keyWindow, which Apple has   */
+/* deprecated since iOS 13 and which returns nil for scene-based apps   */
+/* (Compose Multiplatform apps are scene-based). With no scene the      */
+/* landscape request was never issued, so the fullscreen button only    */
+/* made the inline video bigger instead of rotating. The lookup now     */
+/* walks the app's connected scenes directly (foreground-active first)  */
+/* and falls back to keyWindow for the pre-scene path, and the status   */
+/* bar is hidden while fullscreen is up (SwiftUI shell applies it; the  */
+/* Xcode path) — the same immersive treatment as Android.               */
 /* ------------------------------------------------------------------ */
 
 @OptIn(ExperimentalForeignApi::class)
@@ -101,29 +113,49 @@ private fun majorIosVersion(): Int = runCatching {
     v.useContents { majorVersion.toInt() }
 }.getOrDefault(16)
 
+/** The app's window scene — foreground-active scene first, then any scene,
+ *  then the legacy keyWindow scene. Never relies on keyWindow alone. */
 @OptIn(ExperimentalForeignApi::class)
-private fun keyWindowScene(): UIWindowScene? =
-    runCatching { UIApplication.sharedApplication.keyWindow?.windowScene }.getOrNull()
+private fun appWindowScene(): UIWindowScene? = runCatching {
+    val app = UIApplication.sharedApplication
+    var fallback: UIWindowScene? = null
+    for (raw in app.connectedScenes) {
+        val scene = raw as? UIWindowScene ?: continue
+        if (scene.activationState == UISceneActivationStateForegroundActive) return@runCatching scene
+        if (fallback == null) fallback = scene
+    }
+    fallback ?: app.keyWindow?.windowScene
+}.getOrNull()
 
 /** iOS 16+ geometry request (landscape <-> portrait, YouTube fullscreen). */
 private fun requestOrientation(mask: ULong) {
+    val scene = appWindowScene() ?: return
     if (majorIosVersion() < 16) return
-    val scene = keyWindowScene() ?: return
     runCatching {
         val prefs = UIWindowSceneGeometryPreferencesIOS(interfaceOrientations = mask)
         scene.requestGeometryUpdateWithPreferences(prefs) { _: NSError? -> }
     }
 }
 
+/** Status bar visibility — the flag is applied by the SwiftUI shell
+ *  (ArcaneApp.swift reads MainViewControllerKt.isStatusBarHidden() and uses
+ *  the modern statusBarHidden modifier; the deprecated UIApplication global
+ *  is no longer available in current Kotlin/Native bindings). */
+private fun setStatusBarHidden(hidden: Boolean) {
+    com.arcane.ios.StatusBarVisibility.hidden = hidden
+}
+
 @OptIn(ExperimentalForeignApi::class)
 actual fun enterImmersiveFullscreen() {
     // landscape just like YouTube's fullscreen button; the Compose layout was
     // already reflowed to fill the whole screen by the WatchScreen host
+    setStatusBarHidden(true)
     requestOrientation(UIInterfaceOrientationMaskLandscape)
 }
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun exitImmersiveFullscreen() {
+    setStatusBarHidden(false)
     requestOrientation(UIInterfaceOrientationMaskPortrait)
 }
 

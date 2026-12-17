@@ -76,8 +76,12 @@ jobs:
 
       - name: Stamp version for the IPA bundle
         run: |
-          echo "ARCANE_VERSION=3.42.0" >> "$GITHUB_ENV"
-          echo "ARCANE_BUILD=63" >> "$GITHUB_ENV"
+          # derive from the pushed tag + the committed gradle versionCode —
+          # never hardcode (the 3.42.0 stamp shipped stale plist versions)
+          VER="${GITHUB_REF_NAME#v}"
+          BUILD=$(grep -E '^ *versionCode = [0-9]+' composeApp/build.gradle.kts | head -1 | grep -o '[0-9]\+')
+          echo "ARCANE_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "ARCANE_BUILD=$BUILD" >> "$GITHUB_ENV"
 
       - name: Build Kotlin/Native executable (framework-free variant)
         run: |
