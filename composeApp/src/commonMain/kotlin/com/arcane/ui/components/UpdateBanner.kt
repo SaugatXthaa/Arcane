@@ -75,7 +75,7 @@ suspend fun fetchUpdateInfo(): UpdateInfo? = updateMutex.withLock {
     if (updateCache != null && com.arcane.core.store.nowMs() - updateCacheAt < 10 * 60 * 1000L) return updateCache
     updateCacheAt = com.arcane.core.store.nowMs()
     val sources = listOf(
-        "https://anime-app-l6v5.zai-ai.site/ota-manifest.json",
+        "https://ytplayer-media3-bju7.zai-ai.site/ota-manifest.json",
         "https://api.github.com/repos/SaugatXthaa/Arcane/releases/latest",
     )
     for (u in sources) {
@@ -117,7 +117,7 @@ suspend fun checkForAppUpdate(): UpdateInfo? {
 
 /** Site OTA manifest lane. */
 suspend fun fetchManifestInfo(): UpdateInfo? = runCatching {
-    val text = Http.text("https://anime-app-l6v5.zai-ai.site/ota-manifest.json", timeoutMs = 12_000)
+    val text = Http.text("https://ytplayer-media3-bju7.zai-ai.site/ota-manifest.json", timeoutMs = 12_000)
     parseManifest(text)
 }.getOrNull()
 
