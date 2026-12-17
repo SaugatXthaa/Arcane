@@ -95,6 +95,20 @@ fun App() {
         val tab = remember { mutableStateOf("home") }
 
         fun openWatch(mediaId: Int, ep: Int = 1, startAtMs: Long = 0) = push(Route.WatchRoute(WatchArgs(mediaId, ep, startAtMs)))
+
+        // ---- deep links (ytkace "open links directly") — a shared
+        //      arcane://watch?v=…&ep=…&t=… link lands straight on the watch
+        //      page, replacing any current route so back never walks the
+        //      stale stack; consumed exactly once. ----
+        val pendingLink = com.arcane.features.DeepLink.pending.value
+        LaunchedEffect(pendingLink) {
+            val link = pendingLink ?: return@LaunchedEffect
+            com.arcane.features.DeepLink.consume()
+            val watch = com.arcane.features.DeepLink.parseWatch(link) ?: return@LaunchedEffect
+            val (v, ep, startAt) = watch
+            backStack.clear()
+            openWatch(v, ep, startAt)
+        }
         // YouTube season-switch parity: selecting another SERIES swaps the
         // current watch page in place (back exits the player instead of
         // stepping back through every visited series)

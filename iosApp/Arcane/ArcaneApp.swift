@@ -15,6 +15,11 @@ struct ArcaneApp: App {
         WindowGroup {
             ContentView()
                 .ignoresSafeArea(.all)
+                // ytkace "open links directly" — arcane://watch?… lands on the
+                // watch page (the URL is forwarded into the Compose layer)
+                .onOpenURL { url in
+                    DeepLinkKt.handleIncomingLink(url.absoluteString)
+                }
         }
     }
 }

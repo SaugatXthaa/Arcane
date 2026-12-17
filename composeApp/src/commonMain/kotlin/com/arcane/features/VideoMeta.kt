@@ -107,10 +107,12 @@ object VideoLinks {
         return if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
     }
 
-    /** Watch-page deep link for an episode, optionally at a timestamp. */
+    /** Watch-page deep link for an episode, optionally at a timestamp.
+     *  arcane:// opens the app directly on both platforms (ytkace "open links
+     *  directly"); the legacy https form is still accepted by the router. */
     fun watchLink(mediaId: Int, episode: Int, atSec: Double? = null): String {
         val t = atSec?.takeIf { it > 0.5 }
-        val base = "https://arcane.app/watch?v=$mediaId&ep=$episode"
+        val base = "arcane://watch?v=$mediaId&ep=$episode"
         return if (t != null) "$base&t=${t.toInt()}" else base
     }
 

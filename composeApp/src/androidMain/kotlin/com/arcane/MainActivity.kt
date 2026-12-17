@@ -1,21 +1,31 @@
 package com.arcane
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.arcane.features.DeepLink
 import com.arcane.ui.App
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // deep link — cold start via arcane://watch?… or https://arcane.app/watch?…
+        intent?.dataString?.let { DeepLink.handle(it) }
         setContent {
             App()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // deep link — warm start (singleTask launch mode routes here)
+        intent.dataString?.let { DeepLink.handle(it) }
     }
 
     /**

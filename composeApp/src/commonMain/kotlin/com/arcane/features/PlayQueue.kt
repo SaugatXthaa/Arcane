@@ -103,6 +103,9 @@ object PlayQueue {
     /**
      * Advance after an episode ends. Returns the next item and consumes it
      * (loop "one" re-plays the current, loop "all" wraps the queue).
+     * Shuffle order is FILTERED (never rebuilt) on consumption so the
+     * remaining shuffled sequence stays stable — rebuilding would reshuffle
+     * everything after each advance.
      */
     fun advance(): QueueItem? {
         when (loopMode.value) {
@@ -112,6 +115,7 @@ object PlayQueue {
                 if (order.isNotEmpty()) {
                     val next = order.first()
                     items.value = items.value.filter { it.id != next.id } + next
+                    if (shuffled.value) shuffledOrder = shuffledOrder.filter { it.id != next.id } + next
                     current.value = next
                     return next
                 }
@@ -121,6 +125,7 @@ object PlayQueue {
         val order = effectiveOrder()
         val next = order.firstOrNull() ?: return null
         items.value = items.value.filter { it.id != next.id }
+        if (shuffled.value) shuffledOrder = shuffledOrder.filter { it.id != next.id }
         current.value = next
         return next
     }
@@ -129,6 +134,7 @@ object PlayQueue {
     fun playById(id: String): QueueItem? {
         val hit = items.value.firstOrNull { it.id == id } ?: return null
         items.value = items.value.filter { it.id != id }
+        if (shuffled.value) shuffledOrder = shuffledOrder.filter { it.id != id }
         current.value = hit
         return hit
     }

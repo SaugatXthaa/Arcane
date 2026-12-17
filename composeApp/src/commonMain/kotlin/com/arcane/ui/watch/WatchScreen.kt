@@ -81,6 +81,7 @@ import com.arcane.data.providers.StreamResolver
 import com.arcane.data.providers.nextFallbackServer
 import com.arcane.data.providers.pickPreferredServer
 import com.arcane.data.providers.serverMatchesAudio
+import com.arcane.features.DeArrowApi
 import com.arcane.features.PlayQueue
 import com.arcane.features.RydApi
 import com.arcane.features.SleepTimer
@@ -335,6 +336,9 @@ fun WatchScreen(
     var liked by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
     // Return YouTube Dislike counts for YouTube-keyed content (ytkace parity)
     var rydCounts by remember(mediaId, currentEpisode) { mutableStateOf<com.arcane.features.RydApi.Counts?>(null) }
+    // DeArrow community title for YouTube-keyed content (ytkace parity —
+    // replaces the default title when the setting is on and branding exists)
+    var deArrowTitle by remember(mediaId, currentEpisode) { mutableStateOf<String?>(null) }
     // keyed by mediaId: switching SERIES (YouTube season switch) lands on the
     // new series' EPISODES list, never stuck on the tab you switched from
     var tab by remember(mediaId) { mutableStateOf("episodes") }
@@ -602,6 +606,18 @@ fun WatchScreen(
             return@LaunchedEffect
         }
         rydCounts = RydApi.votes(vid)
+    }
+
+    // DeArrow community titles (ytkace parity) — fetch branding for the
+    // playing server's video key and swap the watch-page title when the
+    // community submitted one. Off / no key / no branding → original title.
+    LaunchedEffect(selected?.id, currentEpisode, settings.deArrow) {
+        val vid = youtubeIdOf(selectedServer()?.url ?: "")
+        if (vid.isEmpty() || !settings.deArrow) {
+            deArrowTitle = null
+            return@LaunchedEffect
+        }
+        deArrowTitle = DeArrowApi.branding(vid).title
     }
 
     // playback error → next fallback server (web handlePlaybackError)
@@ -1026,7 +1042,7 @@ fun WatchScreen(
 
     /* ---------------- UI ---------------- */
 
-    val title = media?.title?.display() ?: ""
+    val title = deArrowTitle ?: media?.title?.display() ?: ""
     val handleSource = media?.studios?.main()?.firstOrNull().takeIf { !it.isNullOrBlank() } ?: title
     val infoHandle = handleSource.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
     val mediaStartDate = media?.startDate

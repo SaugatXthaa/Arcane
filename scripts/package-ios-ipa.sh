@@ -63,6 +63,17 @@ cat > "$APP/Info.plist" << PLIST
 <dict>
         <key>CFBundleDevelopmentRegion</key>
         <string>en</string>
+        <key>CFBundleURLTypes</key>
+        <array>
+                <dict>
+                        <key>CFBundleURLName</key>
+                        <string>app.arcane.watch</string>
+                        <key>CFBundleURLSchemes</key>
+                        <array>
+                                <string>arcane</string>
+                        </array>
+                </dict>
+        </array>
         <key>CFBundleDisplayName</key>
         <string>ARCANE</string>
         <key>CADisableMinimumFrameDurationOnPhone</key>

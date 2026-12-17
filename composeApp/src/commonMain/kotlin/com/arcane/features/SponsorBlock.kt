@@ -164,6 +164,9 @@ class SponsorBlockController(private val scope: CoroutineScope = CoroutineScope(
      * Evaluate the position — returns the segment that should be skipped NOW
      * (auto mode), or null. Manual mode never auto-decides; the chrome asks
      * [segmentAt] for the pill. Skips honor a 2s re-entry guard per segment.
+     * The guard map is read AND written under the mutex (the tick loop runs
+     * on the UI dispatcher while fetches run on Default — never touch it
+     * unsynchronized).
      */
     suspend fun autoSkipTarget(
         posSec: Double,
@@ -174,10 +177,11 @@ class SponsorBlockController(private val scope: CoroutineScope = CoroutineScope(
         val hit = segmentAt(posSec, categories) ?: return null
         val now = com.arcane.core.store.nowMs()
         val key = hit.uuid.ifEmpty { hit.category }
-        val last = lastSkipAt[key] ?: 0L
-        if (now - last < 2_000) return null
-        mutex.withLock { lastSkipAt[key] = now }
-        return hit
+        val shouldSkip = mutex.withLock {
+            val last = lastSkipAt[key] ?: 0L
+            if (now - last < 2_000) false else { lastSkipAt[key] = now; true }
+        }
+        return if (shouldSkip) hit else null
     }
 
     /** The segment containing [posSec] (for the manual skip pill). */
