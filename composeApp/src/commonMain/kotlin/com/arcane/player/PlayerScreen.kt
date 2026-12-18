@@ -981,14 +981,14 @@ fun ArcanePlayer(
                         onPip = { minimizeToMiniplayer() },
                     )
                 } else {
-                    // OFFICIAL YouTube portrait: ⌄ ··· cast · CC · ⋮ — the ⋮
-                    // opens the main settings menu (quality/speed/captions…),
-                    // exactly like the official app's more-options menu
+                    // OFFICIAL YouTube portrait: ⌄ ··· [autoplay pill] [cast] [CC] [⚙]
+                    // — the gear opens the settings sheet (quality/speed/captions…)
                     PortraitOverlay(
                         state = state,
                         fullscreen = fullscreen,
                         captionsOn = state.selectedSubtitle != "off",
                         countdownUp = showCountdown && countdownSec > 0,
+                        autoplayNext = Settings.current.autoplayNext,
                         onChevron = {
                             if (fullscreen) exitFullscreen() else minimizeToMiniplayer()
                         },
@@ -1002,7 +1002,12 @@ fun ArcanePlayer(
                                 engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
                             }
                         },
-                        onMore = { openSettings(page ?: PlayerSettingsPage.MAIN) },
+                        onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
+                        onAutoplayToggle = {
+                            val next = !Settings.current.autoplayNext
+                            Settings.update { it.copy(autoplayNext = next) }
+                            showToast(if (next) "Autoplay is on" else "Autoplay is off")
+                        },
                         onPrevChapter = { stepChapter(-1) },
                         onNextChapter = { stepChapter(1) },
                         onPlayPause = { engine.togglePlayPause() },
@@ -1011,13 +1016,15 @@ fun ArcanePlayer(
                             engine.play()
                         },
                     )
-                    // bottom row: time text ··· fullscreen icon (official YouTube
-                    // geometry — pinned above the seekbar). BottomCenter-aligned
-                    // Box: a plain child of the overlay Box defaults to TopStart.
+                    // bottom row: time pill · chapter pill ··· fullscreen icon
+                    // (official YouTube geometry — pinned above the seekbar).
+                    // BottomCenter-aligned Box: a plain child of the overlay Box
+                    // defaults to TopStart.
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         PortraitBottomRow(
                             state = state,
                             fullscreen = fullscreen,
+                            chapterName = chapterName,
                             onFullscreen = {
                                 if (fullscreen) exitFullscreen() else enterFullscreen()
                             },
@@ -1150,8 +1157,8 @@ fun ArcanePlayer(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 56.dp, end = 12.dp)
-                    .width(300.dp)
-                    .heightIn(max = 420.dp)
+                    .width(340.dp)
+                    .heightIn(max = 460.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(SHEET_BG)
                     .detectTapGesturesCompat { }
@@ -1406,38 +1413,41 @@ private fun ReplayGlyph() {
 }
 
 /** PORTRAIT / INLINE overlay — the OFFICIAL YouTube app's inline player:
- *  top: chevron-down (minimize) ··· cast · CC · more (⋮)
+ *  top: chevron-down (minimize) ··· autoplay pill · cast · CC · settings gear
  *  center: prev · play/pause · next — bare white glyphs, no dark circles
- *  (the bottom row — time text + fullscreen — is composed separately
- *  beneath the overlay so the seekbar sits under it). */
+ *  (the bottom row — time pill + chapter pill + fullscreen — is composed
+ *  separately beneath the overlay so the seekbar sits under it). */
 @Composable
 private fun PortraitOverlay(
     state: PlayerState,
     fullscreen: Boolean,
     captionsOn: Boolean,
     countdownUp: Boolean,
+    autoplayNext: Boolean,
     onChevron: () -> Unit,
     onCast: () -> Unit,
     onCaptions: () -> Unit,
-    onMore: () -> Unit,
+    onSettings: () -> Unit,
+    onAutoplayToggle: () -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onPlayPause: () -> Unit,
     onReplay: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-    /* top row — official YouTube portrait: ⌄ ··· cast · CC · ⋮.
-       (The gear lives in the FULLSCREEN top bar only; the autoplay pill
-       lives under the video in the official app, not on the player.) */
+    /* top row — official YouTube portrait: ⌄ ··· [autoplay pill] [cast] [CC] [⚙]
+       (reference ScreenRecording 12-18 f12/fs30: the gear opens the settings
+       sheet and the autoplay pill sits LEFT of cast) */
     Row(
         Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 2.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBtn("chevron-down", if (fullscreen) "Exit fullscreen" else "Collapse to mini player") { onChevron() }
         Spacer(Modifier.weight(1f))
+        IconBtn("autoplay-pill", "Autoplay", filled = autoplayNext) { onAutoplayToggle() }
         IconBtn("cast", "Cast") { onCast() }
         IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
-        IconBtn("dots-menu", "More options") { onMore() }
+        IconBtn("settings", "Settings") { onSettings() }
     }
 
     /* center transport — bare white glyphs, official YouTube; hidden while
@@ -1453,27 +1463,63 @@ private fun PortraitOverlay(
     }
 }
 
-/** Bottom row of the portrait overlay — OFFICIAL YouTube: plain time text
- *  at the left (no dark pill) and the fullscreen icon at the right, above
- *  the seekbar. Composed separately so the seekbar sits under it. */
+/** Bottom row of the portrait overlay — OFFICIAL YouTube: a dark time pill
+ *  at the left (current time white · " / total" gray, reference f12), the
+ *  chapter pill "» {chapter} ›" next to it, and the fullscreen (expand)
+ *  icon at the right, above the seekbar. Composed separately so the
+ *  seekbar sits under it. */
 @Composable
 internal fun PortraitBottomRow(
     state: PlayerState,
     fullscreen: Boolean,
+    chapterName: String?,
     onFullscreen: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, bottom = 26.dp),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            formatTime(state.positionMs) +
-                if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
-            color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        // time pill — current time white, " / total" gray (reference f12 crop)
+        Row(
+            Modifier.clip(RoundedCornerShape(100.dp)).background(PILL_BG)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                formatTime(state.positionMs),
+                color = Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            if (state.durationMs > 0) {
+                Text(
+                    " / ${formatTime(state.durationMs)}",
+                    color = YT_TEXT2,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        // chapter pill — "» {name} ›" (reference f12: » Intro ›)
+        if (!chapterName.isNullOrBlank()) {
+            Row(
+                Modifier.clip(RoundedCornerShape(100.dp)).background(PILL_BG)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                WebIcon("double-chevron-right", size = 12.dp, color = Color.White)
+                Text(
+                    chapterName,
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+                WebIcon("chevron-right", size = 12.dp, color = Color.White)
+            }
+        }
         Spacer(Modifier.weight(1f))
         IconBtn(
             if (fullscreen) "full-screen-exit" else "full-screen",
@@ -1554,13 +1600,22 @@ private fun LandscapeOverlay(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            formatTime(state.positionMs) +
-                if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
-            color = Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatTime(state.positionMs),
+                color = Color.White,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            if (state.durationMs > 0) {
+                Text(
+                    " / ${formatTime(state.durationMs)}",
+                    color = YT_TEXT2,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
         Spacer(Modifier.weight(1f))
         IconBtn("pip", "Picture in picture") { onPip() }
         IconBtn("full-screen-exit", "Exit fullscreen") { onExit() }
@@ -1846,7 +1901,7 @@ private fun SettingsPages(
                 ) { onPage(PlayerSettingsPage.CAPTIONS) }
                 SheetRow("audio", "Audio Track", laneLabel) { onPage(PlayerSettingsPage.AUDIO) }
                 SheetRow("lock", "Lock screen", null) { onAction("lock") }
-                SheetRow("headphones", "On-the-go", null) { onPage(PlayerSettingsPage.ONTHEGO) }
+                SheetRow("headphones", "On-the-go", null, sub = "Premium") { onPage(PlayerSettingsPage.ONTHEGO) }
                 SheetRow("settings", "More", null) { onPage(PlayerSettingsPage.MORE) }
             }
 
@@ -2015,9 +2070,16 @@ private fun SubPageHeader(
     }
 }
 
-/** Root / sub-page row — icon + title + value + chevron (spec Row). */
+/** Root / sub-page row — icon + title (+ optional premium subtitle under
+ *  the title, reference f16 "On-the-go / Premium") + value + chevron. */
 @Composable
-private fun SheetRow(icon: String?, title: String, value: String?, onClick: () -> Unit) {
+private fun SheetRow(
+    icon: String?,
+    title: String,
+    value: String?,
+    sub: String? = null,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2028,7 +2090,12 @@ private fun SheetRow(icon: String?, title: String, value: String?, onClick: () -
             }
             Spacer(Modifier.width(18.dp))
         }
-        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            if (sub != null) {
+                Text(sub, color = YT_ROW_VALUE, fontSize = 11.5.sp)
+            }
+        }
         if (value != null) {
             Text(value, color = YT_ROW_VALUE, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

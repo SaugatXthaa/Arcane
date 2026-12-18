@@ -280,16 +280,21 @@ internal fun DrawScope.drawYtPlayerGlyph(name: String, color: Color, on: Boolean
         )
 
         /* ---- created player: IcAutoplayPill — filled stadium + dark play when on ---- */
+        /* official YouTube autoplay toggle: pill + white knob circle with a
+           black play triangle inside — knob sits RIGHT when ON, LEFT when OFF
+           (reference ScreenRecording 12-18: f12 off-state, fs30 on-state) */
         "autoplay-pill" -> {
             drawRoundRect(
-                color = if (on) color else color.copy(alpha = 0.35f),
+                color = if (on) color else color.copy(alpha = 0.55f),
                 topLeft = Offset(1f, 6f),
                 size = androidx.compose.ui.geometry.Size(22f, 12f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f),
             )
+            val knobCx = if (on) 15.4f else 8.6f
+            drawCircle(Color.White, 5f, Offset(knobCx, 12f))
             drawPath(
-                parsedPath("M 10 9.2 L 10 14.8 L 15 12 L 10 9.2 Z"),
-                if (on) Color(0xFF000000) else Color(0x8C000000),
+                parsedPath("M ${knobCx - 1.8f} 9.4 L ${knobCx - 1.8f} 14.6 L ${knobCx + 3f} 12 L ${knobCx - 1.8f} 9.4 Z"),
+                Color(0xFF0F0F0F),
             )
         }
         /* ---- Material add (cast panel) ---- */

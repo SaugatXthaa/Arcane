@@ -570,23 +570,19 @@ private fun FloatingMiniPlayerOverlay(hidden: Boolean, onReopen: (Int, Int) -> U
             Box(Modifier.fillMaxSize()) {
                 PlayerSurface(engine, Modifier.fillMaxSize())
             }
-            // controls row overlaid at the top (YouTube floating window)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // controls — YouTube floating window (reference 12-18 f33: pause
+            // circle top-LEFT, close X top-RIGHT)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
                 Box(
-                    Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    Modifier.align(Alignment.CenterStart).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(Color(0x99000000))
                         .clickable { engine.togglePlayPause() },
                     contentAlignment = Alignment.Center,
                 ) {
                     WebIcon(if (engineState.playing) "pause" else "play", size = 15.dp, color = Color.White, filled = true)
                 }
-                Spacer(Modifier.width(6.dp))
                 Box(
-                    Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    Modifier.align(Alignment.CenterEnd).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                         .background(Color(0x99000000))
                         .clickable { closeCompletely() },
                     contentAlignment = Alignment.Center,
