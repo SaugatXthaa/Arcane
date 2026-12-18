@@ -72,9 +72,13 @@ private fun DrawScope.draw(name: String, color: Color, sw: Float, stroke: Stroke
         drawPath(p, color, style = stroke)
     }
 
-    // YouTube icon set first (the app's official Figma glyph library) —
-    // filled solid shapes that match the real YouTube app; anything the set
-    // doesn't cover falls back to the lucide drawings below.
+    // THE created player's YouTube-accurate set first (exact Material path
+    // data ported from the reference icons.tsx — the icons the player was
+    // designed with); then the Icons.fig library, then the lucide fallback.
+    if (hasYtPlayerIcon(name)) {
+        drawYtPlayerGlyph(name, color, on = filled)
+        return
+    }
     YtFigIcons.lookup(name)?.let { fig ->
         drawFigGlyph(fig, color, 1f)
         return

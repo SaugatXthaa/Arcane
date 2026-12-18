@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -55,6 +56,7 @@ import com.arcane.features.SponsorBlockApi
 import com.arcane.features.SponsorBlockController
 import com.arcane.ui.components.LocalToast
 import com.arcane.ui.components.WebIcon
+import com.arcane.ui.components.YtPlayerIcon
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -676,7 +678,15 @@ fun ArcanePlayer(
                             return@awaitEachGesture
                         }
 
-                        showControls()
+                        // YouTube parity: a single tap toggles the controls — hidden
+                        // before the tap means SHOW (and stay for the hide timer);
+                        // visible before the tap means hide. The down event only
+                        // refreshes the hide timer when the controls are already up —
+                        // it must NOT force them visible (the old code forced them
+                        // visible on every down, so the tap's toggle then hid them
+                        // again 300ms later — the "options disappear fast" defect).
+                        val controlsAtDown = controlsVisible
+                        if (controlsVisible) activityTick = com.arcane.core.store.nowMs()
                         x0 = downPos.x; y0 = downPos.y
                         t0 = com.arcane.core.store.nowMs()
                         routed = "tap"
@@ -719,12 +729,18 @@ fun ArcanePlayer(
                                             lastTapX = x0
                                             lastTapY = y0
                                             // single tap — toggle controls after the
-                                            // 300ms confirm window (spec)
+                                            // 300ms confirm window (spec): hidden at down
+                                            // → show + restart the hide timer; visible at
+                                            // down → hide (exactly the YouTube app)
                                             pendingTapJob?.cancel()
                                             pendingTapJob = scope.launch {
                                                 delay(DBL_TAP_MS)
-                                                controlsVisible = !controlsVisible
-                                                if (controlsVisible) activityTick = com.arcane.core.store.nowMs()
+                                                if (controlsAtDown) {
+                                                    controlsVisible = false
+                                                } else {
+                                                    controlsVisible = true
+                                                    activityTick = com.arcane.core.store.nowMs()
+                                                }
                                             }
                                         }
                                     } else if (routed == "tap" && holdFired) {
@@ -944,7 +960,7 @@ fun ArcanePlayer(
                                 engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
                             }
                         },
-                        onSettings = { openSettings(if (page == null) PlayerSettingsPage.MAIN else page!!) },
+                        onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
                         onMore = { openSettings(PlayerSettingsPage.MORE) },
                         onAutoplay = {
                             Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
@@ -973,7 +989,7 @@ fun ArcanePlayer(
                                 engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
                             }
                         },
-                        onSettings = { openSettings(if (page == null) PlayerSettingsPage.MAIN else page!!) },
+                        onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
                         onPrevChapter = { stepChapter(-1) },
                         onNextChapter = { stepChapter(1) },
                         onPlayPause = { engine.togglePlayPause() },
@@ -1108,8 +1124,15 @@ fun ArcanePlayer(
             )
         }
 
-        /* ---- landscape settings panel — right-anchored dropdown (spec) ---- */
-        if (landscape && page != null) {
+        /* ---- landscape settings panel — right-anchored dropdown (spec) ----
+           The panel page is captured into an immutable local BEFORE the guard:
+           the guard and the panel body are two separate compositions (the body
+           recomposes on measure/subcomposition), and reading the mutable state
+           again inside the body can observe the null written by a dismissal
+           that ran in between — the NullPointerException from the user's crash
+           report (v3.48.0, BoxWithConstraintsScope + ComposerImpl stack). */
+        val landscapePanelPage = page
+        if (landscape && landscapePanelPage != null) {
             // scrim: taps outside the panel close it (rows inside consume first)
             Box(
                 Modifier
@@ -1128,7 +1151,7 @@ fun ArcanePlayer(
                     .verticalScroll(rememberScrollState()),
             ) {
                 SettingsPages(
-                    page = page!!,
+                    page = landscapePanelPage,
                     landscape = true,
                     engine = engine,
                     host = host,
@@ -1163,8 +1186,13 @@ fun ArcanePlayer(
             )
         }
 
-        /* ---- portrait settings sheet — bottom sheet with drag handle (spec) ---- */
-        if (!landscape && page != null) {
+        /* ---- portrait settings sheet — bottom sheet with drag handle (spec)
+           Same captured-local guard as the landscape panel: the Dialog content
+           composes in its own subcomposition, so a second read of `page` there
+           can observe a dismissal-null between the outer guard and the inner
+           read (the v3.48.0 NPE crash). */
+        val sheetPage = page
+        if (!landscape && sheetPage != null) {
             Dialog(
                 onDismissRequest = { page = null },
                 properties = DialogProperties(dismissOnClickOutside = true, usePlatformDefaultWidth = false),
@@ -1192,7 +1220,7 @@ fun ArcanePlayer(
                                 .background(Color(0x73FFFFFF)),
                         )
                         SettingsPages(
-                            page = page!!,
+                            page = sheetPage,
                             landscape = false,
                             engine = engine,
                             host = host,
@@ -1328,55 +1356,17 @@ private fun ReplayGlyph() {
     WebIcon("refresh", size = 28.dp, color = Color.White, filled = true)
 }
 
-/** Double-chevron glyph (spec DoubleChevronGlyph) for the chapter pill. */
+/** Double-chevron glyph (spec DoubleChevronGlyph → IcDoubleChevronRight). */
 @Composable
 private fun DoubleChevronGlyph() {
-    Canvas(Modifier.size(12.dp)) {
-        val s = size.width / 24f
-        fun chevron(x: Float) {
-            val p = Path().apply {
-                moveTo(x * s, 6f * s)
-                lineTo((x - 1.41f) * s, 7.41f * s)
-                lineTo((x + 3.17f) * s, 12f * s)
-                lineTo((x - 1.41f) * s, 16.59f * s)
-                lineTo(x * s, 18f * s)
-                lineTo((x + 6f) * s, 12f * s)
-                close()
-            }
-            drawPath(p, Color.White)
-        }
-        chevron(5.5f)
-        chevron(12.5f)
-    }
+    WebIcon("double-chevron-right", size = 12.dp, color = Color.White)
 }
 
-/** Autoplay pill (39x24 stadium; spec IcAutoplayPill). */
+/** Autoplay pill (spec IcAutoplayPill at 26dp: 22x12 stadium in the 24 grid). */
 @Composable
 private fun AutoplayPillButton(on: Boolean, onClick: () -> Unit) {
     Box(Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(39.dp, 24.dp)) {
-            val s = size.width / 39f
-            val h = 24f * s
-            drawRoundRect(
-                color = if (on) Color.White else Color.White.copy(alpha = 0.35f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f),
-            )
-            if (on) {
-                val tri = Path().apply {
-                    moveTo(25.4f * s, 7.9f * s)
-                    lineTo(25.4f * s, 16.1f * s)
-                    lineTo(32f * s, 12f * s)
-                    close()
-                }
-                drawPath(tri, Color(0xFF0F0F0F))
-            } else {
-                drawCircle(
-                    color = Color(0x8C000000),
-                    radius = 9.6f * s,
-                    center = Offset(11.8f * s, 12f * s),
-                )
-            }
-        }
+        YtPlayerIcon("autoplay-pill", size = 26.dp, color = Color.White, on = on)
     }
 }
 
@@ -1455,7 +1445,7 @@ private fun PortraitOverlay(
         Spacer(Modifier.weight(1f))
         AutoplayPillButton(autoplay, onAutoplay)
         IconBtn("cast", "Cast") { onCast() }
-        IconBtn("cc", "Captions", alpha = if (captionsOn) 1f else 0.45f) { onCaptions() }
+        IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
         IconBtn("settings", "Settings") { onSettings() }
     }
 
@@ -1468,7 +1458,7 @@ private fun PortraitOverlay(
             horizontalArrangement = Arrangement.spacedBy(30.dp),
         ) {
             CircleBtn(big = false, onClick = onPrevChapter) {
-                WebIcon("previous", size = 24.dp, color = Color.White, filled = true)
+                WebIcon("previous", size = 26.dp, color = Color.White, filled = true)
             }
             CircleBtn(big = true, onClick = onPlayPause) {
                 when {
@@ -1480,7 +1470,7 @@ private fun PortraitOverlay(
                 }
             }
             CircleBtn(big = false, onClick = onNextChapter) {
-                WebIcon("next", size = 24.dp, color = Color.White, filled = true)
+                WebIcon("next", size = 26.dp, color = Color.White, filled = true)
             }
         }
     }
@@ -1571,7 +1561,7 @@ private fun LandscapeOverlay(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconBtn("cc", "Captions", alpha = if (captionsOn) 1f else 0.45f) { onCaptions() }
+        IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
         IconBtn("settings", "Settings") { onSettings() }
         IconBtn("dots-menu", "More") { onMore() }
     }
@@ -1679,40 +1669,25 @@ private fun DtapRippleView(forward: Boolean, seconds: Int, alpha: Float) {
     }
 }
 
-/** ±10 glyph — circular arrow with the number (spec IcSeek10). */
+/** ±10 glyph — IcSeek10: the Material replay/forward arc + the number
+ *  (exact path data from the created player's icons.tsx). */
 @Composable
 private fun Seek10Glyph(forward: Boolean, sizeDp: Int) {
     Box(Modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension / 24f
-            val stroke = 2.4f * s
-            val arcColor = Color.White
-            if (forward) {
-                drawArc(
-                    arcColor, startAngle = 130f, sweepAngle = 290f, useCenter = false,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    topLeft = Offset(3f * s, 3f * s), size = androidx.compose.ui.geometry.Size(18f * s, 18f * s),
-                )
-                val tri = Path().apply {
-                    moveTo(17.5f * s, 1.6f * s)
-                    lineTo(22.6f * s, 6.4f * s)
-                    lineTo(16f * s, 8.4f * s)
-                    close()
+            scale(s, s, Offset.Zero) {
+                val arc = if (forward) {
+                    "M 12 5 L 12 1 L 17 6 L 12 11 L 12 7 C 8.7 7 6 9.7 6 13 C 6 16.3 8.7 19 12 19 " +
+                        "C 15.3 19 18 16.3 18 13 L 20 13 C 20 17.4 16.4 21 12 21 " +
+                        "C 7.6 21 4 17.4 4 13 C 4 8.6 7.6 5 12 5 Z"
+                } else {
+                    "M 12 5 L 12 1 L 7 6 L 12 11 L 12 7 C 15.3 7 18 9.7 18 13 C 18 16.3 15.3 19 12 19 " +
+                        "C 8.7 19 6 16.3 6 13 L 4 13 C 4 17.4 7.6 21 12 21 " +
+                        "C 16.4 21 20 17.4 20 13 C 20 8.6 16.4 5 12 5 Z"
                 }
-                drawPath(tri, arcColor)
-            } else {
-                drawArc(
-                    arcColor, startAngle = 320f, sweepAngle = -290f, useCenter = false,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    topLeft = Offset(3f * s, 3f * s), size = androidx.compose.ui.geometry.Size(18f * s, 18f * s),
-                )
-                val tri = Path().apply {
-                    moveTo(6.5f * s, 1.6f * s)
-                    lineTo(1.4f * s, 6.4f * s)
-                    lineTo(8f * s, 8.4f * s)
-                    close()
-                }
-                drawPath(tri, arcColor)
+                val p = Path().apply { SvgPathParseIntoCompat(arc, this) }
+                drawPath(p, Color.White)
             }
         }
         Text(
@@ -1722,6 +1697,11 @@ private fun Seek10Glyph(forward: Boolean, sizeDp: Int) {
             fontWeight = FontWeight.ExtraBold,
         )
     }
+}
+
+/** Local bridge to the components SVG parser (M/L/C/Q/Z on the 24 grid). */
+private fun SvgPathParseIntoCompat(d: String, path: Path) {
+    com.arcane.ui.components.parseSvgPath(d, path)
 }
 
 /** Center chip — zoom / speed pill at 18% height (spec CenterChip). */
@@ -1836,7 +1816,7 @@ private fun UpNextCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Up next", color = YT_ROW_VALUE, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Box(Modifier.size(24.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                WebIcon("x", size = 14.dp, color = Color.White)
+                WebIcon("x", size = 18.dp, color = Color.White)
             }
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
