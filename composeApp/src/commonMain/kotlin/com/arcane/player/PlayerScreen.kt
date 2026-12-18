@@ -93,7 +93,6 @@ private const val FADE_IN_MS = 200
 private const val FADE_OUT_MS = 300
 private const val HOLD_MS = 500L                // long-press → hold speed
 private const val DBL_TAP_MS = 300L             // double-tap window
-private const val TAP_UP_MS = 450L              // a tap must finish inside 450ms
 private const val VERT_RANGE = 0.7f             // vertical gesture maps 70% of height
 private const val ZOOM_DRAG_GAIN = 2.2f         // one-finger zoom gain
 private const val ZOOM_MIN = 1f
@@ -705,7 +704,6 @@ fun ArcanePlayer(
                                 cancelHold()
                                 val stolen = event.changes.any { it.isConsumed }
                                 val upMs = com.arcane.core.store.nowMs()
-                                val upDur = upMs - t0
                                 if (!stolen && !holdFired) {
                                     when (routed) {
                                         "horiz" -> {
@@ -715,7 +713,16 @@ fun ArcanePlayer(
                                         "vert" -> fadeFeedback()
                                         "pinch" -> fadeFeedback()
                                     }
-                                    if (routed == "tap" && upDur < TAP_UP_MS) {
+                                    if (routed == "tap") {
+                                        // YouTube parity: EVERY clean release (no
+                                        // movement, no long-press hold, not stolen by
+                                        // a front control) is a tap — regardless of
+                                        // how long the finger stayed down. The old
+                                        // `upDur < TAP_UP_MS` cap silently DROPPED
+                                        // slower presses (very common when a user
+                                        // deliberately presses the screen to bring
+                                        // the controls back — the fullscreen
+                                        // "pressing does nothing" defect).
                                         val isDouble = upMs - lastTapAt < DBL_TAP_MS &&
                                             abs(x0 - lastTapX) < with(this@pointerInput) { 70.dp.toPx() } &&
                                             abs(y0 - lastTapY) < with(this@pointerInput) { 70.dp.toPx() }
@@ -942,14 +949,17 @@ fun ArcanePlayer(
         Box(Modifier.fillMaxSize().alpha(controlsAlpha)) {
             if (controlsVisible || controlsAlpha > 0.05f) {
                 if (landscape) {
+                    // OFFICIAL YouTube fullscreen: chevron · title ··· cast · CC ·
+                    // gear · ⋮ / center triple / time ··· PiP · exit-fullscreen
                     LandscapeOverlay(
                         host = host,
                         state = state,
                         chapterName = chapterName,
                         playing = state.playing,
                         captionsOn = state.selectedSubtitle != "off",
-                        autoplay = Settings.current.autoplayNext,
+                        countdownUp = showCountdown && countdownSec > 0,
                         onExit = { exitFullscreen() },
+                        onCast = { castOpen = true },
                         onPlayPause = { engine.togglePlayPause() },
                         onCaptions = {
                             val tracks = state.subtitleTracks.filter { it != "off" }
@@ -962,23 +972,26 @@ fun ArcanePlayer(
                         },
                         onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
                         onMore = { openSettings(PlayerSettingsPage.MORE) },
-                        onAutoplay = {
-                            Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
+                        onPrevChapter = { stepChapter(-1) },
+                        onNextChapter = { stepChapter(1) },
+                        onReplay = {
+                            engine.seekTo(0)
+                            engine.play()
                         },
                         onPip = { minimizeToMiniplayer() },
                     )
                 } else {
+                    // OFFICIAL YouTube portrait: ⌄ ··· cast · CC · ⋮ — the ⋮
+                    // opens the main settings menu (quality/speed/captions…),
+                    // exactly like the official app's more-options menu
                     PortraitOverlay(
                         state = state,
                         fullscreen = fullscreen,
-                        chapterName = chapterName,
                         captionsOn = state.selectedSubtitle != "off",
-                        autoplay = Settings.current.autoplayNext,
                         countdownUp = showCountdown && countdownSec > 0,
                         onChevron = {
                             if (fullscreen) exitFullscreen() else minimizeToMiniplayer()
                         },
-                        onAutoplay = { Settings.update { it.copy(autoplayNext = !it.autoplayNext) } },
                         onCast = { castOpen = true },
                         onCaptions = {
                             val tracks = state.subtitleTracks.filter { it != "off" }
@@ -989,7 +1002,7 @@ fun ArcanePlayer(
                                 engine.selectSubtitle(lastCaptionTrack ?: tracks.firstOrNull() ?: "off")
                             }
                         },
-                        onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
+                        onMore = { openSettings(page ?: PlayerSettingsPage.MAIN) },
                         onPrevChapter = { stepChapter(-1) },
                         onNextChapter = { stepChapter(1) },
                         onPlayPause = { engine.togglePlayPause() },
@@ -997,19 +1010,13 @@ fun ArcanePlayer(
                             engine.seekTo(0)
                             engine.play()
                         },
-                        onFullscreen = {
-                            if (fullscreen) exitFullscreen() else enterFullscreen()
-                        },
                     )
-                    // bottom row: time pill · chapter pill · fullscreen circle
-                    // (spec geometry — pinned above the seekbar at bottom 26dp).
-                    // BottomCenter-aligned Box: a plain child of the overlay Box
-                    // defaults to TopStart, which slammed the time/chapter pills
-                    // into the top bar (the user's screenshot bug).
+                    // bottom row: time text ··· fullscreen icon (official YouTube
+                    // geometry — pinned above the seekbar). BottomCenter-aligned
+                    // Box: a plain child of the overlay Box defaults to TopStart.
                     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                         PortraitBottomRow(
                             state = state,
-                            chapterName = chapterName,
                             fullscreen = fullscreen,
                             onFullscreen = {
                                 if (fullscreen) exitFullscreen() else enterFullscreen()
@@ -1319,25 +1326,67 @@ private fun IconBtn(
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.size(40.dp).clickable(onClick = onClick),
+        Modifier.size(48.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        WebIcon(icon, size = 22.dp, color = Color.White.copy(alpha = alpha), filled = filled)
+        WebIcon(icon, size = 24.dp, color = Color.White.copy(alpha = alpha), filled = filled)
     }
 }
 
-/** Center circle button (spec CircleBtn: 48dp sides, 60dp center). */
+/** Center transport button — a 64dp plain touch target with NO background:
+ *  the official YouTube app draws the center prev/play/next as bare white
+ *  glyphs directly on the video (no dark circles). */
 @Composable
-private fun CircleBtn(big: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun CenterBtn(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        Modifier
-            .size(if (big) 60.dp else 48.dp)
-            .clip(CircleShape)
-            .background(CENTER_BG)
-            .clickable(onClick = onClick),
+        Modifier.size(64.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+/** The center transport triple — shared by the portrait and fullscreen
+ *  overlays (official YouTube shows prev · play/pause · next whenever the
+ *  controls are up, in both orientations). */
+@Composable
+private fun BoxScope.CenterTriple(
+    state: PlayerState,
+    countdownUp: Boolean,
+    onPrevChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onPlayPause: () -> Unit,
+    onReplay: () -> Unit,
+) {
+    when {
+        state.ended && !countdownUp -> {
+            Box(Modifier.align(Alignment.Center)) {
+                CenterBtn(onClick = onReplay) { ReplayGlyph() }
+            }
+        }
+        !state.ended && !countdownUp -> {
+            Row(
+                Modifier.align(Alignment.Center),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(36.dp),
+            ) {
+                CenterBtn(onClick = onPrevChapter) {
+                    WebIcon("previous", size = 26.dp, color = Color.White, filled = true)
+                }
+                CenterBtn(onClick = onPlayPause) {
+                    when {
+                        state.buffering && state.playing -> Spinner(34)
+                        else -> WebIcon(
+                            if (state.playing) "pause" else "play",
+                            size = 44.dp, color = Color.White, filled = true,
+                        )
+                    }
+                }
+                CenterBtn(onClick = onNextChapter) {
+                    WebIcon("next", size = 26.dp, color = Color.White, filled = true)
+                }
+            }
+        }
     }
 }
 
@@ -1356,169 +1405,88 @@ private fun ReplayGlyph() {
     WebIcon("refresh", size = 28.dp, color = Color.White, filled = true)
 }
 
-/** Double-chevron glyph (spec DoubleChevronGlyph → IcDoubleChevronRight). */
-@Composable
-private fun DoubleChevronGlyph() {
-    WebIcon("double-chevron-right", size = 12.dp, color = Color.White)
-}
-
-/** Autoplay pill (spec IcAutoplayPill at 26dp: 22x12 stadium in the 24 grid). */
-@Composable
-private fun AutoplayPillButton(on: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        YtPlayerIcon("autoplay-pill", size = 26.dp, color = Color.White, on = on)
-    }
-}
-
-/** Time pill — "0:00 / 4:22" on the dark stadium (spec). */
-@Composable
-private fun TimePill(positionMs: Long, durationMs: Long) {
-    Row(
-        Modifier.clip(RoundedCornerShape(6.dp))
-            .background(PILL_BG)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(formatTime(positionMs), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            if (durationMs > 0) " / ${formatTime(durationMs)}" else "",
-            color = YT_TEXT2,
-            fontSize = 12.sp,
-        )
-    }
-}
-
-/** Chapter pill — » glyph + chapter title (spec, display-only). */
-@Composable
-private fun ChapterPill(title: String?) {
-    if (title.isNullOrBlank()) return
-    Row(
-        Modifier.clip(RoundedCornerShape(6.dp))
-            .background(PILL_BG)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        DoubleChevronGlyph()
-        Text(
-            title,
-            color = Color.White,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 150.dp),
-        )
-    }
-}
-
-/** PORTRAIT / INLINE overlay — spec portrait layout:
- *  top: chevron · spacer · autoplay pill, cast, CC, gear
- *  center: prev-chapter / play / next-chapter triple
- *  ended: replay circle (hidden while the countdown card is up).
- *  (The bottom row is composed separately — PortraitBottomRow.) */
+/** PORTRAIT / INLINE overlay — the OFFICIAL YouTube app's inline player:
+ *  top: chevron-down (minimize) ··· cast · CC · more (⋮)
+ *  center: prev · play/pause · next — bare white glyphs, no dark circles
+ *  (the bottom row — time text + fullscreen — is composed separately
+ *  beneath the overlay so the seekbar sits under it). */
 @Composable
 private fun PortraitOverlay(
     state: PlayerState,
     fullscreen: Boolean,
-    chapterName: String?,
     captionsOn: Boolean,
-    autoplay: Boolean,
     countdownUp: Boolean,
     onChevron: () -> Unit,
-    onAutoplay: () -> Unit,
     onCast: () -> Unit,
     onCaptions: () -> Unit,
-    onSettings: () -> Unit,
+    onMore: () -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onPlayPause: () -> Unit,
     onReplay: () -> Unit,
-    onFullscreen: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-    /* top row */
+    /* top row — official YouTube portrait: ⌄ ··· cast · CC · ⋮.
+       (The gear lives in the FULLSCREEN top bar only; the autoplay pill
+       lives under the video in the official app, not on the player.) */
     Row(
-        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 2.dp, top = 2.dp, end = 4.dp),
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 2.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBtn("chevron-down", if (fullscreen) "Exit fullscreen" else "Collapse to mini player") { onChevron() }
         Spacer(Modifier.weight(1f))
-        AutoplayPillButton(autoplay, onAutoplay)
         IconBtn("cast", "Cast") { onCast() }
         IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
-        IconBtn("settings", "Settings") { onSettings() }
+        IconBtn("dots-menu", "More options") { onMore() }
     }
 
-    /* center triple (hidden while the countdown card is up — the reference
-       shows ONLY the card in that state) */
-    if (!state.ended && !countdownUp) {
-        Row(
-            Modifier.align(Alignment.Center),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(30.dp),
-        ) {
-            CircleBtn(big = false, onClick = onPrevChapter) {
-                WebIcon("previous", size = 26.dp, color = Color.White, filled = true)
-            }
-            CircleBtn(big = true, onClick = onPlayPause) {
-                when {
-                    state.buffering && state.playing -> Spinner(30)
-                    else -> WebIcon(
-                        if (state.playing) "pause" else "play",
-                        size = 28.dp, color = Color.White, filled = true,
-                    )
-                }
-            }
-            CircleBtn(big = false, onClick = onNextChapter) {
-                WebIcon("next", size = 26.dp, color = Color.White, filled = true)
-            }
-        }
-    }
-
-    /* replay when ended — the countdown card replaces it (spec) */
-    if (state.ended && !countdownUp) {
-        CircleBtn(big = true, onClick = onReplay) { ReplayGlyph() }
-    }
+    /* center transport — bare white glyphs, official YouTube; hidden while
+       the countdown card is up (the screen shows ONLY the card then) */
+    CenterTriple(
+        state = state,
+        countdownUp = countdownUp,
+        onPrevChapter = onPrevChapter,
+        onNextChapter = onNextChapter,
+        onPlayPause = onPlayPause,
+        onReplay = onReplay,
+    )
     }
 }
 
-/** Bottom row of the portrait overlay — composed separately so the seekbar
- *  sits at the very bottom edge beneath it (spec geometry: row bottom 26dp). */
+/** Bottom row of the portrait overlay — OFFICIAL YouTube: plain time text
+ *  at the left (no dark pill) and the fullscreen icon at the right, above
+ *  the seekbar. Composed separately so the seekbar sits under it. */
 @Composable
 internal fun PortraitBottomRow(
     state: PlayerState,
-    chapterName: String?,
     fullscreen: Boolean,
     onFullscreen: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 26.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, bottom = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TimePill(state.positionMs, state.durationMs)
-        ChapterPill(chapterName)
+        Text(
+            formatTime(state.positionMs) +
+                if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
+            color = Color.White,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
         Spacer(Modifier.weight(1f))
-        // fullscreen in a 36dp circle (spec)
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(CENTER_BG)
-                .clickable(onClick = onFullscreen),
-            contentAlignment = Alignment.Center,
-        ) {
-            WebIcon(
-                if (fullscreen) "full-screen-exit" else "full-screen",
-                size = 20.dp,
-                color = Color.White,
-                filled = true,
-            )
-        }
+        IconBtn(
+            if (fullscreen) "full-screen-exit" else "full-screen",
+            if (fullscreen) "Exit fullscreen" else "Fullscreen",
+        ) { onFullscreen() }
     }
 }
 
-/** LANDSCAPE overlay — spec landscape layout:
- *  top: back · title + "chapter · X left" · CC · gear · more
- *  center: big play/pause while paused/buffering
- *  bottom: play/pause · time text · spacer · autoplay pill · PiP · exit circle. */
+/** LANDSCAPE overlay — the OFFICIAL YouTube fullscreen layout:
+ *  top: chevron-down · title + "chapter · X left" ··· cast · CC · gear · more
+ *  center: prev · play/pause · next — bare white glyphs, no dark circles
+ *  bottom: time text ··· PiP · exit-fullscreen (no extra play/pause button
+ *  — the official app keeps only the center triple). */
 @Composable
 private fun LandscapeOverlay(
     host: PlayerHost,
@@ -1526,83 +1494,76 @@ private fun LandscapeOverlay(
     chapterName: String?,
     playing: Boolean,
     captionsOn: Boolean,
-    autoplay: Boolean,
+    countdownUp: Boolean,
     onExit: () -> Unit,
+    onCast: () -> Unit,
     onPlayPause: () -> Unit,
     onCaptions: () -> Unit,
     onSettings: () -> Unit,
     onMore: () -> Unit,
-    onAutoplay: () -> Unit,
+    onPrevChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onReplay: () -> Unit,
     onPip: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-    /* top row */
+    /* top row — official YouTube fullscreen: ⌄ · title ··· cast · CC · ⚙ · ⋮ */
     Row(
-        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 10.dp, top = 8.dp, end = 10.dp),
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconBtn("arrow-left", "Exit fullscreen") { onExit() }
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+        IconBtn("chevron-down", "Exit fullscreen") { onExit() }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 host.title(),
                 color = Color.White,
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             val left = if (state.durationMs > 0) formatTime(state.durationMs - state.positionMs) else ""
             Text(
-                "${chapterName.orEmpty()} · $left left",
+                (if (chapterName.isNullOrBlank()) "" else "$chapterName · ") + "$left left",
                 color = YT_TEXT2,
                 fontSize = 11.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        IconBtn("cast", "Cast") { onCast() }
         IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
         IconBtn("settings", "Settings") { onSettings() }
         IconBtn("dots-menu", "More") { onMore() }
     }
 
-    /* center big play/pause while not actively playing (spec) */
-    if (state.ended || !playing || state.buffering) {
-        Box(Modifier.align(Alignment.Center)) {
-            CircleBtn(big = true, onClick = onPlayPause) {
-                when {
-                    state.buffering && playing -> Spinner(30)
-                    state.ended -> ReplayGlyph()
-                    else -> WebIcon("play", size = 30.dp, color = Color.White, filled = true)
-                }
-            }
-        }
-    }
+    /* center transport — bare white glyphs, official YouTube */
+    CenterTriple(
+        state = state,
+        countdownUp = countdownUp,
+        onPrevChapter = onPrevChapter,
+        onNextChapter = onNextChapter,
+        onPlayPause = onPlayPause,
+        onReplay = onReplay,
+    )
 
-    /* bottom row */
+    /* bottom row — official YouTube fullscreen: time ··· PiP · exit-fullscreen */
     Row(
-        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 26.dp),
+        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 14.dp, end = 6.dp, bottom = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        IconBtn(if (playing) "pause" else "play", "Play/Pause") { onPlayPause() }
         Text(
             formatTime(state.positionMs) +
                 if (state.durationMs > 0) " / ${formatTime(state.durationMs)}" else "",
             color = Color.White,
             fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.weight(1f))
-        AutoplayPillButton(autoplay, onAutoplay)
         IconBtn("pip", "Picture in picture") { onPip() }
-        Box(
-            Modifier.size(36.dp).clip(CircleShape).background(CENTER_BG)
-                .clickable(onClick = onExit),
-            contentAlignment = Alignment.Center,
-        ) {
-            WebIcon("full-screen-exit", size = 20.dp, color = Color.White, filled = true)
-        }
+        IconBtn("full-screen-exit", "Exit fullscreen") { onExit() }
     }
     }
 }

@@ -1069,7 +1069,7 @@ fun WatchScreen(
     // meTube AmbientGlow parity: when Ambient is on (player gear menu) and the
     // video plays, the watch page's background glows with the episode's art —
     // a blurred, saturated cover wash cross-faded behind the content
-    val ambientOn = settings.ambientMode && engineState.playing
+    val ambientOn = settings.ambientMode && engineState.playing && !playerFullscreen.value
     Box(Modifier.fillMaxSize().background(arcane.bg)) {
         if (ambientOn) {
             val glowCover = media?.coverImage?.best() ?: ""
@@ -1093,22 +1093,36 @@ fun WatchScreen(
         // FULLSCREEN — the player fills the whole screen (YouTube): no top bar,
         // no ambient wash, no page content below. Sheets further down in this
         // Box (download/share/audio/server) stay reachable from the player.
-        if (playerFullscreen.value && selected != null) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                ArcanePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
-            }
-        } else {
+        // ONE player instance for inline AND fullscreen — fullscreen flips only
+        // the slot's modifiers. The old code composed ArcanePlayer at TWO call
+        // sites (inline slot / fullscreen slot), so every fullscreen toggle
+        // DESTROYED and RECREATED the whole player: chrome state (controls,
+        // settings sheet, tap funnel, rotation flags) reset, the video surface
+        // re-attached mid-gesture, and taps landed on a half-initialized
+        // instance — the reported "after fullscreen the settings don't show
+        // when pressing the player" defect. A single stable slot removes the
+        // entire class of bugs (YouTube keeps one player instance too).
         Column(Modifier.fillMaxSize()) {
-            // ---------- player area — YouTube watch parity (IMG reference):
-            // NO brand top bar while content plays; the video starts right
-            // below the status bar with a black strip above it ----------
+            // ---------- player slot — YouTube watch parity: inline is the 16:9
+            // box below the status bar (black strip above); fullscreen fills
+            // the whole screen edge-to-edge (no status-bar pad) ----------
             Box(
                 Modifier
                     .fillMaxWidth()
                     .background(Color.Black)
-                    .statusBarsPadding(),
+                    .then(
+                        if (playerFullscreen.value) Modifier.fillMaxSize()
+                        else Modifier.statusBarsPadding()
+                    ),
             ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+                Box(
+                    Modifier
+                        .then(
+                            if (playerFullscreen.value) Modifier.fillMaxSize()
+                            else Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        )
+                        .background(Color.Black),
+                ) {
                 if (selected != null) {
                     ArcanePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
                 } else {
@@ -1168,7 +1182,9 @@ fun WatchScreen(
             }
             }
 
-            // ---------- scrolling content ----------
+            // ---------- scrolling content (inline mode only — fullscreen is
+            // player-only, exactly like the YouTube fullscreen) ----------
+            if (!playerFullscreen.value) {
             Column(
                 Modifier
                     .weight(1f)
@@ -1586,7 +1602,7 @@ fun WatchScreen(
                     Spacer(Modifier.height(32.dp))
                 }
             }
-        }
+            }
         }
 
         // go-to-top pill (page layout only — never over the fullscreen player)
