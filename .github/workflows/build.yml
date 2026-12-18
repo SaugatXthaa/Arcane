@@ -34,6 +34,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Cache Gradle + Kotlin/Native toolchains
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: android-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            android-${{ runner.os }}-
+
       - name: Accept Android SDK licenses
         run: |
           SDKM=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
@@ -66,6 +77,12 @@ jobs:
   ios:
     name: iOS single-binary IPA (virgin)
     runs-on: macos-15
+    # The K/N link of the Compose app takes ~13-14 min; boot+checkout+deps push
+    # the total right against 15 min, and this release's macOS jobs were reaped
+    # at exactly 15:00 twice (job cancelled, no logs) — the release never
+    # shipped. Caching the toolchains brings the total well under that line;
+    # the explicit timeout is a belt-and-suspenders guard above the real cost.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -73,6 +90,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Cache Gradle + Kotlin/Native toolchains
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: ios-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ios-${{ runner.os }}-
 
       - name: Stamp version for the IPA bundle
         run: |
@@ -89,6 +117,7 @@ jobs:
           # -Porg.gradle.jvmargs does NOT affect daemon forking, so patch the
           # properties file directly.
           echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> gradle.properties
+          chmod +x gradlew
           ./gradlew :composeApp:linkArcaneIosReleaseExecutableIosArm64 --no-daemon --console=plain
 
       - name: Pack framework-free kt IPA (virgin, structure gates)
