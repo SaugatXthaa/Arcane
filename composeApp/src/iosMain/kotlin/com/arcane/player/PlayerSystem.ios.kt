@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitViewController
 import com.arcane.ios.HostHolder
 import com.arcane.ios.StatusBarVisibility
+import com.arcane.ios.dismissStatusBarCover
+import com.arcane.ios.presentStatusBarCover
 import com.arcane.playback.AVPlayerEngine
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
@@ -154,6 +156,10 @@ actual fun enterImmersiveFullscreen(mediaLandscape: Boolean) {
     // to fill the whole screen by the WatchScreen host.
     setStatusBarHidden(true)
     StatusBarVisibility.landscape = mediaLandscape
+    // The invisible cover takes the status-bar authority (the child-VC
+    // category properties are not overridable from Kotlin/Native — see
+    // StatusBarCoverController). Both mechanisms run together.
+    presentStatusBarCover()
     // Primary path: the host view controller re-asks UIKit with the delegate
     // + view-controller answers in place (this is what actually rotates the
     // window). The scene geometry request below stays as a second kick.
@@ -170,6 +176,7 @@ actual fun enterImmersiveFullscreen(mediaLandscape: Boolean) {
 actual fun exitImmersiveFullscreen() {
     setStatusBarHidden(false)
     StatusBarVisibility.landscape = false
+    dismissStatusBarCover()
     HostHolder.host?.apply {
         refreshPlayerOrientation()
     }

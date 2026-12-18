@@ -8,6 +8,7 @@ import com.arcane.player.TimedCue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.useContents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,7 @@ import platform.Foundation.NSError
 import platform.Foundation.writeToFile
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
+import platform.AVFoundation.presentationSize
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
@@ -91,6 +93,22 @@ class AVPlayerEngine : BasePlayerEngine() {
                     buffering = waiting && it.playing,
                     ended = dur > 0 && pos >= dur - 250 && !it.playing,
                 )
+            }
+            // Real video dimensions — were never reported on iOS (stuck at 0),
+            // which broke mediaPortrait fullscreen behavior, PiP aspect and the
+            // auto-fullscreen gate. presentationSize lands once the item is
+            // ready; update only on change so the state stream stays quiet.
+            runCatching {
+                val ps = item?.presentationSize ?: return@runCatching
+                ps.useContents {
+                    val w = width.toInt()
+                    val h = height.toInt()
+                    if (w > 0 && h > 0) {
+                        update { s ->
+                            if (s.videoW != w || s.videoH != h) s.copy(videoW = w, videoH = h) else s
+                        }
+                    }
+                }
             }
             // active caption cues for the drawn overlay
             if (captionCues.isNotEmpty()) {

@@ -3,12 +3,14 @@ package com.arcane.ios
 import androidx.compose.ui.window.ComposeUIViewController
 import com.arcane.ui.App
 import platform.Foundation.NSError
+import platform.UIKit.UIColor
 import platform.UIKit.UIApplication
-import platform.UIKit.UISceneActivationStateForegroundActive
+import platform.UIKit.UIModalPresentationOverFullScreen
 import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIInterfaceOrientationMaskLandscapeLeft
 import platform.UIKit.UIInterfaceOrientationMaskLandscapeRight
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
+import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIStatusBarStyle
 import platform.UIKit.UIStatusBarStyleLightContent
 import platform.UIKit.UIViewController
@@ -54,6 +56,57 @@ fun currentOrientationMask(): UIInterfaceOrientationMask = when {
     StatusBarVisibility.fullscreenLandscape() ->
         UIInterfaceOrientationMaskLandscapeLeft or UIInterfaceOrientationMaskLandscapeRight
     else -> UIInterfaceOrientationMaskPortrait
+}
+
+/** Invisible fullscreen cover whose OWN prefersStatusBarHidden=true hides the
+ *  system status bar while the player is fullscreen.
+ *
+ *  WHY A COVER — UIKit's childViewControllerForStatusBarHidden/Style live in
+ *  the UIViewController(UIStatusBarAppearance) CATEGORY, which Kotlin/Native
+ *  exposes as extension properties: they cannot be overridden, so the
+ *  topmost child (the Compose root, default answer "visible") always decided
+ *  the status bar and the parent's prefersStatusBarHidden was never honored —
+ *  the app chrome collided with the system clock (the user's screenshots).
+ *  A presented cover with modalPresentationCapturesStatusBarAppearance=true
+ *  takes the status-bar authority instead — the official mechanism for
+ *  exactly this situation. Its view is clear and hit-test disabled, so the
+ *  Compose player below stays fully interactive. */
+private class StatusBarCoverController : UIViewController(nibName = null, bundle = null) {
+    override fun viewDidLoad() {
+        super.viewDidLoad()
+        runCatching {
+            view.setBackgroundColor(UIColor.clearColor)
+            view.setUserInteractionEnabled(false)
+        }
+    }
+
+    override fun prefersStatusBarHidden(): Boolean = true
+
+    override fun preferredStatusBarStyle(): UIStatusBarStyle = UIStatusBarStyleLightContent
+}
+
+/** The presented cover — non-null while the player is fullscreen. */
+private var statusBarCover: UIViewController? = null
+
+fun presentStatusBarCover() {
+    runCatching {
+        val host = HostHolder.host ?: return@runCatching
+        if (statusBarCover != null) return@runCatching
+        if (host.view.window == null) return@runCatching
+        val vc = StatusBarCoverController()
+        vc.modalPresentationStyle = UIModalPresentationOverFullScreen
+        vc.modalPresentationCapturesStatusBarAppearance = true
+        host.presentViewController(vc, animated = false, completion = null)
+        statusBarCover = vc
+    }
+}
+
+fun dismissStatusBarCover() {
+    runCatching {
+        val cover = statusBarCover ?: return@runCatching
+        statusBarCover = null
+        cover.dismissViewControllerAnimated(false, completion = null)
+    }
 }
 
 /**

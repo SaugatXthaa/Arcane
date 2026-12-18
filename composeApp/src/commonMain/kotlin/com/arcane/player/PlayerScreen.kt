@@ -342,6 +342,22 @@ fun ArcanePlayer(
         host.onFullscreenChanged(false)
     }
 
+    /* ---- rotation state survives the fullscreen slot-swap ----
+       The watch page swaps the inline player for a fullscreen-slot player the
+       instant fullscreen turns on (a different composition slot = fresh
+       remember{} state). A remembered rotatedFullscreen silently reset to
+       false inside the new instance: fullscreen then kept the portrait chrome,
+       the rotation request was never re-issued and fsFallback (which requires
+       rotatedFullscreen) never armed — the exact "no full screen mode" state
+       in the user's screenshots. The flag is DERIVED from the hoisted state so
+       every new instance heals itself, and the native immersive call is
+       re-issued too (the old instance's request can be lost mid-swap). */
+    LaunchedEffect(fullscreen, mediaPortrait) {
+        rotatedFullscreen = fullscreen && !mediaPortrait
+        if (com.arcane.player.SystemPip.active) return@LaunchedEffect
+        if (fullscreen) enterImmersiveFullscreen(!mediaPortrait) else exitImmersiveFullscreen()
+    }
+
     LaunchedEffect(startFullscreen) {
         if (startFullscreen) {
             host.onFullscreenChanged(true)
@@ -970,15 +986,20 @@ fun ArcanePlayer(
                         },
                     )
                     // bottom row: time pill · chapter pill · fullscreen circle
-                    // (spec geometry — pinned above the seekbar at bottom 26dp)
-                    PortraitBottomRow(
-                        state = state,
-                        chapterName = chapterName,
-                        fullscreen = fullscreen,
-                        onFullscreen = {
-                            if (fullscreen) exitFullscreen() else enterFullscreen()
-                        },
-                    )
+                    // (spec geometry — pinned above the seekbar at bottom 26dp).
+                    // BottomCenter-aligned Box: a plain child of the overlay Box
+                    // defaults to TopStart, which slammed the time/chapter pills
+                    // into the top bar (the user's screenshot bug).
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        PortraitBottomRow(
+                            state = state,
+                            chapterName = chapterName,
+                            fullscreen = fullscreen,
+                            onFullscreen = {
+                                if (fullscreen) exitFullscreen() else enterFullscreen()
+                            },
+                        )
+                    }
                 }
             }
         }

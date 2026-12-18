@@ -173,6 +173,8 @@ object YtFigIcons {
         "home" to "home",
         "play" to "play",
         "pause" to "pause",
+        "previous" to "previous",
+        "next" to "next",
         "skip-forward" to "next",
         "skip-back" to "previous",
         "maximize" to "full-screen",
