@@ -1,10 +1,10 @@
 package com.arcane.player
 
 /**
- * WebVTT / SRT subtitle parsing — shared by both platform engines so the
- * caption overlay renders identically on Android and iOS. The engines parse
- * an external track once (background) and then serve the cues for the
- * current playback position from this timeline.
+ * WebVTT / SRT subtitle parsing — the rebuilt player's cue timeline. Shared
+ * by both platform engines so the caption overlay renders identically on
+ * Android and iOS: the engine parses an external track once (background) and
+ * then serves the cues for the current playback position from this timeline.
  */
 data class TimedCue(val startMs: Long, val endMs: Long, val lines: List<String>)
 

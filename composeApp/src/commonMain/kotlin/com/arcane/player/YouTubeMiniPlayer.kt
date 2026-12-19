@@ -4,9 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.arcane.player.ui.YouTubeDims
 
 /**
- * In-app floating miniplayer store — YouTube/PiP parity for BOTH platforms.
+ * YouTubeMiniPlayer — the floating in-app miniplayer store (rebuild spec:
+ * `player/YouTubeMiniPlayer.kt`). YouTube/PiP parity for BOTH platforms.
+ *
+ * Spec matched:
+ *  · Shrink while playing → 320dp × 180dp window (16:9)
+ *  · Position: bottom-right with the 16dp margin
+ *  · Tap → restore the watch page; drag → reposition
+ *  · Close button (X) → close completely (never expand back)
  *
  * The watch page hands its still-playing engine to this store when the user
  * taps the player's chevron-down (or the PiP button, or swipes the portrait
@@ -28,10 +36,11 @@ object MiniPlayer {
     var title: String = ""
     var epLabel: String = ""
 
-    /** Last drag position + width (dp) — remembered across tab switches. */
+    /** Last drag position + width (dp) — remembered across tab switches.
+     *  Default = the spec's 320dp-wide 16:9 window. */
     var posX by mutableFloatStateOf(Float.NaN)
     var posY by mutableFloatStateOf(Float.NaN)
-    var widthDp by mutableFloatStateOf(180f)
+    var widthDp by mutableFloatStateOf(YouTubeDims.miniPlayerWidth.value)
 
     fun activate(mediaId: Int, episode: Int, title: String, epLabel: String) {
         this.mediaId = mediaId

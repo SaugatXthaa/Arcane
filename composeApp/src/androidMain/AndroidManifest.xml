@@ -50,7 +50,7 @@
             android:foregroundServiceType="dataSync" />
 
         <service
-            android:name=".playback.PlaybackService"
+            android:name="com.arcane.player.service.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>

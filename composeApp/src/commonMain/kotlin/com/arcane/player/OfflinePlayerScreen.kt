@@ -14,8 +14,8 @@ import com.arcane.core.store.DownloadItem
 /**
  * Offline player — plays a downloaded episode straight from device storage
  * (the ARCANE v2 engine bundle: local .m3u8 playlist for HLS downloads or a
- * single .mp4 file for progressive ones). Same gestures, controls and
- * settings as the online player — one shared ArcanePlayer.
+ * single .mp4 file for progressive ones). Same YouTube-identical gestures,
+ * controls and settings as the online player — ONE shared YouTubePlayer.
  */
 @Composable
 fun OfflinePlayerScreen(
@@ -52,7 +52,7 @@ fun OfflinePlayerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        ArcanePlayer(
+        YouTubePlayer(
             engine = engine,
             host = offlineHostFor(item, engine, onBack),
             modifier = Modifier.fillMaxSize(),

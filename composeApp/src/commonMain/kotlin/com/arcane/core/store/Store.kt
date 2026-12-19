@@ -267,6 +267,7 @@ data class AppSettings(
     // appearance — web: theme dark|light|system (+ native oled kept for compat)
     val themeMode: String = "dark",                 // dark|light|oled|system
     val ambientMode: Boolean = false,               // web experimental: ambient glow
+    val stableVolume: Boolean = true,               // player More page: stable volume limiter (YouTube parity)
     val expVolumeBoost: Boolean = false,            // web experimental: volume boost
     val discordRpc: Boolean = false,                // web experimental
     val shareWatching: Boolean = false,             // web experimental

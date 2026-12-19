@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import org.jetbrains.compose.resources.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -16,6 +17,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
+import com.arcane.res.Res
+import com.arcane.res.roboto
+import org.jetbrains.compose.resources.ExperimentalResourceApi
 
 /**
  * ARCANE theme — exact web-version palette (globals.css):
@@ -69,26 +73,46 @@ val LightDivider = WebLineLight
 /** App theme mode: "dark" | "light" | "oled" | "system" */
 val LocalThemeMode = staticCompositionLocalOf { "dark" }
 
-// Roboto — web font. On Android FontFamily.Default IS Roboto;
-// the bundled roboto.ttf serves iOS (loaded via platform font registration).
-val Roboto: FontFamily = FontFamily.Default
+// Roboto — the BUNDLED roboto.ttf (composeResources/font/roboto.ttf), the
+// same family the YouTube app ships. Loaded via compose resources in
+// [LoadAppFont] (called from the theme root) so BOTH platforms render
+// identical glyphs (iOS FontFamily.Default is San Francisco — the source of
+// the old font mismatch). Until it lands the platform default is used.
+var Roboto: FontFamily = FontFamily.Default
 
-val ArcaneTypography: Typography = Typography(
-    displayLarge = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 57.sp, lineHeight = 64.sp),
-    displayMedium = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 45.sp, lineHeight = 52.sp),
-    displaySmall = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 44.sp),
-    headlineLarge = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 40.sp),
-    headlineMedium = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 36.sp),
-    headlineSmall = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 32.sp),
-    titleLarge = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
-    titleSmall = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    bodyLarge = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
-    bodyMedium = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
-    bodySmall = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
-    labelLarge = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelMedium = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-    labelSmall = TextStyle(fontFamily = Roboto, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+private var appFontLoaded = false
+
+@OptIn(ExperimentalResourceApi::class)
+@Composable
+fun LoadAppFont() {
+    if (appFontLoaded) return
+    appFontLoaded = true
+    Roboto = FontFamily(
+        Font(Res.font.roboto, weight = FontWeight.Normal),
+        Font(Res.font.roboto, weight = FontWeight.Medium),
+        Font(Res.font.roboto, weight = FontWeight.Bold),
+    )
+    ArcaneTypography = rebuildTypography(Roboto)
+}
+
+var ArcaneTypography: Typography = rebuildTypography(FontFamily.Default)
+
+private fun rebuildTypography(family: FontFamily): Typography = Typography(
+    displayLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 57.sp, lineHeight = 64.sp),
+    displayMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 45.sp, lineHeight = 52.sp),
+    displaySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 44.sp),
+    headlineLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 32.sp),
+    titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 22.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
+    titleSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
+    bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
+    bodySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
 )
 
 private fun darkScheme(oled: Boolean): ColorScheme = darkColorScheme(
@@ -246,6 +270,7 @@ fun ArcaneTheme(
     accentId: String = "ember",
     content: @Composable () -> Unit,
 ) {
+    LoadAppFont()
     val dark = isSystemInDarkTheme()
     val scheme = when (mode) {
         "light" -> lightScheme()

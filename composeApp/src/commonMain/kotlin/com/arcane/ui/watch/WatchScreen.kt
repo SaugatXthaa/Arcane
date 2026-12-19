@@ -87,7 +87,7 @@ import com.arcane.features.RydApi
 import com.arcane.features.SleepTimer
 import com.arcane.features.VideoLinks
 import com.arcane.downloads.DownloadManager
-import com.arcane.player.ArcanePlayer
+import com.arcane.player.YouTubePlayer
 import com.arcane.player.PlayerEngine
 import com.arcane.player.PlayerHost
 import com.arcane.player.PlayerSource
@@ -1137,7 +1137,7 @@ fun WatchScreen(
                         .background(Color.Black),
                 ) {
                 if (selected != null) {
-                    ArcanePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
+                    YouTubePlayer(engine = engine, host = host, fullscreenState = playerFullscreen, modifier = Modifier.fillMaxSize())
                 } else {
                     // no server yet: cover at 40% + spinner + "Starting playback…"
                     val cover = media?.coverImage?.best() ?: ""

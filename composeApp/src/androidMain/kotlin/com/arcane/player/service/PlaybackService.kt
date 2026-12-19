@@ -1,4 +1,4 @@
-package com.arcane.playback
+package com.arcane.player.service
 
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
@@ -9,8 +9,10 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 /**
- * Background playback service (ytkace background playback) — keeps audio
- * alive with a media notification while the app is backgrounded.
+ * Background playback service (rebuild spec feature: background audio) —
+ * keeps audio alive with a media notification while the app is backgrounded.
+ * Recreated under the player package tree (`com.arcane.player.service`) as
+ * part of the full player rebuild; the manifest points here.
  */
 @UnstableApi
 class PlaybackService : MediaSessionService() {
