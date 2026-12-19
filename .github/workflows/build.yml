@@ -118,7 +118,14 @@ jobs:
           # properties file directly.
           echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> gradle.properties
           chmod +x gradlew
-          ./gradlew :composeApp:linkArcaneIosReleaseExecutableIosArm64 --no-daemon --console=plain
+          # assembleIosArm64MainResources stages the compose resources into
+          # generated/compose/resourceGenerator/assembledResources/iosArm64Main
+          # — the tree package-ios-ipa.sh copies into the .app bundle. The
+          # plain Gradle invocation cannot run syncComposeResourcesForIos
+          # (it needs Xcode env vars), so the assemble task runs explicitly;
+          # without it the IPA ships with NO compose resources and the app
+          # MissingResourceException-crashes at first text render (v3.53.0).
+          ./gradlew :composeApp:linkArcaneIosReleaseExecutableIosArm64 :composeApp:assembleIosArm64MainResources --no-daemon --console=plain
 
       - name: Pack framework-free kt IPA (virgin, structure gates)
         run: |
@@ -142,6 +149,12 @@ jobs:
           echo "── binary load commands:"; otool -l inspect/Payload/Arcane.app/Arcane | grep -E 'LC_LOAD_DYLIB|LC_CODE_SIGNATURE|cmd LC_BUILD_VERSION' | head -20
           echo "── no ComposeApp.framework link:"; ! otool -l inspect/Payload/Arcane.app/Arcane | grep -q ComposeApp.framework && echo OK
           echo "── icons present:"; ls inspect/Payload/Arcane.app/AppIcon*.png
+          # The v3.53.0 on-open crash: CMP 1.7.3 reads compose resources from
+          # <bundle>/compose-resources/<item path> and a missing font is an
+          # instant MissingResourceException at first text render. Assert the
+          # exact generated path (composeResources/com.arcane.res/font/...).
+          echo "── compose resources present:"
+          test -f inspect/Payload/Arcane.app/compose-resources/composeResources/com.arcane.res/font/roboto.ttf && ls inspect/Payload/Arcane.app/compose-resources/ && echo "── compose resources OK"
 
       - uses: actions/upload-artifact@v4
         with:

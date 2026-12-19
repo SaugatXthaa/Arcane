@@ -86,7 +86,7 @@ import kotlinx.serialization.builtins.serializer
  * popular movies) instead.
  */
 
-private const val PLACEHOLDER = "Search anime & manga"
+private const val PLACEHOLDER = "Search YouTube"
 
 private val SORT_OPTIONS = listOf(
     "Best match" to "SEARCH_MATCH",
@@ -422,8 +422,10 @@ fun ResultsScreen(
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         Column(Modifier.fillMaxSize()) {
-            // ---- header: back arrow + rounded field with the VOICE MIC in it
-            // (YouTube search parity IMG_6465 — nothing else on the top row) ----
+            // ---- header: back arrow + rounded field + standalone mic —
+            // YouTube search parity IMG_6633: chevron LEFT, the gray pill
+            // ("Search YouTube" placeholder) center, the voice mic OUTSIDE
+            // the pill as its own right-edge button. Nothing else on the row.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -464,9 +466,8 @@ fun ResultsScreen(
                             }
                         },
                     )
-                    // trailing icon — YouTube parity: the VOICE MIC when the
-                    // field is empty, the clear X once there is text. The
-                    // keyboard's search key submits (no extra submit button).
+                    // trailing icon — YouTube parity: the clear X once there is
+                    // text (the keyboard's search key submits, no extra button).
                     if (query.isNotEmpty()) {
                         Box(
                             Modifier
@@ -482,15 +483,15 @@ fun ResultsScreen(
                             WebIcon("x", size = 18.dp, color = Color(0xB3FFFFFF))
                         }
                     }
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { startVoice() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WebIcon("mic", size = 20.dp, color = if (listening) arcane.red else Color.White, filled = true)
-                    }
+                }
+                // voice mic — OUTSIDE the pill (IMG_6633): standalone outline
+                // mic button on black, right edge, same 40dp touch target as
+                // the back arrow.
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable { startVoice() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WebIcon("mic", size = 24.dp, color = if (listening) arcane.red else Color.White, filled = false)
                 }
             }
             // Filters — YouTube shows filter chips only AFTER a search; the
@@ -527,12 +528,12 @@ fun ResultsScreen(
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            WebIcon("history", size = 18.dp, color = arcane.text2)
-                            Spacer(Modifier.width(12.dp))
+                            WebIcon("search", size = 20.dp, color = arcane.text2)
+                            Spacer(Modifier.width(16.dp))
                             Text(
                                 h,
                                 color = arcane.text,
-                                fontSize = 14.sp,
+                                fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

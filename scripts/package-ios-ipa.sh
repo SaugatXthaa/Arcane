@@ -151,6 +151,44 @@ if [ -d "$HERE/iosApp/Icons" ]; then
   cp "$HERE/iosApp/Icons/"*.png "$APP/"
 fi
 
+# ── Compose resources — THE on-open crash fix (v3.54.0) ────────────────────
+# The Compose Multiplatform 1.7.3 runtime on iOS resolves EVERY compose
+# resource as
+#     NSBundle.mainBundle.resourcePath + "/compose-resources/" + <item path>
+# and throws MissingResourceException (unhandled Kotlin exception -> SIGABRT)
+# when the file is not there. v3.53.0 shipped the first-ever compose resource
+# in this app (the bundled Roboto font, read by LoadAppFont at the theme
+# root), so the FIRST text render — i.e. the first frame of the app — tried
+# to read compose-resources/composeResources/com.arcane.res/font/roboto.ttf
+# from a bundle that never had it and the app died on open.
+#
+# Layout facts (verified by generating + inspecting the CMP 1.7.3 output):
+#  · the generated ResourceItem path is
+#      "composeResources/com.arcane.res/font/roboto.ttf"
+#  · the task that stages exactly that tree is :assembleIosArm64MainResources
+#    → composeApp/build/generated/compose/resourceGenerator/assembledResources/
+#      iosArm64Main/composeResources/com.arcane.res/font/roboto.ttf
+#  · the framework sync (syncComposeResourcesForIos) copies that dir's
+#    CONTENTS into <bundle>/compose-resources/ — this script does the same
+#    for the framework-free executable IPA (the sync task needs Xcode env
+#    vars and cannot run in CI's plain Gradle invocation).
+ASSEMBLED_ROOT="$HERE/composeApp/build/generated/compose/resourceGenerator/assembledResources"
+if [ ! -d "$ASSEMBLED_ROOT" ]; then
+  echo "!! assembled compose resources not found at $ASSEMBLED_ROOT — run :composeApp:assembleIosArm64MainResources with the link" >&2
+  exit 1
+fi
+mkdir -p "$APP/compose-resources"
+STAGED=0
+while IFS= read -r -d '' dir; do
+  (cd "$dir" && tar cf - .) | (cd "$APP/compose-resources" && tar xf -)
+  STAGED=1
+done < <(find "$ASSEMBLED_ROOT" -maxdepth 1 -type d -name '*Main' -print0)
+if [ "$STAGED" != "1" ]; then
+  echo "!! no <target>Main directory under $ASSEMBLED_ROOT — iOS resource assembly did not run" >&2
+  exit 1
+fi
+echo "  compose resources staged into compose-resources/: $(find "$APP/compose-resources" -type f | wc -l | tr -d ' ') file(s)"
+
 # NO web player bundle — playback is 100% native now (AVPlayer engine +
 # shared Compose chrome compiled into the binary). The old iosApp/webplayer
 # WKWebView bundle was removed permanently with the WebView engine.
@@ -182,6 +220,14 @@ if otool -l "$APP/Arcane" | grep -q 'ComposeApp.framework'; then
 fi
 if [ ! -f "$APP/AppIcon60x60@2x.png" ]; then
   echo "!! icon files missing from the bundle — SideStore would show a blank icon" >&2
+  exit 1
+fi
+# Compose resources MUST be in the bundle — the CMP 1.7.3 iOS runtime reads
+# every resource from <bundle>/compose-resources/<item path> and a missing
+# one is an unhandled MissingResourceException (the v3.53.0 on-open crash).
+# The bundled Roboto (Res.font.roboto) is the first text ever rendered.
+if [ ! -f "$APP/compose-resources/composeResources/com.arcane.res/font/roboto.ttf" ]; then
+  echo "!! compose-resources/composeResources/com.arcane.res/font/roboto.ttf missing from the bundle — the app would MissingResourceException-crash at open" >&2
   exit 1
 fi
 ARCH=$(lipo -info "$APP/Arcane" 2>/dev/null | awk -F': ' '{print $NF}')
