@@ -1025,6 +1025,19 @@ fun WatchScreen(
         override fun onDownloadClick() { dlSheet = true }
         override fun onCommentsClick() { commentsOpen = !commentsOpen }
         override fun onOpenSubtitleStyle() { onOpenSettings("subtitles") }
+        // fullscreen chrome (official YouTube parity)
+        override fun channelHandle(): String {
+            val src = media?.studios?.main()?.firstOrNull().takeIf { !it.isNullOrBlank() }
+                ?: media?.title?.display()
+            val h = (src ?: "").lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
+            return if (h.isNotBlank()) "@$h" else ""
+        }
+        override fun nextEpisodeThumb(): String {
+            val n = currentEpisode + 1
+            if (n > total) return ""
+            return media?.streamingEpisodes?.getOrNull(n - 1)?.thumbnail
+                ?: media?.coverImage?.best() ?: ""
+        }
 
         // ---- v3.41 hooks (SponsorBlock / RYD / transcript / queue) ----
         override fun videoId(): String = youtubeIdOf(selectedServer()?.url ?: "")

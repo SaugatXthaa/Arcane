@@ -45,6 +45,20 @@ interface PlayerHost {
     fun onCommentsClick() {}
     fun onOpenSubtitleStyle() {}
 
+    /** "@channel" handle under the fullscreen title (YouTube parity — the
+     *  official fullscreen shows @handle under the video title). Empty = the
+     *  sub-line is hidden. */
+    fun channelHandle(): String = ""
+
+    /** Next-episode thumbnail for the fullscreen "More videos" tray
+     *  (YouTube parity — bottom-right of the official fullscreen). */
+    fun nextEpisodeThumb(): String = ""
+
+    /** Engagement rail available (like/dislike/comments/save/share/ask/more).
+     *  The watch page enables it; players without those targets (offline)
+     *  return false so no dead buttons render. */
+    fun railActions(): Boolean = true
+
     fun serverGroup(): String = ""
     fun servers(): List<ResolvedServer> = emptyList()
     fun serverId(): String = ""

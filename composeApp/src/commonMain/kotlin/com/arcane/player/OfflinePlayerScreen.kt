@@ -80,4 +80,8 @@ private fun offlineHostFor(
     override fun title(): String = item.title
     override fun onQualityPicked(q: String) {}
     override fun onPipEntered() {}
+    // local file: no like/share/comments targets — the engagement rail and
+    // the "More videos" tray stay off (YouTube's downloads player hides them too)
+    override fun railActions(): Boolean = false
+    override fun nextEpisodeThumb(): String = ""
 }

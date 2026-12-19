@@ -1,5 +1,6 @@
 package com.arcane.player
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
 import com.arcane.core.store.Settings
 import com.arcane.features.SleepTimer
 import com.arcane.features.SponsorBlockApi
@@ -72,16 +75,15 @@ import kotlin.math.roundToInt
 
 /* ---------------- spec tokens (mirrors the ytplayer constants) ------ */
 
-private val YT_RED = Color(0xFFFF0000)          // accent — played line, dots, switch
-private val YT_TRACK = Color(0x33FFFFFF)        // rgba(255,255,255,0.20) — controls-state track
+private val YT_RED = Color(0xFFFF0000)          // accent — dots, switch, rail
+private val YT_TRACK = Color(0x33FFFFFF)        // rgba(255,255,255,0.20) — seekbar track
 private val YT_BUFFER_TRACK = Color(0x6BFFFFFF) // rgba(255,255,255,0.42) — buffered range
+private val YT_WATCHED = Color(0xFFFF0000)      // the watched line — RED (official app: the persistent line is red)
 private val PILL_BG = Color(0xB3000000)         // rgba(0,0,0,0.70) — time/chapter pills
 private val CENTER_BG = Color(0x80000000)       // rgba(0,0,0,0.50) — center circles
 private val SHEET_BG = Color(0xF7212121)        // rgba(33,33,33,0.97) — settings sheet
 private val YT_TEXT2 = Color(0xFFBBBBBB)        // #bbb — secondary text in pills
 private val YT_ROW_VALUE = Color(0xFFAAAAAA)    // #aaa — sheet row values
-private val YT_IDLE_TRACK = Color(0x33FFFFFF)   // hidden-state unwatched (20%)
-private val YT_WATCHED = Color(0xCCFFFFFF)      // hidden-state watched (80%)
 private val TOAST_BG = Color(0xF0EEEEEE)        // rgba(238,238,238,0.94)
 
 /** detectTapGestures with an outside-safe signature (used for scrim/blockers). */
@@ -925,7 +927,7 @@ fun ArcanePlayer(
             }.sp
             Column(
                 Modifier.align(Alignment.BottomCenter)
-                    .padding(start = 24.dp, end = 24.dp, bottom = if (landscape) 88.dp else 64.dp),
+                    .padding(start = 24.dp, end = 24.dp, bottom = if (landscape) 104.dp else 64.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 activeCues.forEach { cue ->
@@ -958,6 +960,7 @@ fun ArcanePlayer(
                         playing = state.playing,
                         captionsOn = state.selectedSubtitle != "off",
                         countdownUp = showCountdown && countdownSec > 0,
+                        autoplayNext = Settings.current.autoplayNext,
                         onExit = { exitFullscreen() },
                         onCast = { castOpen = true },
                         onPlayPause = { engine.togglePlayPause() },
@@ -972,13 +975,18 @@ fun ArcanePlayer(
                         },
                         onSettings = { openSettings(page ?: PlayerSettingsPage.MAIN) },
                         onMore = { openSettings(PlayerSettingsPage.MORE) },
+                        onAutoplayToggle = {
+                            val next = !Settings.current.autoplayNext
+                            Settings.update { it.copy(autoplayNext = next) }
+                            showToast(if (next) "Autoplay is on" else "Autoplay is off")
+                        },
                         onPrevChapter = { stepChapter(-1) },
                         onNextChapter = { stepChapter(1) },
                         onReplay = {
                             engine.seekTo(0)
                             engine.play()
                         },
-                        onPip = { minimizeToMiniplayer() },
+                        onToast = { showToast(it) },
                     )
                 } else {
                     // OFFICIAL YouTube portrait: ⌄ ··· [autoplay pill] [cast] [CC] [⚙]
@@ -1034,14 +1042,23 @@ fun ArcanePlayer(
             }
         }
 
-        /* ---- SEEKBAR — always present; two states (spec + approved fix #1):
-                controls on = red played line + thumb + ticks + drag bubble;
-                controls off = the thin YouTube watched-fraction progress line. */
+        /* ---- SEEKBAR — ONE YouTube bar pinned to the bottom edge; identical
+                look with controls up or hidden (red watched · 42% buffered ·
+                20% track · chapter ticks · thumb only while scrubbing).
+                In fullscreen landscape the official app raises the bar above
+                the engagement-rail pill (reference f42r: bar ≈ 70pt from the
+                bottom edge) — animated so the cluster glides with the chrome. */
+        val seekbarShown = (controlsVisible && !locked && page == null) || seekBubble != null
+        val barBottomInset by animateDpAsState(
+            targetValue = if (landscape && seekbarShown) 62.dp else 0.dp,
+            animationSpec = tween(200),
+            label = "barBottomInset",
+        )
         PlayerTimeBar(
             positionMs = state.positionMs,
             durationMs = state.durationMs,
             bufferedMs = state.bufferedMs,
-            shown = (controlsVisible && !locked && page == null) || seekBubble != null,
+            shown = seekbarShown,
             chapterStarts = playerChapters.drop(1).map {
                 (it.startSec / maxOf(1.0, state.durationMs / 1000.0)).toFloat().coerceIn(0f, 1f)
             },
@@ -1050,7 +1067,8 @@ fun ArcanePlayer(
                 if (state.durationMs > 0) engine.seekTo((frac * state.durationMs).toLong())
                 showControls()
             },
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .padding(bottom = barBottomInset),
         )
 
         /* ---- gesture feedback (spec overlays) ---- */
@@ -1375,18 +1393,31 @@ private fun BoxScope.CenterTriple(
             Row(
                 Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(36.dp),
+                // official YouTube: skip-to-play center distance ≈ 84dp on a
+                // 64dp touch target → 20dp gap (reference f5/f42r measurement)
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 CenterBtn(onClick = onPrevChapter) {
                     WebIcon("previous", size = 26.dp, color = Color.White, filled = true)
                 }
                 CenterBtn(onClick = onPlayPause) {
                     when {
-                        state.buffering && state.playing -> Spinner(34)
-                        else -> WebIcon(
-                            if (state.playing) "pause" else "play",
-                            size = 44.dp, color = Color.White, filled = true,
-                        )
+                        state.buffering && state.playing -> Box(
+                            Modifier.size(64.dp).clip(CircleShape).background(CENTER_BG),
+                            contentAlignment = Alignment.Center,
+                        ) { Spinner(34) }
+                        else -> Box(
+                            // the official app draws a dark scrim circle behind
+                            // the play/pause glyph only (reference f5/sheet_zoom
+                            // crop: pause has the circle, skips are bare)
+                            Modifier.size(64.dp).clip(CircleShape).background(CENTER_BG),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WebIcon(
+                                if (state.playing) "pause" else "play",
+                                size = 40.dp, color = Color.White, filled = true,
+                            )
+                        }
                     }
                 }
                 CenterBtn(onClick = onNextChapter) {
@@ -1439,7 +1470,7 @@ private fun PortraitOverlay(
        (reference ScreenRecording 12-18 f12/fs30: the gear opens the settings
        sheet and the autoplay pill sits LEFT of cast) */
     Row(
-        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 2.dp, end = 4.dp),
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBtn("chevron-down", if (fullscreen) "Exit fullscreen" else "Collapse to mini player") { onChevron() }
@@ -1476,7 +1507,7 @@ internal fun PortraitBottomRow(
     onFullscreen: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 26.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1528,11 +1559,16 @@ internal fun PortraitBottomRow(
     }
 }
 
-/** LANDSCAPE overlay — the OFFICIAL YouTube fullscreen layout:
- *  top: chevron-down · title + "chapter · X left" ··· cast · CC · gear · more
- *  center: prev · play/pause · next — bare white glyphs, no dark circles
- *  bottom: time text ··· PiP · exit-fullscreen (no extra play/pause button
- *  — the official app keeps only the center triple). */
+/** LANDSCAPE overlay — the OFFICIAL YouTube fullscreen, rebuilt 1:1 from the
+ *  reference recording (f42r, 12-18 screen recording frame):
+ *  top-left: title (bold) + @channel handle ··· top-right: [autoplay pill]
+ *  [cast] [CC] [⚙] — no chevron, no dots (the official app has neither);
+ *  center: prev · play/pause (dark scrim circle) · next;
+ *  above the seekbar: two-tone time + chapter pill ··· exit-fullscreen;
+ *  below the seekbar: the engagement rail pill 👍 👎 💬 🔖 ↗ ✨ ⋯ (left) and
+ *  the "More videos" tray (right). The PiP button is gone from the chrome —
+ *  the official fullscreen doesn't carry it; PiP stays reachable through the
+ *  system Home gesture (auto-PiP) and the auto-PiP setting. */
 @Composable
 private fun LandscapeOverlay(
     host: PlayerHost,
@@ -1541,50 +1577,51 @@ private fun LandscapeOverlay(
     playing: Boolean,
     captionsOn: Boolean,
     countdownUp: Boolean,
+    autoplayNext: Boolean,
     onExit: () -> Unit,
     onCast: () -> Unit,
     onPlayPause: () -> Unit,
     onCaptions: () -> Unit,
     onSettings: () -> Unit,
     onMore: () -> Unit,
+    onAutoplayToggle: () -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onReplay: () -> Unit,
-    onPip: () -> Unit,
+    onToast: (String) -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
-    /* top row — official YouTube fullscreen: ⌄ · title ··· cast · CC · ⚙ · ⋮ */
+    /* top row — title + @handle ··· [autoplay pill] [cast] [CC] [⚙] */
     Row(
-        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 4.dp, top = 8.dp, end = 8.dp),
+        Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 16.dp, top = 10.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconBtn("chevron-down", "Exit fullscreen") { onExit() }
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(
                 host.title(),
                 color = Color.White,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val left = if (state.durationMs > 0) formatTime(state.durationMs - state.positionMs) else ""
-            Text(
-                (if (chapterName.isNullOrBlank()) "" else "$chapterName · ") + "$left left",
-                color = YT_TEXT2,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (host.channelHandle().isNotBlank()) {
+                Text(
+                    host.channelHandle(),
+                    color = YT_TEXT2,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        IconBtn("autoplay-pill", "Autoplay", filled = autoplayNext) { onAutoplayToggle() }
         IconBtn("cast", "Cast") { onCast() }
         IconBtn("cc", "Captions", filled = captionsOn) { onCaptions() }
         IconBtn("settings", "Settings") { onSettings() }
-        IconBtn("dots-menu", "More") { onMore() }
     }
 
-    /* center transport — bare white glyphs, official YouTube */
+    /* center transport — pause with the dark scrim circle, official YouTube */
     CenterTriple(
         state = state,
         countdownUp = countdownUp,
@@ -1594,13 +1631,14 @@ private fun LandscapeOverlay(
         onReplay = onReplay,
     )
 
-    /* bottom row — official YouTube fullscreen: time ··· PiP · exit-fullscreen */
-    Row(
-        Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 14.dp, end = 6.dp, bottom = 26.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    /* bottom stack — [time + chapter ··· exit] / gap (the raised seekbar
+       lives here, 62dp from the bottom edge) / [rail pill ··· More videos] */
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 formatTime(state.positionMs),
                 color = Color.White,
@@ -1615,11 +1653,105 @@ private fun LandscapeOverlay(
                     fontWeight = FontWeight.Medium,
                 )
             }
+            if (!chapterName.isNullOrBlank()) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(100.dp)).background(PILL_BG)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    WebIcon("double-chevron-right", size = 12.dp, color = Color.White)
+                    Text(
+                        chapterName,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                    WebIcon("chevron-right", size = 12.dp, color = Color.White)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            IconBtn("full-screen-exit", "Exit fullscreen") { onExit() }
         }
-        Spacer(Modifier.weight(1f))
-        IconBtn("pip", "Picture in picture") { onPip() }
-        IconBtn("full-screen-exit", "Exit fullscreen") { onExit() }
+        // gap the raised seekbar sits in (PlayerTimeBar bottom inset 62dp)
+        Spacer(Modifier.height(21.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (host.railActions()) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(100.dp)).background(PILL_BG)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RailBtn("thumbs-up", "Like", filled = host.likedState() == "like") { host.onLikeToggle() }
+                    RailBtn("thumbs-down", "Dislike", filled = host.likedState() == "dislike") { host.onDislikeToggle() }
+                    RailBtn("comments", "Comments") { host.onCommentsClick() }
+                    RailBtn("bookmark", "Save") { host.onSaveToList() }
+                    RailBtn("share", "Share") { host.onShareClick() }
+                    RailBtn("sparkles", "Ask") { onToast("Ask isn't available on this video") }
+                    RailBtn("dots-menu", "More") { onMore() }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            // "More videos" tray — next-episode thumbnail, official YouTube;
+            // hidden when there is nothing to play next (offline player)
+            if (host.hasNext()) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(PILL_BG)
+                        .clickable { host.onNextEpisode() }
+                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "More videos",
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val thumb = host.nextEpisodeThumb()
+                    if (thumb.isNotEmpty()) {
+                        AsyncImage(
+                            thumb,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(width = 64.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(8.dp)).background(Color(0x14FFFFFF)),
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(width = 64.dp, height = 34.dp)
+                                .clip(RoundedCornerShape(8.dp)).background(Color(0x14FFFFFF)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WebIcon("play", size = 16.dp, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
     }
+    }
+}
+
+/** Engagement-rail button — 28dp touch target, 20dp glyph (the official
+ *  rail pill is tighter than the top-bar buttons). */
+@Composable
+private fun RailBtn(
+    icon: String,
+    desc: String,
+    filled: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(28.dp).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        WebIcon(icon, size = 20.dp, color = Color.White, filled = filled)
     }
 }
 
@@ -1880,19 +2012,8 @@ private fun SettingsPages(
                     if (qualityMax != null) "Auto (${qualityMax}p)" else "Auto"
                 } else state.quality
                 val subsAvailable = state.subtitleTracks.any { it != "off" }
-                // spec: the MAIN page has no header — just the rows (portrait
-                // keeps the close X, the drag handle sits above them)
-                if (!landscape) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        Box(Modifier.size(40.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                            WebIcon("x", size = 18.dp, color = Color.White)
-                        }
-                    }
-                }
+                // the official sheet has NO close button — just the drag handle
+                // above (v3.52: the X the user's screenshot showed is gone)
                 SheetRow("sliders-horizontal", "Quality", qualityValue) { onPage(PlayerSettingsPage.QUALITY) }
                 SheetRow("play-2", "Playback speed", speedLabel(state.speed)) { onPage(PlayerSettingsPage.SPEED) }
                 SheetRow(
@@ -1998,27 +2119,22 @@ private fun SettingsPages(
             }
 
             PlayerSettingsPage.MORE -> {
+                // official YouTube "More" page (reference recording): text-only
+                // rows — Loop video switch · Sleep timer · Help/screenshot.
+                // Autoplay lives on the top-bar pill, On-the-go on its own page,
+                // Ambient in Settings → Experimental, PiP via the system Home
+                // gesture + auto-PiP — no dead or duplicated rows here.
                 SubPageHeader("More", landscape, onBack, onClose)
-                SwitchRow(null, "Autoplay", Settings.current.autoplayNext) {
-                    Settings.update { it.copy(autoplayNext = !it.autoplayNext) }
-                }
-                SwitchRow(null, "On-the-go after 60s of motion", Settings.current.otgAuto) {
-                    Settings.update { it.copy(otgAuto = !it.otgAuto) }
-                }
-                SwitchRow("repeat", "Loop", state.loop) { engine.setLoop(!state.loop) }
-                SwitchRow("moon", "Ambient mode", Settings.current.ambientMode) {
-                    Settings.update { it.copy(ambientMode = !it.ambientMode) }
-                }
+                SwitchRow(null, "Loop video", state.loop) { engine.setLoop(!state.loop) }
                 SheetRow(
-                    "clock", "Sleep timer",
+                    null, "Sleep timer",
                     when {
                         SleepTimer.waitingForEpisodeEnd -> "At episode end"
                         SleepTimer.active && sleepRemainingSec > 0 -> "Active · ${formatTime(sleepRemainingSec * 1000)}"
                         else -> if (Settings.current.sleepTimerMin > 0) "${Settings.current.sleepTimerMin} min" else "Off"
                     },
                 ) { onPage(PlayerSettingsPage.SLEEP) }
-                SheetRow("pip", "Picture-in-picture", null) { onAction("pip") }
-                SheetRow("camera", "Capture screenshot", null) { onAction("screenshot") }
+                SheetRow(null, "Capture screenshot", null) { onAction("screenshot") }
             }
 
             PlayerSettingsPage.ONTHEGO -> {
@@ -2171,12 +2287,20 @@ private fun SheetNote(text: String) {
     )
 }
 
-/** THE SEEKBAR — pinned to the very bottom edge (approved fix #1 + spec):
- *  · shown (controls on / scrub live) — 20% track, 42% buffered range, RED
- *    played line + red thumb (12dp, 16dp while dragging), chapter ticks,
- *    drag time bubble;
- *  · hidden — the thin YouTube PROGRESS line: watched portion white 80%,
- *    rest 20%, chapter gaps, no thumb, no red. */
+/** THE SEEKBAR — the official YouTube bar, rebuilt 1:1 from the reference
+ *  recording (f5/f24 bottom crop + f42r fullscreen):
+ *  · ONE thin line pinned to the very bottom edge — watched portion RED,
+ *    buffered range 42% white, track 20% white, chapter ticks as tiny notches
+ *    — identical whether the controls are up or hidden (the official app's
+ *    line never moves or grows a passive thumb; v3.51 drew the red line at
+ *    bottom-12dp with a 12dp thumb floating ABOVE the line at bottom-27dp —
+ *    the stray red circle beside the time pill and the "progress bar too
+ *    high" defect).
+ *  · While the finger is DOWN: the line thickens and the 14dp red thumb
+ *    appears centered on the line, with the drag time bubble above — the
+ *    only state that ever shows a thumb (YouTube parity).
+ *  · The fullscreen landscape variant raises the whole strip (bottomInset)
+ *    so the bar clears the engagement-rail pill below it. */
 @Composable
 private fun PlayerTimeBar(
     positionMs: Long,
@@ -2208,95 +2332,80 @@ private fun PlayerTimeBar(
     val shownFrac = dragFrac ?: frac
 
     Box(modifier.heightIn(min = 26.dp).onSizeChanged { barWidthPx = it.width }) {
-        if (shown) {
-            // ---- spec seekbar: 26dp strip, ticks at bottom 10, 3dp line at bottom 12
-            if (enabled) {
-                Box(
-                    Modifier.fillMaxWidth().height(26.dp)
-                        .pointerInput(durationMs) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                val w = size.width.toFloat().coerceAtLeast(1f)
-                                dragFrac = (down.position.x / w).coerceIn(0f, 1f)
-                                while (true) {
-                                    val e = awaitPointerEvent()
-                                    val pressed = e.changes.firstOrNull { it.pressed } ?: break
-                                    dragFrac = (pressed.position.x / w).coerceIn(0f, 1f)
-                                    e.changes.forEach { it.consume() }
-                                }
-                                val f = dragFrac
-                                dragFrac = null
-                                f?.let(onSeek)
+        if (shown && enabled) {
+            // touch strip — the full-width drag surface above the line
+            Box(
+                Modifier.fillMaxWidth().height(26.dp)
+                    .pointerInput(durationMs) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            dragFrac = (down.position.x / w).coerceIn(0f, 1f)
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                val pressed = e.changes.firstOrNull { it.pressed } ?: break
+                                dragFrac = (pressed.position.x / w).coerceIn(0f, 1f)
+                                e.changes.forEach { it.consume() }
                             }
-                        },
-                )
+                            val f = dragFrac
+                            dragFrac = null
+                            f?.let(onSeek)
+                        }
+                    },
+            )
+        }
+        // chapter ticks — tiny notches directly above the line
+        segs.drop(1).forEach { (a, _) ->
+            Box(
+                Modifier.offset(x = with(density) { (barWidthPx * a).toDp() } - 1.dp)
+                    .align(Alignment.BottomStart).padding(bottom = 3.dp)
+                    .width(2.dp).height(4.dp)
+                    .background(Color(0x99FFFFFF)),
+            )
+        }
+        // THE line — full width, at the very bottom edge; thickens while scrubbing
+        Canvas(
+            Modifier.fillMaxWidth().height(if (scrubbing) 4.dp else 2.5.dp)
+                .align(Alignment.BottomCenter).padding(bottom = 1.dp),
+        ) {
+            val y = size.height / 2f
+            segs.forEach { (a, b) ->
+                drawLine(YT_TRACK, Offset(size.width * a, y), Offset(size.width * b, y), size.height)
+                val w = minOf(b, bufFrac) - a
+                if (w > 0f) drawLine(YT_BUFFER_TRACK, Offset(size.width * a, y), Offset(size.width * (a + w), y), size.height)
+                val p = minOf(b, shownFrac) - a
+                if (p > 0f) drawLine(YT_WATCHED, Offset(size.width * a, y), Offset(size.width * (a + p), y), size.height)
             }
-            // chapter ticks
-            segs.drop(1).forEach { (a, _) ->
-                Box(
-                    Modifier.offset(x = with(density) { (barWidthPx * a).toDp() } - 1.dp)
-                        .align(Alignment.BottomStart).padding(bottom = 10.dp)
-                        .width(2.dp).height(6.dp)
-                        .background(Color(0x99FFFFFF)),
-                )
-            }
-            Canvas(
-                Modifier.fillMaxWidth().height(3.dp)
-                    .align(Alignment.BottomCenter).padding(bottom = 12.dp),
-            ) {
-                val y = size.height / 2f
-                segs.forEach { (a, b) ->
-                    drawLine(YT_TRACK, Offset(size.width * a, y), Offset(size.width * b, y), size.height)
-                    val w = minOf(b, bufFrac) - a
-                    if (w > 0f) drawLine(YT_BUFFER_TRACK, Offset(size.width * a, y), Offset(size.width * (a + w), y), size.height)
-                    val p = minOf(b, shownFrac) - a
-                    if (p > 0f) drawLine(YT_RED, Offset(size.width * a, y), Offset(size.width * (a + p), y), size.height)
-                }
-            }
-            // thumb
+        }
+        // thumb — scrubbing only, 14dp red centered on the line (line center
+        // = bottom-3dp while scrubbing; the thumb straddles it, poking 4dp
+        // below the edge exactly like the official app)
+        if (shown && scrubbing) {
             Box(
                 Modifier.offset(
-                    x = with(density) { ((barWidthPx * shownFrac) - (if (scrubbing) 8 else 6).dp.toPx()).toDp() },
-                    y = with(density) { (-(if (scrubbing) 13.5 else 15.5).dp.toPx()).toDp() },
+                    x = with(density) { ((barWidthPx * shownFrac) - 7.dp.toPx()).toDp() },
+                    y = 4.dp,
                 ).align(Alignment.BottomStart)
-                    .size((if (scrubbing) 16 else 12).dp)
+                    .size(14.dp)
                     .clip(CircleShape)
-                    .background(YT_RED),
+                    .background(YT_WATCHED),
             )
-            // drag bubble
-            if (scrubbing && durationMs > 0) {
-                val barWidthDp = with(density) { barWidthPx.toFloat().toDp() }
-                Text(
-                    formatTime((shownFrac * durationMs).toLong()),
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(x = (barWidthDp - 104.dp) * (shownFrac - 0.5f), y = (-26).dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(PILL_BG)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
-        } else {
-            // ---- hidden state: the thin watched-fraction line (fix #1)
-            Canvas(
-                Modifier.fillMaxWidth().height(2.dp)
-                    .align(Alignment.BottomCenter).padding(bottom = 1.dp),
-            ) {
-                val y = size.height / 2f
-                segs.forEach { (a, b) ->
-                    val watchedEnd = minOf(b, frac)
-                    val restStart = maxOf(a, frac)
-                    if (watchedEnd > a) drawLine(
-                        YT_WATCHED, Offset(size.width * a, y), Offset(size.width * watchedEnd, y), size.height,
-                    )
-                    if (restStart < b) drawLine(
-                        YT_IDLE_TRACK, Offset(size.width * restStart, y), Offset(size.width * b, y), size.height,
-                    )
-                }
-            }
+        }
+        // drag bubble
+        if (scrubbing && durationMs > 0) {
+            val barWidthDp = with(density) { barWidthPx.toFloat().toDp() }
+            Text(
+                formatTime((shownFrac * durationMs).toLong()),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(x = (barWidthDp - 104.dp) * (shownFrac - 0.5f), y = (-30).dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(PILL_BG)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
         }
     }
 }
